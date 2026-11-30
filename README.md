@@ -6,6 +6,10 @@
 
 **English** — FXP is a plugin platform for the Yaesu FTX-1 transceiver. After pairing the patched DISPLAY and MAIN firmware, install and update plugins as `.FXP` files on the SD card. The v2.0 sources, SDK, offline tests, CW plugin and Spectrum example are included here. The local handoff also includes built firmware. The documentation is written in Chinese.
 
+> **📢 平台合并中（2026-11-30）**：FXP 正在与 BI7KGD 的 FSX 插件平台合并为统一的 FTX-1 插件平台。后续版本会有较大改动，包括插件格式、SDK 接口、内存布局与入口方式，本仓库现有的 v2.0 接口不保证向后兼容。
+>
+> **Platform merge in progress (2026-11-30):** FXP is being merged with BI7KGD's FSX plugin platform into a unified FTX-1 plugin platform. Upcoming updates will bring major changes, including the plugin format, SDK interface, memory layout and entry method. The current v2.0 interface is not guaranteed to stay backward compatible.
+
 ---
 
 ## ⚠️ 刷机前必读
@@ -140,6 +144,10 @@ Windows 上运行 `python -B run_tests.py` 已通过主机模拟器、CW 解码�
 
 ## 许可证与第三方
 
-FXP 自有源码拟采用 MIT。[LICENSE](LICENSE) 为草案，公开前请由权利人确认许可证并填写版权署名。第三方组件的来源和授权状态见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本仓库的平台自有源码、SDK、构建与测试工具、文档按 [MIT 许可证](LICENSE) 发布。
 
-`release/` 中的本地 `.SFL` 含 Yaesu Musen Co., Ltd. 的原厂代码，Git 默认忽略这些文件。公开分发的授权状态见 [第三方声明](THIRD_PARTY_NOTICES.md)。
+- **插件不受平台许可约束。** 运行在本平台上的插件，包括第三方开发、由他人引入或单独分发的插件，由各自作者自行选择许可证；使用平台 SDK 头文件、运行时库和链接脚本构建插件，不要求插件采用 MIT 或公开源码。
+- **第三方组件保留各自许可。** 来源和授权状态见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（如 `tools/decode_sfl.py` 为 Unlicense）。
+- **原厂固件不在 MIT 授权范围内。** `.SFL` 固件镜像含 Yaesu Musen Co., Ltd. 的原厂代码，MIT 只涵盖其中本项目自有的部分。
+
+**License (English):** The platform's own source code, SDK, build and test tools, and documentation are released under the [MIT License](LICENSE). Plugins are not bound by the platform license: each plugin author chooses their own license. Third-party components keep their original licenses (see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Yaesu firmware code contained in `.SFL` images is not covered by the MIT License.
