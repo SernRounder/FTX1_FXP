@@ -37,7 +37,9 @@ Get-Content -LiteralPath SHA256SUMS.txt | ForEach-Object {
 
 ## 安装和运行插件
 
-1. 将 `sd/FTX-1/` 合并复制到 microSD 卡根目录。两份插件应位于 `FTX-1/PLUGINS/`。
+从源码构建的 SD 目录也包含 `SWR.FXP`、`FT8.FXP` 和 JS8 接收字典。 [SWR 扫描](../plugins/swr_scan/README.md) · [FT8 / FT4 / JS8](../plugins/ft8/README.md)
+
+1. 将 `sd/FTX-1/` 合并复制到 microSD 卡根目录。插件位于 `FTX-1/PLUGINS/`，JS8 字典位于同一目录下的 `DATA/ft8/JSC/`。
 2. 若 `FUNC` 中还没有 `PLUGINS`，在 `DISPLAY SETTINGS → BUTTON SETUP` 为一个自定义按钮分配 `PLUGINS`。打开启动器，选中插件后点 `LAUNCH`。`SCAN` 会重新扫描卡上的插件。
 3. 插件可以通过物理 `BACK` 返回启动器（发射中 CW 先请求停发）。在启动器点 `EXIT` 或按 `BACK` 返回电台界面。
 

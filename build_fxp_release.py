@@ -10,6 +10,7 @@ Writes into release/:
     FTX-1_MAIN_V0113-uv-wide-usa-mars.SFL      MAIN firmware on the wideband USA/MARS base (if provided)
     sdk/lib, sdk/include, sdk/ld/              plugin SDK: static libraries + headers + linker script
     sd/FTX-1/PLUGINS/*.FXP                     copy the sd/FTX-1 tree onto the card
+    sd/FTX-1/PLUGINS/DATA/ft8/JSC/             JS8 Normal receive dictionary
     samples/cw/                               CW plugin source sample
     SHA256SUMS.txt                             SHA-256 of every file above
 
@@ -35,6 +36,7 @@ from build_fxp_display import build_display_sfl  # noqa: E402
 from build_fxp_main import build_main_sfl  # noqa: E402
 from build_fxp_plugin import build_plugin  # noqa: E402
 from build_fxp_sdk import build_static_sdk_libs, stage_sdk_headers  # noqa: E402
+from plugins.ft8.build_ft8_v2 import build_ft8_sd_plugin  # noqa: E402
 
 DISPLAY_NAME = "FTX-1_DISPLAY_V0110.SFL"
 MAIN_NAME = "FTX-1_MAIN_V0113.SFL"
@@ -45,6 +47,7 @@ CW_PLUGIN_DIR = ROOT / "plugins/cw"
 # (source directory, file name on the SD card)
 PLUGINS = (
     (CW_PLUGIN_DIR, "CW.FXP"),
+    (ROOT / "plugins/swr_scan", "SWR.FXP"),
     (ROOT / "examples/spectrum_modem", "SPECTRUM.FXP"),
 )
 
@@ -71,6 +74,7 @@ def build_release(
     plugins: bool = True,
     zig: Path | None = None,
     toolchain: Path | None = None,
+    js8_source: Path | None = None,
 ) -> list[Path]:
     """Build the selected parts into `release_dir`; returns the produced artifacts."""
     zig = zig or find_zig()
@@ -108,6 +112,10 @@ def build_release(
             build_plugin(plugin_dir, out, sdk_libs, build_dir / "plugins" / plugin_dir.name, zig)
             produced.append(out)
 
+        produced.extend(build_ft8_sd_plugin(
+            release_dir / PLUGIN_DIR, sdk_libs, build_dir / "plugins/ft8", zig, js8_source,
+        ))
+
         sample_dir = release_dir / "samples/cw"
         sample_dir.mkdir(parents=True, exist_ok=True)
         sample_sources = [
@@ -142,9 +150,10 @@ def main() -> None:
                     help="Wideband USA/MARS base SFL (skipped when absent)")
     ap.add_argument("--no-mars", action="store_true", help="Do not build the MARS MAIN variant")
     ap.add_argument("--plugins-only", action="store_true", help="Skip both firmware images")
-    ap.add_argument("--no-plugins", action="store_true", help="Skip the .FXP plugins and CW source sample")
+    ap.add_argument("--no-plugins", action="store_true", help="Skip the plugins, JS8 dictionary and CW source sample")
     ap.add_argument("--checksums-only", action="store_true",
                     help="Recompute SHA256SUMS.txt over the existing release/ without building")
+    ap.add_argument("--js8-source", type=Path, help="Local JS8Call v3.0.3 source checkout")
     args = ap.parse_args()
     if args.checksums_only:
         out = write_checksums(args.release_dir)
@@ -155,7 +164,7 @@ def main() -> None:
         display_stock=args.display_stock, main_base=args.main_base,
         mars_base=None if args.no_mars else args.mars_base,
         firmware=not args.plugins_only, plugins=not args.no_plugins,
-        zig=args.zig, toolchain=args.toolchain,
+        zig=args.zig, toolchain=args.toolchain, js8_source=args.js8_source,
     )
     print(f"[+] release ready in {args.release_dir}")
 

@@ -1,0 +1,18 @@
+{
+  "sources": [
+    {"file": "ft8_app.c", "frame_limit": 1024},
+    {"file": "ft8_log.c", "frame_limit": 1024},
+    {"file": "ft8_ui_canvas.c", "frame_limit": 1024},
+    {"file": "ft8_dsp.c", "opt": "-O2", "frame_limit": 1024},
+    {"file": "js8_codec.c", "opt": "-O2", "frame_limit": 4096},
+    {"file": "third_party/ft8_lib/ft8/constants.c", "opt": "-O2", "warnings": false, "libc_shim": true},
+    {"file": "third_party/ft8_lib/ft8/crc.c", "opt": "-O2", "warnings": false, "libc_shim": true},
+    {"file": "third_party/ft8_lib/ft8/decode.c", "opt": "-O2", "warnings": false, "libc_shim": true},
+    {"file": "third_party/ft8_lib/ft8/encode.c", "opt": "-O2", "warnings": false, "libc_shim": true},
+    {"file": "third_party/ft8_lib/ft8/ldpc.c", "opt": "-O2", "warnings": false, "libc_shim": true},
+    {"file": "third_party/ft8_lib/ft8/message.c", "opt": "-O2", "warnings": false, "libc_shim": true},
+    {"file": "third_party/ft8_lib/ft8/text.c", "opt": "-O2", "warnings": false, "libc_shim": true}
+  ],
+  "defines": ["FT8_RADIO"],
+  "includes": ["third_party/ft8_lib"]
+}

@@ -2,9 +2,9 @@
 
 **FXP**（FTX-1 eXtension Platform）为 Yaesu FTX-1 提供插件系统。刷入配对的 DISPLAY（RZ/A1H）与 MAIN（RX651）后，通过 SD 卡上的 `.FXP` 安装和更新兼容插件。
 
-本目录包含 FXP **v2.0**（Trusted Single-Plugin Exokernel）的平台固件源码、插件 SDK、构建脚本、离线测试、CW 收发插件与参考示例。本地 `release/` 还保留已构建的可刷写固件。
+本目录包含 FXP **v2.0**（Trusted Single-Plugin Exokernel）的平台固件源码、插件 SDK、构建脚本、离线测试、CW 与 FT8 / FT4 / JS8 收发插件、SWR 扫描插件及参考示例。本地 `release/` 还保留已构建的可刷写固件。
 
-**English** — FXP is a plugin platform for the Yaesu FTX-1 transceiver. After pairing the patched DISPLAY and MAIN firmware, install and update plugins as `.FXP` files on the SD card. The v2.0 sources, SDK, offline tests, CW plugin and Spectrum example are included here. The local handoff also includes built firmware. The documentation is written in Chinese.
+**English** — FXP is a plugin platform for the Yaesu FTX-1 transceiver. After pairing the patched DISPLAY and MAIN firmware, install and update plugins as `.FXP` files on the SD card. The v2.0 sources, SDK, offline tests, CW and FT8 / FT4 / JS8 modems, the SWR scanner and the Spectrum example are included here. The local handoff also includes built firmware. The documentation is written in Chinese.
 
 > **📢 平台合并中（2026-11-30）**：FXP 正在与 BI7KGD 的 FSX 插件平台合并为统一的 FTX-1 插件平台。后续版本会有较大改动，包括插件格式、SDK 接口、内存布局与入口方式，本仓库现有的 v2.0 接口不保证向后兼容。
 >
@@ -27,6 +27,8 @@
 | MAIN 固件 | `FUNC` 菜单 `PLUGINS` 入口、`0xE8` 链路命令处理、发射租约与 PA 保护（仅在 TX / CW 发射态监控心跳）、硬件 CW 与 SWR 扫频通道、扩展遥测 |
 | 插件 SDK | 单一线性入口 `plugin_main(k)`，静态库 + 头文件 + 链接脚本，`tools/fxp_pack.py` 生成 `.FXP` |
 | CW 插件 | 0–3 kHz 多通道 CW 接收解码（瀑布图 + 4 路译码卡片）、软键盘发报、硬件 CW / 音频两种发射路径 |
+| 数字模式收发插件 | FT8、FT4 和 JS8 Normal 共用 `FT8.FXP`，支持接收译码、定时发射与时隙选择。 [安装与构建](plugins/ft8/README.md) |
+| SWR 扫描插件 | 四档跨度、101 点扫频、最低点调谐和 CSV 导出。 [安装与构建](plugins/swr_scan/README.md) |
 | 参考示例 | `SPECTRUM.FXP`：最小可用的后台 DSP 任务 + 双缓冲直绘 + 发射测试 |
 | 工具链 | 自包含构建脚本（DISPLAY / MAIN / SDK / 插件 / 发布），产物可逐字节复现；离线测试套件 |
 
@@ -42,6 +44,8 @@ sdk_lib/             TLSF 内存分配器（libfxp_tlsf.a）
 host/  dsp/          DISPLAY 侧绘图、字库与 NEON DSP 原语
 ld/fxp_plugin.ld     插件链接脚本（0x60100000，最大 384 KiB）
 plugins/cw/          CW Skimmer 收发插件（含解码引擎与表生成器）
+plugins/ft8/         FT8、FT4 和 JS8 Normal 收发插件及字典生成器
+plugins/swr_scan/    SWR 扫频插件
 examples/            spectrum_modem：参考示例插件
 tools/               .FXP 打包器、SFL 编解码（decode_sfl）、SFL 容器层、sq9pd 补丁数据
 tests/               离线测试与主机模拟器
@@ -81,9 +85,13 @@ python -B run_tests.py                # 离线测试
 
 ```bash
 python -B build_fxp_plugin.py plugins/cw                # -> build/plugins/cw/CW.FXP
+python -B plugins/ft8/build_ft8_v2.py                   # -> build/digital/FTX-1/PLUGINS/FT8.FXP
+python -B build_fxp_plugin.py plugins/swr_scan -o build/SWR.FXP
 python -B build_fxp_plugin.py examples/spectrum_modem -o build/SPECTRUM.FXP
 python -B build_fxp_release.py --plugins-only --release-dir build/plugins-release
 ```
+
+数字模式插件构建时从固定的 JS8Call v3.0.3 版本获取协议表和字典数据。独立构建和整包构建均可用 `--js8-source <源码目录>` 指定本地上游源码。
 
 ## 写一个插件
 
@@ -131,6 +139,8 @@ FXP_DECLARE_PLUGIN(my_main);
 | CW 解码引擎 | 合成音频：单台 / 多台 / −9 dB 弱信号 / 衰落 / 500 Hz 窄带 / 8 通道上限 | 可解码 |
 | CW 音频发报（USB/LSB/DATA） | 无自动化覆盖 | 维护者已实机确认 SSB 音频发报正常，DATA 模式待验证 |
 | CW 硬件文本发报（CW-U/CW-L 路径） | MAIN 播放命令改为 `KY01;`，两份 SFL 通过离线校验 | 待实机验证 |
+| FT8 / FT4 / JS8 Normal | Windows 模拟器中的收发、时隙和界面回归 | 待验证 |
+| SWR 扫描 | 虚拟机中的扫频、最低点调谐、CSV 导出和退出 | 射频扫频待验证 |
 | SPECTRUM 参考插件 | 模拟器全流程 | 无实机记录 |
 
 Windows 上运行 `python -B run_tests.py` 已通过主机模拟器、CW 解码引擎、Unicorn 发射路径和 MAIN 构建检查。MAIN 用例需要 [固件输入与工具链](docs/DEVELOPMENT.md#验证改动)。未提供 `--wav-dir` 时，CW 测试使用合成音频。
@@ -147,6 +157,7 @@ Windows 上运行 `python -B run_tests.py` 已通过主机模拟器、CW 解码�
 本仓库的平台自有源码、SDK、构建与测试工具、文档按 [MIT 许可证](LICENSE) 发布。
 
 - **插件不受平台许可约束。** 运行在本平台上的插件，包括第三方开发、由他人引入或单独分发的插件，由各自作者自行选择许可证；使用平台 SDK 头文件、运行时库和链接脚本构建插件，不要求插件采用 MIT 或公开源码。
+- **本仓库新增的 SWR 和 FT8 / FT4 / JS8 插件自有源码采用 [MIT 许可证](LICENSE)。**
 - **第三方组件保留各自许可。** 来源和授权状态见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)（如 `tools/decode_sfl.py` 为 Unlicense）。
 - **原厂固件不在 MIT 授权范围内。** `.SFL` 固件镜像含 Yaesu Musen Co., Ltd. 的原厂代码，MIT 只涵盖其中本项目自有的部分。
 

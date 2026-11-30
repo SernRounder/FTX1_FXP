@@ -16,8 +16,9 @@ The directory needs manifest.json (launcher metadata) and may add build.json:
     }
 
 Without build.json every *.c in the directory is built with the default flags.  `frame_limit`
-adds -Wframe-larger-than=<bytes> for that source (recommended: 1024 -- the UI task runs on the
-stock root stack); `warnings: false` compiles it without -Werror.
+adds -Wframe-larger-than=<bytes> for that source (recommended: 1024 for the UI task on the
+stock root stack). `warnings: false` compiles without -Werror. `libc_shim: true` adds the
+freestanding SDK libc headers and compatibility macros for that source.
 The static SDK libraries are rebuilt into build/sdk/ first, so plugins always match the sources.
 """
 
@@ -53,8 +54,9 @@ class Recipe:
         if not self.sources:
             raise ValueError(f"{plugin_dir}: no C sources")
         for entry in self.sources:
-            if set(entry) - {"file", "opt", "warnings", "frame_limit"}:
-                raise ValueError(f"{recipe_path}: unknown source keys {sorted(set(entry) - {'file', 'opt', 'warnings'})}")
+            unknown = set(entry) - {"file", "opt", "warnings", "frame_limit", "libc_shim"}
+            if unknown:
+                raise ValueError(f"{recipe_path}: unknown source keys {sorted(unknown)}")
             if not (plugin_dir / entry["file"]).is_file():
                 raise ValueError(f"{plugin_dir}: missing source {entry['file']}")
         self.defines = [str(d) for d in recipe.get("defines", [])]
@@ -63,13 +65,21 @@ class Recipe:
         self.manifest = json.loads((plugin_dir / "manifest.json").read_text(encoding="utf-8"))
 
 
-def build_plugin(plugin_dir: Path, out_fxp: Path, sdk_libs: tuple[Path, Path], build_dir: Path, zig: Path) -> dict:
+def build_plugin(
+    plugin_dir: Path,
+    out_fxp: Path,
+    sdk_libs: tuple[Path, Path],
+    build_dir: Path,
+    zig: Path,
+    *,
+    extra_includes: tuple[Path, ...] = (),
+) -> dict:
     """Compile, link and pack `plugin_dir`; returns the packer's manifest stats."""
     recipe = Recipe(plugin_dir)
     build_dir = build_dir.resolve()
     build_dir.mkdir(parents=True, exist_ok=True)
     elf = build_dir / f"{plugin_dir.name}.elf"
-    includes = [ROOT / "include", ROOT / "sdk_rt", ROOT / "sdk_lib", *recipe.includes]
+    includes = [ROOT / "include", ROOT / "sdk_rt", ROOT / "sdk_lib", *recipe.includes, *extra_includes]
     include_flags = [flag for inc in includes for flag in ("-I", rel(inc))]
 
     objs = []
@@ -82,9 +92,12 @@ def build_plugin(plugin_dir: Path, out_fxp: Path, sdk_libs: tuple[Path, Path], b
         warnings = WARNINGS if entry.get("warnings", True) else ()
         if "frame_limit" in entry:
             warnings = (*warnings, f"-Wframe-larger-than={int(entry['frame_limit'])}")
+        libc_flags = ()
+        if entry.get("libc_shim", False):
+            libc_flags = ("-I", "sdk_rt/libc_shim", "-include", "sdk_rt/compat_libc.h")
         run(zig, "cc", *ARM_TARGET_FLAGS,
             *("-D" + d for d in recipe.defines), *include_flags,
-            opt, *warnings, "-c", rel(src), "-o", rel(obj))
+            opt, *warnings, *libc_flags, "-c", rel(src), "-o", rel(obj))
         objs.append(obj)
 
     run(zig, "cc", *ARM_TARGET_FLAGS,

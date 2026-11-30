@@ -5,7 +5,7 @@
 ## 目录、构建与打包
 
 - 每个插件一个目录，至少包含 C 源码和 `manifest.json`。清单使用小写唯一 `id`，并填写 `title`、`author`、`version`、`summary`、`category`。类别可选 `modem`、`decoder`、`analyzer`、`logger` 或 `utility`。字符串使用 ASCII，长度见容器头中的字段大小并留一个结尾 NUL。打包器会将非 ASCII 字符替换为 `?`。
-- 可选 `build.json` 通过 `sources`、`defines`、`includes` 和 `max_image_bytes` 固定构建配方。源文件可指定 `opt`、`warnings`、`frame_limit`。默认编译目录内的 `*.c`，采用 `-Oz -Wall -Wextra -Werror`。UI 跑在原厂 root 任务上，保持局部变量小，较大的缓冲区放在插件内存池中。
+- 可选 `build.json` 通过 `sources`、`defines`、`includes` 和 `max_image_bytes` 固定构建配方。源文件可指定 `opt`、`warnings`、`frame_limit`。需要 freestanding libc 头文件和兼容宏的源文件可设置 `libc_shim: true`。默认编译目录内的 `*.c`，采用 `-Oz -Wall -Wextra -Werror`。UI 跑在原厂 root 任务上，保持局部变量小，较大的缓冲区放在插件内存池中。
 - 使用 Zig 的 Cortex-A9 Thumb-2 工具链，保留 `-mfloat-abi=softfp`、`-mfpu=neon`、`-mstrict-align` 和 freestanding 构建参数。按需静态链接 SDK runtime 和 TLSF。插件采用 [链接脚本](../ld/fxp_plugin.ld) 生成位于 `0x60100000` 的单个 PT_LOAD，代码和 BSS 合计最多 384 KiB。
 - 一个插件只声明一次 `FXP_DECLARE_PLUGIN(my_main);`。入口原型为 `static int my_main(const struct fxp_v2_ctx *k)`。平台使用 `FXP2` 格式版本 3 和 ABI `0x0200`。修改公开 ABI 时同步检查入口表、容器、加载器和测试。
 
