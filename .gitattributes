@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.[Ss][Ff][Ll] binary
+*.[Ff][Xx][Pp] binary
+*.a binary

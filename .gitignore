@@ -1,0 +1,13 @@
+/build/
+/.zig-cache/
+/.venv/
+/tools/zig/
+/tools/rx-toolchain/
+__pycache__/
+*.py[cod]
+.DS_Store
+Thumbs.db
+
+# Local firmware inputs and outputs containing Yaesu firmware.
+/stock/*.[Ss][Ff][Ll]
+/release/*.[Ss][Ff][Ll]
