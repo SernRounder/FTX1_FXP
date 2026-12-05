@@ -1,0 +1,25 @@
+FSX v3
+平台版本：
+构建日期：
+SFL 短哈希：
+语言：
+集成内容
+简中、菜单汉化及中文写频、手咪/APRS 自定义、ATAS 修复 By BI7KGD
+CW、FT8 解码，FXP 插件平台 By BD8DIN
+98-99 MHz 修复 By BD7PPA
+底栏 4 页 20 键自定义、SWR SCAN By SQ9PD
+---PAGE---
+版本与进度
+SQ9PD：v4 集成（MAIN V40 + DISPLAY V35）
+底栏 4 页 20 键；SWR SCAN、顶栏时钟
+BEEP LEVEL=0 静音修复；AGC SLOW DELAY 拼写修复
+BI7KGD：FSX 平台 v3；简中支持、菜单汉化
+中文写频、手咪自定义、APRS PATH 1-4、ATAS CAT 修复
+BD7PPA：98-99 MHz 修复
+BD8DIN：FXP 发射链路已接入
+发射链路待实测；CW/FT8/JS8 插件迁移中
+已修复的问题
+退出动画栈溢出；FB2 音频 DMA 区域越界
+BACK 硬卡死恢复；FSX.LOG 统一格式与轮转
+运行时模块 CRC 校验；损坏模块进入前拦截
+系统文件写保护；拔卡后 I/O 返回错误

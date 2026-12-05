@@ -1,0 +1,25 @@
+FSX v3
+Platform version:
+Build date:
+SFL short hash:
+Language:
+Integrated work
+Chinese UI, menus, mic/APRS custom, ATAS fix By BI7KGD
+CW and FT8 decoding, FXP plug-in platform By BD8DIN
+98-99 MHz fix By BD7PPA
+Four-page bottom bar with 20 custom keys, SWR SCAN By SQ9PD
+---PAGE---
+Versions and status
+SQ9PD: v4 integrated (MAIN V40 + DISPLAY V35)
+Four-page bottom bar, 20 keys; SWR SCAN, top-bar clock
+BEEP LEVEL=0 mute fix; AGC SLOW DELAY spelling fix
+BI7KGD: FSX v3; Simplified Chinese support and translated menus
+Chinese frequency entry, custom mic keys, APRS PATH 1-4, ATAS CAT fix
+BD7PPA: 98-99 MHz fix
+BD8DIN: FXP TX link integrated
+TX link pending field test; CW/FT8/JS8 plug-ins migrating
+Fixed issues
+Exit animation stack overflow; FB2 audio DMA region overlap
+BACK recovery for hard hangs; unified rotating FSX.LOG
+Runtime module CRC validation; corrupt modules blocked before entry
+System files protected from writes; card removal returns I/O error

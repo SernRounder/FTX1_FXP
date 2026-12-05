@@ -1,0 +1,35 @@
+{
+ "id": "atas-cat-down-fix",
+ "module": "MAIN",
+ "version": "V0113",
+ "kind": "code",
+ "status": "device-verified",
+ "summary": "CAT AC 的 ATAS 下调方向门由 mirror==1 改为 mirror==0，与上调对称（0xFFF377A9 0x1E→0x0E）",
+ "baseline": {
+  "sfl_sha256": "de02ce415b37ca6621ed0bac2f8e7bd63d45f3022a62868598950502ed033f5c",
+  "payload_sha256": "66ae62ac55858e86454f7dac18e4a7e0eaad812b269fda6421d72cac83c3d597"
+ },
+ "image_base": "0xfe7f5d00",
+ "writes": [
+  {
+   "addr": "0xfff377a9",
+   "size": 1,
+   "zone": "entry",
+   "orig_sha256": "9652595f37edd08c51dfa26567e6cd76e6fa2709c3e578478ca398d316837a7a",
+   "new_sha256": "4d7b3ef7300acf70c892d8327db8272f54434adbc61a4e130a563cb59a0d0f47",
+   "purpose": "下调方向门 cmp #1,r14 → cmp #0,r14（与 0xFFF376CF 上调对称）"
+  }
+ ],
+ "appends": [],
+ "calls": [],
+ "requires": [],
+ "conflicts": [],
+ "parameters": {},
+ "build": "src/main_bytes.py --sfl {SFL} --out {OUT}",
+ "evidence": [
+  "modules/MAIN/V0113/topics/cat-atas-direction/REPORT.md"
+ ],
+ "device_tests": [
+  "device-tests/MAIN/V0113/2026-11-23-baseline-v1.7.md"
+ ]
+}

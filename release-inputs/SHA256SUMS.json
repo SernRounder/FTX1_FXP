@@ -1,0 +1,337 @@
+{
+  "schema": "ftx1-fxp-release-inputs-v1",
+  "created_utc": "2026-12-05",
+  "provenance": {
+    "fxp_commit": "752ae00e637623efbfbac4ac2cb39db926895fbb",
+    "recipes_commit": "acfaec2dc5f3079c98ffd0b7b453eff9b0ddb864",
+    "font_fixture_sha256": "d77fd9bdae140bee25096a5c867f8e46086c24320ce80fff6eb991314fe82bdc",
+    "official_firmware_included": false,
+    "zh_baseline_sha256": "f7edc06917483fcfefcf9519bd6f20863338600d21530e69a9d2fe27d794e9ac",
+    "font_sources_included": false,
+    "ft8_cw_rx_included": false
+  },
+  "files": {
+    "release-inputs/README.md": {
+      "sha256": "99b892ef63e2974f060f50bd221410620bc7f2dd200bd0443e41239f0266ac3b",
+      "size": 604
+    },
+    "release-inputs/README_en.md": {
+      "sha256": "683b1122de7e94c75bdb88ff1c221d75b9962e16eb0db32fb14db97cc098a5f9",
+      "size": 685
+    },
+    "release-inputs/baselines/zh/FTX-1_DISPLAY_V0110.SFL": {
+      "sha256": "f7edc06917483fcfefcf9519bd6f20863338600d21530e69a9d2fe27d794e9ac",
+      "size": 4973984
+    },
+    "release-inputs/fixtures/sq9pd-v35-font.SFL": {
+      "sha256": "d77fd9bdae140bee25096a5c867f8e46086c24320ce80fff6eb991314fe82bdc",
+      "size": 4973984
+    },
+    "release-inputs/fonts/LICENSE-DejaVu.txt": {
+      "sha256": "63d3ba759d12804c5b31a9d5940d855c1820d1f5999e6b0872eb1c7ff045fbc9",
+      "size": 3859
+    },
+    "release-inputs/fonts/LICENSE-Noto-CJK.txt": {
+      "sha256": "849f4ea9c214fa4ac3593b770c699f387534b11ce671264c1b10d85bdcb5997b",
+      "size": 14712
+    },
+    "release-inputs/fonts/LICENSE-Noto-Core.txt": {
+      "sha256": "075f91382875da1c4b491f1facf2586f55448705133264d98ce15cab6211b125",
+      "size": 5208
+    },
+    "release-inputs/vendor/fxp/build_fxp_main.py": {
+      "sha256": "d72612ac2348faae300bc2c9384434b0916094d803f0a71b39d794505911c6d4",
+      "size": 11359
+    },
+    "release-inputs/vendor/fxp/firmware/fxp_display.c": {
+      "sha256": "f8772140188df3e3d4de7f66f87420713455169ac2eaf02582a06967a31602f3",
+      "size": 96533
+    },
+    "release-inputs/vendor/fxp/firmware/fxp_display.ld": {
+      "sha256": "e972c8d6eba79ebbea81ceb93e3a4f783fec6df8ae38cf4b072ad8b443d0e5bb",
+      "size": 932
+    },
+    "release-inputs/vendor/fxp/firmware/fxp_display_hooks.S": {
+      "sha256": "6396a6ef2449aa6bd745b8aaf1ce2380f73e76cc73ea1f1843e2be1da451898e",
+      "size": 7004
+    },
+    "release-inputs/vendor/fxp/firmware/fxp_link.h": {
+      "sha256": "397396d72e3ea3a6af0576fab1642ba80da81a8a8a201a2b66f5c9eb95c15f93",
+      "size": 4341
+    },
+    "release-inputs/vendor/fxp/firmware/fxp_main.c": {
+      "sha256": "d6d399d488fa6d4108851b43995e7b76f85b4fa80cbcbf155857c253b92b8274",
+      "size": 12389
+    },
+    "release-inputs/vendor/fxp/firmware/fxp_main.ld": {
+      "sha256": "5eb9181c253fab15e94fde38b2d3948a81d81b6b8275059a63e7eaf3e80ad73b",
+      "size": 2025
+    },
+    "release-inputs/vendor/fxp/firmware/fxp_main_hooks.S": {
+      "sha256": "00407f4d65f39a5eadba4baa8a227196e0c4e070d615a737781f392632d97a0b",
+      "size": 4729
+    },
+    "release-inputs/vendor/fxp/fxp_common.py": {
+      "sha256": "cd2befcfeead420c6a0384feca4ae213171e115113c9fd56643ff42a6405ecd2",
+      "size": 3483
+    },
+    "release-inputs/vendor/fxp/stock/DISPLAY_V0110_protected.json": {
+      "sha256": "76fd531b445e551857268fbad5339e8539b562cafd176aebde9261cb8d980914",
+      "size": 2333
+    },
+    "release-inputs/vendor/fxp/stock/README.md": {
+      "sha256": "5293d1bb6a4bc51d09c0bfd9edc2809fae107e3262e09607644890d220ef7c74",
+      "size": 1610
+    },
+    "release-inputs/vendor/fxp/stock/README_en.md": {
+      "sha256": "01f10de9c2bb063d44bd3169fb87ccacedb8c0effc60a3599676efae314d9a26",
+      "size": 1782
+    },
+    "release-inputs/vendor/fxp/tools/decode_sfl.LICENSE": {
+      "sha256": "6b0382b16279f26ff69014300541967a356a666eb0b91b422f6862f6b7dad17e",
+      "size": 1211
+    },
+    "release-inputs/vendor/fxp/tools/decode_sfl.py": {
+      "sha256": "b37a4684916dd20a344143e5c8fda490c731b9a3b6b627b07596767f7632f80b",
+      "size": 41312
+    },
+    "release-inputs/vendor/fxp/tools/fxp_pack.py": {
+      "sha256": "05260b6017f35e50cd8d9a790ded2640638c297e63ce2bff2d13bb7ea1e55df7",
+      "size": 10212
+    },
+    "release-inputs/vendor/fxp/tools/sfl_image.py": {
+      "sha256": "61a0c74748df4e43af7bcccc082033e339e12b9cb4a3eb58aaf395b4ab8bb887",
+      "size": 8671
+    },
+    "release-inputs/vendor/fxp/tools/sq9pd_apply.py": {
+      "sha256": "a52008465afd1026ec14a94c2ad7cd3125c92ca3fd3301336d2e1231645d449b",
+      "size": 4751
+    },
+    "release-inputs/vendor/fxp/tools/sq9pd_mod_data.json": {
+      "sha256": "d602af3e78ab3ef6192717d695e7428a4bff5588aa5dcc1e3670f3eefb2ddf21",
+      "size": 82219
+    },
+    "release-inputs/vendor/recipes/baselines/DISPLAY/V0110/free-regions.json": {
+      "sha256": "55a0c33966e7ad0d8853c19124a657d1ae87ad466200894730ec8e6ab26e7fd8",
+      "size": 2277
+    },
+    "release-inputs/vendor/recipes/baselines/DISPLAY/V0110/protected.json": {
+      "sha256": "9b8b91dd822fef077d77fbed7ab13205cd58b1af3a96d55469af25e48b81a9dd",
+      "size": 1879
+    },
+    "release-inputs/vendor/recipes/baselines/MAIN/V0113/protected.json": {
+      "sha256": "42ed3e5278e007489b21899e38f4568b8acb9b188cfb342883eabb775b9324f7",
+      "size": 1478
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/cjk-font-locator/README.md": {
+      "sha256": "e8d3290099c5d9017113ad548686c503ce058305b0bafab7d2be8095f0614b8a",
+      "size": 1217
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/cjk-font-locator/README_en.md": {
+      "sha256": "5a8f59dc2883b5c717b4436722ef43da460216c108feec13bbda9cc9937c9e77",
+      "size": 1402
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/cjk-font-locator/patch.json": {
+      "sha256": "9a487256c8bbe73a35d6209cefc9ebdf0ec26060b764668e7491e5987a7cca9f",
+      "size": 1985
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/cjk-font-locator/src/cjk_font_locator.py": {
+      "sha256": "9eaffcb5c879ebd7a1b7c77f5577b4489cbfbc772f165fcbcdfc5141bcc02e6b",
+      "size": 8216
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/menu-cjk-text/README.md": {
+      "sha256": "74062275d92ccfc79d6d3ad5f1694cdae2677600112fa92c40c8a6e7ab7cb5c4",
+      "size": 3364
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/menu-cjk-text/README_en.md": {
+      "sha256": "f81b776aab20cdae009cc555a9d8c670cb851db96c1885f2b362d824e6fea834",
+      "size": 3776
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/menu-cjk-text/inputs/MENU-CJK-TABLE.csv": {
+      "sha256": "be317e1efb8e54a99cd605fbdd349ed2986c86fc3ea2c6f382f72d4823ba17e1",
+      "size": 353392
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/menu-cjk-text/inputs/sq9pd-probe.json": {
+      "sha256": "35f062f5967a5809ed65ca89f26c6b37945e7a56faae0e68d1c7782eb6e3ff21",
+      "size": 385
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/menu-cjk-text/patch.json": {
+      "sha256": "37f0df08ebd4d740931b8e040fae38d75487d4764b3232713ff9bc692271df6e",
+      "size": 44682
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/menu-cjk-text/src/apply_cjk_text.py": {
+      "sha256": "1f536cc06ee8931d474b172695813cbf48e2180de4c7921b3135c8c57f3b3c63",
+      "size": 50278
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/menu-cjk-text/src/cave_decode.S": {
+      "sha256": "e179e9190dcc8f00b853144a34a50b90a872693ff011e86feee470d96d01467b",
+      "size": 3262
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/menu-cjk-text/src/sync_match_consts.py": {
+      "sha256": "e0453f83101a99048e77f0ac6dac86bbfa4f8c6f35f6da70d654b020b9c95aec",
+      "size": 3434
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/menu-cjk-text/tests/check_manifest.py": {
+      "sha256": "267ded40ff5e154913f3c142b19f2c0a15821015206bfa6782773ff61bfc56b5",
+      "size": 2695
+    },
+    "release-inputs/vendor/recipes/patches/DISPLAY/V0110/menu-cjk-text/tests/test_patch_json.py": {
+      "sha256": "2a5232b5bcd3d683387174ff98beba6d2d71165e9d59646653cdf8d736c981c9",
+      "size": 1466
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/aprs-path-select-1-4/README.md": {
+      "sha256": "eb046e23c2cf1e0ff083793ea3824dd5dffe3a092577474d9ff32b4081c63ee2",
+      "size": 1694
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/aprs-path-select-1-4/README_en.md": {
+      "sha256": "cb8048717041072bbf2577a2d82fa4e108f705edec25fa9508c341221e132cbf",
+      "size": 1999
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/aprs-path-select-1-4/patch.json": {
+      "sha256": "da1b2992e6272b8709c377ce07019bab45a7bafea640f502a24eb58490656984",
+      "size": 1629
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/aprs-path-select-1-4/src/main_bytes.py": {
+      "sha256": "47c2bb71035270d54c21666ad55960ae029075bb7f3ebeea31001d5edd9fbb12",
+      "size": 4267
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/aprs-path-select-1-4/src/writes.json": {
+      "sha256": "22d29bd8abc1f11af136c5099210619292fec2d3dd9a614fdc91f5d5d50f7c28",
+      "size": 350
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/aprs-path-select-1-4/tests/test_recipe.py": {
+      "sha256": "0f125fab6defa102c33dd61c2c393d7a1e361127f059f11fe23fef153abd3c1a",
+      "size": 4949
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/atas-cat-down-fix/README.md": {
+      "sha256": "25f94720673d5f0c045a80272daf42f714571f45fbbfcdf3ad4ea9f656cd93f5",
+      "size": 1127
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/atas-cat-down-fix/README_en.md": {
+      "sha256": "fba0669837f8d8ebcce092a9bcdbd2b9e6e146aee1cd5b20d49c3f450fc89028",
+      "size": 1424
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/atas-cat-down-fix/patch.json": {
+      "sha256": "7f4a45e6c029b4c55283026a5e640420bc96a8210355713e458f24a1a06c9d60",
+      "size": 1102
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/atas-cat-down-fix/src/main_bytes.py": {
+      "sha256": "47c2bb71035270d54c21666ad55960ae029075bb7f3ebeea31001d5edd9fbb12",
+      "size": 4267
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/atas-cat-down-fix/src/writes.json": {
+      "sha256": "9d4ec9e498369cf6acd6eda43a9a86c64d2205f0a34830b1759c25dec755c2db",
+      "size": 155
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/atas-cat-down-fix/tests/test_recipe.py": {
+      "sha256": "0f125fab6defa102c33dd61c2c393d7a1e361127f059f11fe23fef153abd3c1a",
+      "size": 4949
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/lo-98-99-fix/README.md": {
+      "sha256": "43b53e09e95eaf0f9f9cd64adf75a9fb8d1ff9fcb03e7f5f6936b7ad774121d9",
+      "size": 932
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/lo-98-99-fix/README_en.md": {
+      "sha256": "68da4132c6501529cb26053c49b48e5395a0ffe288694f4ed9226e11daeeeda8",
+      "size": 1179
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/lo-98-99-fix/patch.json": {
+      "sha256": "0fe1f4047ba60e9fc258e58f49cdd9608f7dc1d7a2c73255af93e2446722be73",
+      "size": 1048
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/lo-98-99-fix/src/main_bytes.py": {
+      "sha256": "47c2bb71035270d54c21666ad55960ae029075bb7f3ebeea31001d5edd9fbb12",
+      "size": 4267
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/lo-98-99-fix/src/writes.json": {
+      "sha256": "64b31dc42ab459a23bba818199abdb07598a8e82664cb051ce041fb7f16c0499",
+      "size": 144
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/lo-98-99-fix/tests/test_recipe.py": {
+      "sha256": "0f125fab6defa102c33dd61c2c393d7a1e361127f059f11fe23fef153abd3c1a",
+      "size": 4949
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-cjk/README.md": {
+      "sha256": "ad9fe9e3c6073d102e6f557f63467b298d80731ebfb32feb308a794797af68f6",
+      "size": 2575
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-cjk/README_en.md": {
+      "sha256": "2956b0003a76bd0221630e4d572b8070e4d9d1da15ef9f22d767d7b5cd362af1",
+      "size": 3242
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-cjk/patch.json": {
+      "sha256": "21f2f8db44142c68c5409b1963392e588123eaca58d70f9878b77fa13b16bddf",
+      "size": 4815
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-cjk/src/mic_cjk.py": {
+      "sha256": "9ab1f1d24ad59006d42aa005e8912da49a3b480af723316d572d53761377fc30",
+      "size": 10170
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-cjk/src/pkey_hook.S": {
+      "sha256": "2f871804903d1e0cde2ad3c34a50993dff417da3a0c42b8e7bde1253b550e214",
+      "size": 2058
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-cjk/tests/test_mic_cjk.py": {
+      "sha256": "24d395bf84e75c9d72a2f0cf4c74cefde8e87f153ded77a0cb1e957b411737cb",
+      "size": 20311
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-no-longpress/README.md": {
+      "sha256": "722541cbd4b4a3d6935bb689f3b3de35a924d608a0a460a28c433b8a278f0097",
+      "size": 1108
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-no-longpress/README_en.md": {
+      "sha256": "5e963145398fb6bec27fdf003a77dc60bfdcb5206d96c438017e4331538fa595",
+      "size": 1303
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-no-longpress/patch.json": {
+      "sha256": "5fd39b89c8d4490e001943733c7129742dfe63bc28efd3c1765d3e5f41e9d736",
+      "size": 982
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-no-longpress/src/mic_no_longpress.py": {
+      "sha256": "d16a6556937c20d9101ba89074b37ee5243fd73481c88da2e683f58cfd004e16",
+      "size": 3668
+    },
+    "release-inputs/vendor/recipes/patches/MAIN/V0113/mic-func-no-longpress/tests/test_recipe.py": {
+      "sha256": "e4ae7b05227d5a3095fc32ae1fda0608c86ac1098391d06ea1148d41b2402f77",
+      "size": 724
+    },
+    "release-inputs/vendor/recipes/registry/DISPLAY/V0110/claims.json": {
+      "sha256": "26e5e88ae9435bb904c5ed04c2539d20c918fb65e7d2b9cf83e24c0fa85f9944",
+      "size": 30163
+    },
+    "release-inputs/vendor/recipes/tools/flatten.py": {
+      "sha256": "c7b9ce23b6a2d7fea0bab3ba7f1e2b7b0918ea00610dbcf2de2ce2c232ddd730",
+      "size": 1986
+    },
+    "release-inputs/vendor/recipes/tools/sfl_tool.py": {
+      "sha256": "ddc56b1853f9b24001ebf5dd87438eed6ef7bf88af6f5a4957e46b1fe53ccecd",
+      "size": 3312
+    }
+  },
+  "external_fonts": {
+    "NotoSans-Regular.ttf": {
+      "family": "Noto Sans",
+      "version": "Ubuntu fonts-noto-core 20201225-2build1",
+      "size": 512672,
+      "sha256": "89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d",
+      "download_url": "http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-core_20201225-2build1_all.deb",
+      "download_note": "Extract usr/share/fonts/truetype/noto/NotoSans-Regular.ttf from the Ubuntu package (deb SHA-256 25999af6e6665266b1f055d351fc5008534e65c9f7bdda1e7fb5a7574c42372f). The upstream googlefonts release files differ byte-for-byte."
+    },
+    "NotoSansCJK-Regular.ttc": {
+      "family": "Noto Sans CJK SC",
+      "version": "2.004",
+      "size": 19484784,
+      "sha256": "b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a",
+      "download_url": "https://github.com/notofonts/noto-cjk/releases/download/Sans2.004/03_NotoSansCJK-OTC.zip",
+      "download_note": "Extract OTC/NotoSansCJK-Regular.ttc from the upstream 2.004 OTC archive."
+    },
+    "DejaVuSans.ttf": {
+      "family": "DejaVu Sans",
+      "version": "Ubuntu fonts-dejavu-core 2.37-8build1",
+      "size": 759720,
+      "sha256": "b4c632e3cdf9acc7f28758fb5a323c8524d7fc6660d46904d9b6cbe2809c419c",
+      "download_url": "http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8build1_all.deb",
+      "download_note": "Extract usr/share/fonts/truetype/dejavu/DejaVuSans.ttf from the Ubuntu package (deb SHA-256 f4606b12eb41ddf7932d3a1ebc2019f9bbf90d0824943a2dc0c77a00f43019f2). The upstream 2.37 zip file differs byte-for-byte."
+    }
+  }
+}

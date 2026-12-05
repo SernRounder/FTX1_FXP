@@ -1,0 +1,1214 @@
+{
+ "module": "DISPLAY",
+ "version": "V0110",
+ "claims": [
+  {
+   "start": "0x2D0000",
+   "end": "0x4BD490",
+   "zone": "append",
+   "patch": "cjk-font-locator",
+   "owner": "maintainer",
+   "note": "载荷偏移；CJKT 字体包（v16 alias，0x1ED490 B）"
+  },
+  {
+   "start": "0x4BD494",
+   "end": "0x4BE180",
+   "zone": "append",
+   "patch": "startup-caption",
+   "owner": "iCassius",
+   "note": "12 B 对齐填充 + 3296 B 注释位图块"
+  },
+  {
+   "start": "0x6040E174",
+   "end": "0x6040E178",
+   "zone": "entry",
+   "patch": "nor-dump",
+   "owner": "maintainer",
+   "note": "MemList 导出入口 push→b 0x6040FF50"
+  },
+  {
+   "start": "0x6040FF50",
+   "end": "0x604100B0",
+   "zone": "P3",
+   "patch": "nor-dump",
+   "owner": "maintainer",
+   "note": "导出代码（只调用 FatFs open/write/close 与 sprintf/yield）"
+  },
+  {
+   "start": "0x604104f8",
+   "end": "0x604105f6",
+   "zone": "P4",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（table），CSV 驱动"
+  },
+  {
+   "start": "0x604105f8",
+   "end": "0x60410710",
+   "zone": "P4",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "2 个写入点（cave-b/core），CSV 驱动"
+  },
+  {
+   "start": "0x60415BAC",
+   "end": "0x60415BB0",
+   "zone": "entry",
+   "patch": "cjk-font-locator",
+   "owner": "maintainer",
+   "note": "字体定位函数入口 ldr→b 0x60481C9C"
+  },
+  {
+   "start": "0x6041f3f4",
+   "end": "0x6041f3fd",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x6041f400",
+   "end": "0x6041f409",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x6041f40c",
+   "end": "0x6041f411",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x6041f41c",
+   "end": "0x6041f425",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x6041f428",
+   "end": "0x6041f432",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x6041f434",
+   "end": "0x6041f43b",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x60422320",
+   "end": "0x604223A0",
+   "zone": "P5",
+   "patch": "nor-dump",
+   "owner": "maintainer",
+   "note": "只读数据：文件名、运行期地址表"
+  },
+  {
+   "start": "0x60423d64",
+   "end": "0x60423d68",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（hook），CSV 驱动"
+  },
+  {
+   "start": "0x6042c8f8",
+   "end": "0x6042c8fc",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（hook-a），CSV 驱动"
+  },
+  {
+   "start": "0x604394a4",
+   "end": "0x604394ab",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x6043e690",
+   "end": "0x6043e697",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x60442f48",
+   "end": "0x60442f4c",
+   "zone": "entry",
+   "patch": "startup-caption",
+   "owner": "iCassius",
+   "note": "开屏路径 bl 改为注释绘制入口"
+  },
+  {
+   "start": "0x604758e4",
+   "end": "0x604758e8",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（hook-b），CSV 驱动"
+  },
+  {
+   "start": "0x60481C9C",
+   "end": "0x60481D84",
+   "zone": "P1",
+   "patch": "cjk-font-locator",
+   "owner": "maintainer",
+   "note": "定位代码；末字为嵌入字体 CRC，随字体变化"
+  },
+  {
+   "start": "0x60481d88",
+   "end": "0x60481dc4",
+   "zone": "P1",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（cave），CSV 驱动"
+  },
+  {
+   "start": "0x60481dc4",
+   "end": "0x60481e1c",
+   "zone": "P1",
+   "patch": "startup-caption",
+   "owner": "iCassius",
+   "note": "注释主代码"
+  },
+  {
+   "start": "0x60481e1c",
+   "end": "0x60481e40",
+   "zone": "P1",
+   "patch": "startup-caption",
+   "owner": "iCassius",
+   "note": "CRC32 表"
+  },
+  {
+   "start": "0x60481e40",
+   "end": "0x60482040",
+   "zone": "P1",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（table），CSV 驱动"
+  },
+  {
+   "start": "0x60482040",
+   "end": "0x604820b4",
+   "zone": "P1",
+   "patch": "startup-caption",
+   "owner": "iCassius",
+   "note": "绘制辅助代码"
+  },
+  {
+   "start": "0x604ba278",
+   "end": "0x604ba281",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x604ba284",
+   "end": "0x604ba28c",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x604ba294",
+   "end": "0x604ba29b",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x604c5cd4",
+   "end": "0x604c5ce2",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x604c5ce3",
+   "end": "0x604c5cf0",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x604c5cf2",
+   "end": "0x604c5cff",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x604c5d01",
+   "end": "0x604c5d0f",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x604cef54",
+   "end": "0x604cef5c",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x604cef60",
+   "end": "0x604cef65",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x604cef66",
+   "end": "0x604cef6a",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x604cef6b",
+   "end": "0x604cef6f",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动（conditional: sq9pd-v40-v35-external）"
+  },
+  {
+   "start": "0x606bf60e",
+   "end": "0x606bf622",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "sync_match_consts：与 MAIN 更新页字段逐字节同步"
+  },
+  {
+   "start": "0x606bf623",
+   "end": "0x606bf638",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "sync_match_consts：与 MAIN 更新页字段逐字节同步"
+  },
+  {
+   "start": "0x606bf898",
+   "end": "0x606bf89d",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bf9a0",
+   "end": "0x606bf9a6",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bf9a8",
+   "end": "0x606bf9ae",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bf9b0",
+   "end": "0x606bf9b3",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bf9b8",
+   "end": "0x606bf9c0",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bf9c4",
+   "end": "0x606bf9cb",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bf9cc",
+   "end": "0x606bf9d1",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bf9d4",
+   "end": "0x606bf9dc",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bf9ec",
+   "end": "0x606bf9f2",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bf9f4",
+   "end": "0x606bf9f8",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bf9fc",
+   "end": "0x606bfa02",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa04",
+   "end": "0x606bfa0b",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa14",
+   "end": "0x606bfa19",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa20",
+   "end": "0x606bfa26",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa28",
+   "end": "0x606bfa30",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa34",
+   "end": "0x606bfa3f",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa40",
+   "end": "0x606bfa46",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa48",
+   "end": "0x606bfa4c",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa50",
+   "end": "0x606bfa54",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa58",
+   "end": "0x606bfa5f",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa60",
+   "end": "0x606bfa64",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa68",
+   "end": "0x606bfa70",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa74",
+   "end": "0x606bfa79",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa7c",
+   "end": "0x606bfa84",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa88",
+   "end": "0x606bfa96",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "2 个写入点（text:aprs-list/text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfa98",
+   "end": "0x606bfa9e",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bfaa0",
+   "end": "0x606bfaa4",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bfaa8",
+   "end": "0x606bfaac",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bfab8",
+   "end": "0x606bfabf",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfac0",
+   "end": "0x606bfac7",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfadc",
+   "end": "0x606bfae3",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfae8",
+   "end": "0x606bfaef",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfaf0",
+   "end": "0x606bfaf6",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bfaf8",
+   "end": "0x606bfb00",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb04",
+   "end": "0x606bfb09",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb0c",
+   "end": "0x606bfb11",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb1c",
+   "end": "0x606bfb22",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb24",
+   "end": "0x606bfb28",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb58",
+   "end": "0x606bfb5b",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb5c",
+   "end": "0x606bfb65",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb68",
+   "end": "0x606bfb71",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb74",
+   "end": "0x606bfb7e",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb80",
+   "end": "0x606bfb8a",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb8c",
+   "end": "0x606bfb94",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfb98",
+   "end": "0x606bfba0",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfba4",
+   "end": "0x606bfbab",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfbb4",
+   "end": "0x606bfbba",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfbbc",
+   "end": "0x606bfbbf",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfbc0",
+   "end": "0x606bfbc7",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc14",
+   "end": "0x606bfc18",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc1c",
+   "end": "0x606bfc20",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc34",
+   "end": "0x606bfc3c",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc40",
+   "end": "0x606bfc48",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc50",
+   "end": "0x606bfc5b",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc5c",
+   "end": "0x606bfc62",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc64",
+   "end": "0x606bfc6d",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:类别页），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc70",
+   "end": "0x606bfc7a",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "2 个写入点（text:aprs-list/text:类别页），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc80",
+   "end": "0x606bfc85",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:类别页），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc90",
+   "end": "0x606bfc97",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfc9c",
+   "end": "0x606bfca0",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfcac",
+   "end": "0x606bfcb0",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfcb4",
+   "end": "0x606bfcb7",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfcb8",
+   "end": "0x606bfcbc",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfcd0",
+   "end": "0x606bfcd7",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfce0",
+   "end": "0x606bfce9",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfcec",
+   "end": "0x606bfcf4",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfcf8",
+   "end": "0x606bfcfe",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd00",
+   "end": "0x606bfd05",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd08",
+   "end": "0x606bfd13",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd14",
+   "end": "0x606bfd1a",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd1c",
+   "end": "0x606bfd22",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd24",
+   "end": "0x606bfd2c",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd30",
+   "end": "0x606bfd35",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd44",
+   "end": "0x606bfd47",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd4c",
+   "end": "0x606bfd53",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd54",
+   "end": "0x606bfd5a",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd74",
+   "end": "0x606bfd77",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd78",
+   "end": "0x606bfd7b",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfd94",
+   "end": "0x606bfda3",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bfda4",
+   "end": "0x606bfdae",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bfdb0",
+   "end": "0x606bfdb8",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bfdbc",
+   "end": "0x606bfdc2",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfdc4",
+   "end": "0x606bfdcd",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfdd0",
+   "end": "0x606bfdd8",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bfde4",
+   "end": "0x606bfde8",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfdf8",
+   "end": "0x606bfdff",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfe00",
+   "end": "0x606bfe04",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfe08",
+   "end": "0x606bfe12",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfe2c",
+   "end": "0x606bfe37",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfe44",
+   "end": "0x606bfe48",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:aprs-list），CSV 驱动"
+  },
+  {
+   "start": "0x606bfe70",
+   "end": "0x606bfe73",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfe78",
+   "end": "0x606bfe7a",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfe7c",
+   "end": "0x606bfe7f",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfe80",
+   "end": "0x606bfe86",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfea0",
+   "end": "0x606bfea3",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfea8",
+   "end": "0x606bfeb0",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfeb8",
+   "end": "0x606bfec0",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfec4",
+   "end": "0x606bfecc",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bfee0",
+   "end": "0x606bfef3",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "2 个写入点（text:aprs-bcn），CSV 驱动"
+  },
+  {
+   "start": "0x606bfef4",
+   "end": "0x606bfef8",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606bfefc",
+   "end": "0x606bff05",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bff08",
+   "end": "0x606bff10",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bff14",
+   "end": "0x606bff1b",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:类别页），CSV 驱动"
+  },
+  {
+   "start": "0x606bff1c",
+   "end": "0x606bff20",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "start": "0x606bff24",
+   "end": "0x606bff34",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bff38",
+   "end": "0x606bff3d",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bff40",
+   "end": "0x606bff45",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bff48",
+   "end": "0x606bff50",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bff54",
+   "end": "0x606bff5f",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "start": "0x606bff68",
+   "end": "0x606bff6d",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "start": "0x606c1365",
+   "end": "0x606c1366",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（aprs-list-lit），CSV 驱动"
+  },
+  {
+   "start": "0x606c136d",
+   "end": "0x606c136e",
+   "zone": "entry",
+   "patch": "menu-cjk-text",
+   "owner": "iCassius",
+   "note": "1 个写入点（aprs-list-lit），CSV 驱动"
+  }
+ ]
+}

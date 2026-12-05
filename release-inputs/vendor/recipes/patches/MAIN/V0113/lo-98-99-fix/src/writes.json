@@ -1,0 +1,8 @@
+[
+ {
+  "addr": "0xFFE952F2",
+  "orig": "15",
+  "new": "14",
+  "purpose": "A 表第 26 项 profile N 21→20（98–99 MHz 本振偏差）"
+ }
+]

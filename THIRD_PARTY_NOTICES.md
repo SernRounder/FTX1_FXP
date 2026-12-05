@@ -1,12 +1,14 @@
-# 第三方组件与致谢
+# 第三方声明
 
-| 本地内容 | 来源与授权状态 |
-| --- | --- |
-| [tools/decode_sfl.py](tools/decode_sfl.py) | Nikolay-Kha 的 [ft710-internals](https://github.com/Nikolay-Kha/ft710-internals)，保留 [Unlicense](tools/decode_sfl.LICENSE)。上游亦致谢 fventuri 的 [ft891-internals](https://github.com/fventuri/ft891-internals)。 |
-| [tools/sq9pd_mod_data.json](tools/sq9pd_mod_data.json) | 来自 sq9pd 的自定义按钮及 SWR 扫频补丁（MAIN V40 + DISPLAY V35），记录了参考提交和二进制差异数据。上游公开仓库里未找到明确授权。公开分发该数据或包含该补丁的镜像前，请确认相应发布许可。 [源提交](https://github.com/sq9pd/Yaesu-FTX-1-mod/blob/ee71225da9db6200a8098547f4f00b6caf438371/README.md) |
-| `stock/*.SFL`、`release/*.SFL` | Yaesu Musen Co., Ltd. 的原厂或衍生固件。衍生 SFL 含原厂代码，FXP 源码许可证的授权范围仅涵盖相应的 FXP 自有内容。公开分发这些镜像前请确认权利。 [Yaesu 官方更新说明](https://connect.yaesu.com/indivisual/news/detail/?id=2061) |
-| [plugins/ft8/third_party/ft8_lib/](plugins/ft8/third_party/ft8_lib/) | Kārlis Goba 的 ft8_lib，含 FTX-1 适配修改，保留 [MIT 许可证](plugins/ft8/third_party/ft8_lib/LICENSE)。 [上游源码](https://github.com/kgoba/ft8_lib/tree/9fec6ca39886edbf96f4f5e71edc76da5074e871) |
-| JS8 Normal 协议表与 JSC 字典 | 构建时从固定的 JS8Call-improved v3.0.3 源码生成。协议表源自 `JS8.cpp`、`JS8.h` 和 `Varicode.cpp`，沿用上游 GPL v3。`JS8.cpp` 署名 Allan Bazinet，`Varicode.cpp` 署名 Jordan Sherer。JSC 字典使用 Jordan Sherer（KN4CRD）的 `JSC_map.cpp`，采用 GPL v3 或更高版本。生成的字典附许可证及源码位置。 [固定版本源码与许可](https://github.com/JS8Call-improved/JS8Call-improved/tree/4c592bd9a034f18178a3e7179db92acb14939668) |
-| `host/fxp_font.c` | 随项目保存的 8×14 生成字形表，文件未记录原始字形的来源。公开发布前请核对来源和相应声明。 |
+除下列组件外，本目录平台源码、SDK、构建工具和文档按随附 `LICENSE`（MIT）发布。许可只适用于相应自有代码，不扩展到 Yaesu 原厂固件。
 
-Zig、GNU-RX 与 [Python 依赖](requirements.txt) 由开发环境另行安装。FTX-1 和 Yaesu 用于标识目标设备与厂商，本项目为非官方修改。
+| 来源 | 许可/状态 | 用途与位置 |
+|---|---|---|
+| BD8DIN 的 FXP 插件平台 | MIT；保留上游许可文本 | FXP MAIN/DISPLAY 接口与构建组件，见 `release-inputs/vendor/fxp/` 与 `LICENSE`。 |
+| SQ9PD FTX-1 修改 | 上游来源；授权已确认 | MAIN V40 与 DISPLAY V35 修改，见 `release-inputs/vendor/fxp/tools/sq9pd_mod_data.json`。保留来源署名，不将补丁数据标记为 MIT。 |
+| Noto Sans 与 Noto Sans CJK | SIL Open Font License 1.1（OFL） | 构建中文系统字库与界面字形。字体由构建者从上游另行下载；仓库保留许可证副本 `release-inputs/fonts/LICENSE-Noto-Core.txt` 和 `LICENSE-Noto-CJK.txt`。版本、下载地址和 SHA-256 见 `README.md`。 |
+| DejaVu Sans | DejaVu / Bitstream Vera 字体许可 | 字体回退与覆盖率检查。字体由构建者从上游另行下载；许可证副本见 `release-inputs/fonts/LICENSE-DejaVu.txt`。版本、下载地址和 SHA-256 见 `README.md`。 |
+| `ft8_lib` | 未随本目录分发或链接 | 本发布中的固件、SDK 和 SD 应用不使用该库。 |
+| Yaesu Musen Co., Ltd. 官方固件 | Yaesu 固件权利不在 MIT 范围内 | 官方 SFL 由用户自行取得并作为构建输入。发布目录中的 MAIN/DISPLAY SFL 含 Yaesu 原厂代码及授权补丁，不应将其视作 MIT 代码。 |
+
+本目录不包含呼号样本。发布包中的 DMR 诊断数据由构建器生成，不含个人呼号。

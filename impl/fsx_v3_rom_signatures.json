@@ -1,0 +1,20 @@
+{
+  "image_base": "0x60400000",
+  "source": "FTX1_FXP DISPLAY V01-10 FXP V2.0",
+  "signatures": [
+    {"name": "chg_pri", "address": "0x60477740", "bytes": "f0472de90060b0e1d4929fe5"},
+    {"name": "cre_flg", "address": "0x60477EB8", "bytes": "f05f2de90040b0e184019fe5"},
+    {"name": "clr_flg", "address": "0x60477A50", "bytes": "70402de9010071e30150a0e1"},
+    {"name": "set_flg", "address": "0x6047A1E0", "bytes": "f84f2de90170b0e10040a0e1"},
+    {"name": "twai_flg", "address": "0x6047BC64", "bytes": "f05f2de90070b0e1e0b19fe5"},
+    {"name": "cre_sem", "address": "0x60478DE8", "bytes": "f05f2de90040b0e1a0019fe5"},
+    {"name": "del_sem", "address": "0x60479558", "bytes": "f05f2de90040a0e170019fe5"},
+    {"name": "twai_sem", "address": "0x6047BE8C", "bytes": "f0472de90050b0e138619fe5"},
+    {"name": "sig_sem", "address": "0x6047A4C8", "bytes": "70402de90040b0e10300000a"},
+    {"name": "cre_tsk", "address": "0x60478FB0", "bytes": "f05f2de90040b0e1d8019fe5"},
+    {"name": "sta_tsk", "address": "0x6047A830", "bytes": "f0412de90060b0e10180a0e1",
+     "simulator": {"task_start": "complete"}},
+    {"name": "dly_tsk", "address": "0x604797C8", "bytes": "70402de90060a0e19c009fe5"},
+    {"name": "ext_tsk", "address": "0x60479894", "bytes": "b0009fe510402de9000000ef"}
+  ]
+}

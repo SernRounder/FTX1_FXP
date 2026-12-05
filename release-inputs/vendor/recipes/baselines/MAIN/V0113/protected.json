@@ -1,0 +1,52 @@
+{
+ "module": "MAIN",
+ "version": "V0113",
+ "space": "image (flat.bin, base 0xfe7f5d00)",
+ "regions": [
+  {
+   "start": "0xFFFFFF80",
+   "end": "0x100000000",
+   "what": "固定向量表（复位向量 0xFFFFFFFC = 0xFFE80000，其余固定异常入口）",
+   "safety": "S4"
+  },
+  {
+   "start": "0xFFFFFF00",
+   "end": "0xFFFFFF27",
+   "what": "版本串 V01-13 / 5974 / 26-08-27",
+   "safety": "S6"
+  },
+  {
+   "start": "0xFE7F5D00",
+   "end": "0xFE7F5D80",
+   "what": "7 条全 0xFF 小记录（更新接收端可能使用）",
+   "safety": "S6"
+  },
+  {
+   "start": "0xFFE80000",
+   "end": "0xFFE80064",
+   "what": "复位入口：栈/INTB/EXTB 初始化后在 0xFFE80061 停机",
+   "safety": "S4"
+  },
+  {
+   "start": "0xFFE9B7EC",
+   "end": "0xFFE9BBEC",
+   "what": "INTB 可重定位中断向量表 256 项（0xFFE80014 mvtc r14,intb）",
+   "safety": "S4"
+  },
+  {
+   "start": "0xFFED65A7",
+   "end": "0xFFED65F6",
+   "what": "0xF1 子命令分派：子命令 3 置更新中标志 0x80130C+195",
+   "safety": "S6"
+  }
+ ],
+ "evidence": [
+  "modules/MAIN/V0113/topics/update-receiver/REPORT.md §4.3",
+  "modules/MAIN/V0113/topics/code-space/REPORT.md §2.1"
+ ],
+ "note": "MAIN 独立 Bootloader 位于应用 SFL 之外；此处仅保留复位向量、INTB 与进入更新模式的握手路径",
+ "runtime_rules": [
+  "不得破坏固定向量表、复位入口与 INTB 表",
+  "不得阻断进入固件更新模式的握手标志与 IFDSP 更新串口透明网桥"
+ ]
+}

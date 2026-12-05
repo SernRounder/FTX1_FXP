@@ -1,0 +1,35 @@
+{
+ "id": "lo-98-99-fix",
+ "module": "MAIN",
+ "version": "V0113",
+ "kind": "code",
+ "status": "device-verified",
+ "summary": "MAIN 98–99 MHz 本振表第 26 项 profile N 由 21 改正为 20（0xFFE952F2 0x15→0x14）",
+ "baseline": {
+  "sfl_sha256": "de02ce415b37ca6621ed0bac2f8e7bd63d45f3022a62868598950502ed033f5c",
+  "payload_sha256": "66ae62ac55858e86454f7dac18e4a7e0eaad812b269fda6421d72cac83c3d597"
+ },
+ "image_base": "0xfe7f5d00",
+ "writes": [
+  {
+   "addr": "0xffe952f2",
+   "size": 1,
+   "zone": "entry",
+   "orig_sha256": "2f0fd1e89b8de1d57292742ec380ea47066e307ad645f5bc3adad8a06ff58608",
+   "new_sha256": "83891d7fe85c33e52c8b4e5814c92fb6a3b9467299200538a6babaa8b452d879",
+   "purpose": "A 表第 26 项 profile N 21→20（98–99 MHz 本振偏差）"
+  }
+ ],
+ "appends": [],
+ "calls": [],
+ "requires": [],
+ "conflicts": [],
+ "parameters": {},
+ "build": "src/main_bytes.py --sfl {SFL} --out {OUT}",
+ "evidence": [
+  "modules/MAIN/V0113/OUTLINE.md"
+ ],
+ "device_tests": [
+  "device-tests/MAIN/V0113/2026-11-23-baseline-v1.7.md"
+ ]
+}

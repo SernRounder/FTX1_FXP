@@ -1,0 +1,75 @@
+{
+ "module": "DISPLAY",
+ "version": "V0110",
+ "space": "image (image_base 0x60400000)",
+ "zones": [
+  {
+   "id": "P1",
+   "start": "0x60481C9C",
+   "end": "0x604820D0",
+   "size": 1076,
+   "pool_reserve": 24,
+   "right_neighbor": "活函数 0x604820D0",
+   "grade": "A",
+   "evidence": "modules/DISPLAY/V0110/topics/dead-zones/REPORT.md"
+  },
+  {
+   "id": "P2",
+   "start": "0x604010EC",
+   "end": "0x604011F4",
+   "size": 264,
+   "pool_reserve": 24,
+   "right_neighbor": "活池字 0x604011F4",
+   "grade": "A",
+   "evidence": "modules/DISPLAY/V0110/topics/dead-zones/REPORT.md"
+  },
+  {
+   "id": "P3",
+   "start": "0x6040FF3C",
+   "end": "0x604100F8",
+   "size": 444,
+   "pool_reserve": 24,
+   "right_neighbor": "活池字 0x604100F8",
+   "grade": "A",
+   "evidence": "modules/DISPLAY/V0110/topics/dead-zones/REPORT.md"
+  },
+  {
+   "id": "P4",
+   "start": "0x604104F8",
+   "end": "0x60410734",
+   "size": 572,
+   "pool_reserve": 24,
+   "right_neighbor": "活池字 0x60410734",
+   "grade": "A",
+   "evidence": "modules/DISPLAY/V0110/topics/dead-zones/REPORT.md"
+  },
+  {
+   "id": "P5",
+   "start": "0x60422320",
+   "end": "0x604224E8",
+   "size": 456,
+   "pool_reserve": 24,
+   "right_neighbor": "活函数 0x604224E8",
+   "grade": "A",
+   "data_only": true,
+   "note": "原函数访问 0xE8017000（音频寄存器），只放只读数据",
+   "evidence": "modules/DISPLAY/V0110/topics/dead-zones/REPORT.md"
+  },
+  {
+   "id": "FILL-PIXELS",
+   "start": "0x6052C670",
+   "end": "0x6052F14A",
+   "size": 10970,
+   "pool_reserve": 0,
+   "right_neighbor": "资源描述表下一项起点 0x6052F14A",
+   "grade": "B",
+   "evidence": "modules/DISPLAY/V0110/topics/resources/REPORT.md §7.4 与 PR #146 复核",
+   "note": "资源描述表 0x604D97AC 把 0x6052C66A 作为前一项排他终点、0x6052F14A 作为下一项起点；段内无指针。前 6 B 0x6052C66A..0x6052C670 与末 2 B 不写"
+  }
+ ],
+ "caveats": [
+  "静态扫描看不到 bx rN 间接调用；入口断点回归见 dead-zones 专题",
+  "P1 依赖 0x60481DC0 也是死代码；若发现运行时入口，P1 退回 0x60481C9C–0x60481DC0（292 B）",
+  "FILL-PIXELS 的可用性来自静态资源描述表（B）；运行期若有计算地址进入，需回到 0x6052C66A..0x6052F14A 的写读测试"
+ ]
+}

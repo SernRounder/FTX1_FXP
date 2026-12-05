@@ -1,0 +1,29 @@
+{
+ "id": "mic-func-no-longpress",
+ "module": "MAIN",
+ "version": "V0113",
+ "kind": "code",
+ "status": "device-verified",
+ "summary": "在 mic-func-cjk 之后把 5 个 MIC P 菜单项的取值上限从 24 降到 23，去掉“长按菜单”一项",
+ "baseline": {
+  "sfl_sha256": "de02ce415b37ca6621ed0bac2f8e7bd63d45f3022a62868598950502ed033f5c",
+  "payload_sha256": "66ae62ac55858e86454f7dac18e4a7e0eaad812b269fda6421d72cac83c3d597"
+ },
+ "image_base": "0xfe7f5d00",
+ "writes": [],
+ "appends": [],
+ "calls": [],
+ "requires": [
+  "mic-func-cjk"
+ ],
+ "conflicts": [],
+ "parameters": {},
+ "build": "patches/MAIN/V0113/mic-func-no-longpress/src/mic_no_longpress.py --main-sfl {SFL} --out-dir {OUT}",
+ "evidence": [
+  "modules/MAIN/V0113/topics/mic-func/REPORT.md"
+ ],
+ "device_tests": [
+  "device-tests/MAIN/V0113/2026-11-23-baseline-v1.7.md"
+ ],
+ "writes_note": "9 处 3 B 计数字节已登记在 mic-func-cjk 名下；本配方在同一区间做第二遍递减，不新增地址"
+}

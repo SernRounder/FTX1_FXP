@@ -1,0 +1,143 @@
+{
+ "id": "mic-func-cjk",
+ "module": "MAIN",
+ "version": "V0113",
+ "kind": "code",
+ "status": "device-verified",
+ "summary": "MIC P1..P4 增加值 22..24（短按上一次/短按菜单/长按菜单），值文本移到 C2，P 键分派入口改为 C2 钩子",
+ "baseline": {
+  "sfl_sha256": "de02ce415b37ca6621ed0bac2f8e7bd63d45f3022a62868598950502ed033f5c",
+  "payload_sha256": "66ae62ac55858e86454f7dac18e4a7e0eaad812b269fda6421d72cac83c3d597"
+ },
+ "image_base": "0xfe7f5d00",
+ "writes": [
+  {
+   "addr": "0xfff21b37",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "a5436826e5d22b7105ed044e7669bf48fce5758fab808897ff035bc447b5fb66",
+   "new_sha256": "e4c7836c3c1b9322f2a01553d397e29513debd0a0cc2b12b9327aa08c33e3b81",
+   "purpose": "MIC P1 描述符 +42 上限 21→24"
+  },
+  {
+   "addr": "0xfff21ba7",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "a5436826e5d22b7105ed044e7669bf48fce5758fab808897ff035bc447b5fb66",
+   "new_sha256": "e4c7836c3c1b9322f2a01553d397e29513debd0a0cc2b12b9327aa08c33e3b81",
+   "purpose": "MIC P2 描述符 +42 上限 21→24"
+  },
+  {
+   "addr": "0xfff21c17",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "a5436826e5d22b7105ed044e7669bf48fce5758fab808897ff035bc447b5fb66",
+   "new_sha256": "e4c7836c3c1b9322f2a01553d397e29513debd0a0cc2b12b9327aa08c33e3b81",
+   "purpose": "MIC P3 描述符 +42 上限 21→24"
+  },
+  {
+   "addr": "0xfff21c87",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "a5436826e5d22b7105ed044e7669bf48fce5758fab808897ff035bc447b5fb66",
+   "new_sha256": "e4c7836c3c1b9322f2a01553d397e29513debd0a0cc2b12b9327aa08c33e3b81",
+   "purpose": "MIC P4 描述符 +42 上限 21→24"
+  },
+  {
+   "addr": "0xfff12e92",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "fc32ff0b2f3a4e4590225292919463c3220dbcfac590442b5cd17db7d0648565",
+   "new_sha256": "a7a4b00ad4d7e6c7b99c0050f69c170c1f0e022f67cd7c164f5466bf49d983ab",
+   "purpose": "P1 步进回调上限 21→24"
+  },
+  {
+   "addr": "0xfff12ea6",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "fc32ff0b2f3a4e4590225292919463c3220dbcfac590442b5cd17db7d0648565",
+   "new_sha256": "a7a4b00ad4d7e6c7b99c0050f69c170c1f0e022f67cd7c164f5466bf49d983ab",
+   "purpose": "P2 步进回调上限 21→24"
+  },
+  {
+   "addr": "0xfff12eba",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "fc32ff0b2f3a4e4590225292919463c3220dbcfac590442b5cd17db7d0648565",
+   "new_sha256": "a7a4b00ad4d7e6c7b99c0050f69c170c1f0e022f67cd7c164f5466bf49d983ab",
+   "purpose": "P3 步进回调上限 21→24"
+  },
+  {
+   "addr": "0xfff12ece",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "fc32ff0b2f3a4e4590225292919463c3220dbcfac590442b5cd17db7d0648565",
+   "new_sha256": "a7a4b00ad4d7e6c7b99c0050f69c170c1f0e022f67cd7c164f5466bf49d983ab",
+   "purpose": "P4 步进回调上限 21→24"
+  },
+  {
+   "addr": "0xfff07adb",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "eba6e284c3942163a74471acbaf0e9a251b0f7cd7e4b768fd8edcf5113b2ca20",
+   "new_sha256": "0e3509d3e4410679281b743792790e1f0a391094a61cbe36be85a519fb0031a1",
+   "purpose": "文本表钳位 22→25"
+  },
+  {
+   "addr": "0xfff07ae8",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "f7c9fca67508ba37b17cd5b21378a367640431d1845521156d42d83901f6b93e",
+   "new_sha256": "d44bdf49394314d086d98af40b2461a728e5aa3773fed0842064cce81e01b236",
+   "purpose": "文本表基址 → C2"
+  },
+  {
+   "addr": "0xffeed0da",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "ffad4dc6f709c3550b195e5133c82df7b88447f452a567b4b8863bcb470793a6",
+   "new_sha256": "9109f82f5e0e9c585d693d17f78158d844e196c017b7e19a4e6ec0d28e5c7966",
+   "purpose": "P 键分派入口 → C2 钩子"
+  },
+  {
+   "addr": "0xfff68e00",
+   "size": 525,
+   "zone": "C2",
+   "orig_sha256": "81a1fdc3bd71e805b06478ff8a0bbf6e4dfa8745cd38320001cf73a017aa2bb6",
+   "new_sha256": "59743ce04f24a340bfa5ed0add5fd283f8f7e85349ec89278b18a5f77b556e3e",
+   "purpose": "值文本 25×21 B"
+  },
+  {
+   "addr": "0xfff69010",
+   "size": 90,
+   "zone": "C2",
+   "orig_sha256": "ab9bb3bc3e3747ef0ac6c1725ed8b7c4df8413e302d61f081427b35fcfa82c7b",
+   "new_sha256": "931dd93a33418ffe6967456351f172a4deece3ce73c7b3e914c68e6a5d70e71d",
+   "purpose": "P 键分派钩子 90 B"
+  }
+ ],
+ "appends": [],
+ "calls": [
+  {
+   "target": "0xFFEFDF89",
+   "insn": "bsr.a",
+   "what": "钩子以 r1=0（短按上一次）/ r1=1（菜单）调面板 FUNC 处理函数"
+  },
+  {
+   "target": "0xFFF02E41",
+   "insn": "bsr.a",
+   "what": "值 0..21 与 859..862 以外的键码原样回调原分派函数"
+  }
+ ],
+ "requires": [],
+ "conflicts": [],
+ "parameters": {},
+ "build": "src/mic_cjk.py build --sfl {SFL} --out {OUT}",
+ "evidence": [
+  "modules/MAIN/V0113/topics/mic-func/REPORT.md"
+ ],
+ "device_tests": [
+  "device-tests/MAIN/V0113/2026-11-14-mic-cjk.md",
+  "device-tests/MAIN/V0113/2026-11-14-mic-cjk-v2.md"
+ ]
+}

@@ -1,0 +1,51 @@
+{
+ "id": "aprs-path-select-1-4",
+ "module": "MAIN",
+ "version": "V0113",
+ "kind": "code",
+ "status": "device-verified",
+ "summary": "开放 APRS DIGI PATH1..PATH4（值 3..6）的菜单步进、CAT EX 范围与 MY PACKET 预览长度",
+ "baseline": {
+  "sfl_sha256": "de02ce415b37ca6621ed0bac2f8e7bd63d45f3022a62868598950502ed033f5c",
+  "payload_sha256": "66ae62ac55858e86454f7dac18e4a7e0eaad812b269fda6421d72cac83c3d597"
+ },
+ "image_base": "0xfe7f5d00",
+ "writes": [
+  {
+   "addr": "0xfff241f8",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "a537a6ae942c796d2d66e0900f24cc53cd95f4d752faed0d3d534c0435f8ed62",
+   "new_sha256": "6a3096e4eea4e6318564f5c13bcaf7c7e41587e25d7930cd2b51048222966574",
+   "purpose": "PATH SELECT 描述符 +42 上限 2→6"
+  },
+  {
+   "addr": "0xfff135cd",
+   "size": 2,
+   "zone": "entry",
+   "orig_sha256": "018407f59bfcd1c06f884efe470427502b922387bd4ea372c77d479c06379bb9",
+   "new_sha256": "5f3731b52ad0fb2f820b91495eb9961aebcbbc79d5881e5a26a382e694b9ccc0",
+   "purpose": "通用步进上限 2→6"
+  },
+  {
+   "addr": "0xfff60e6e",
+   "size": 2,
+   "zone": "entry",
+   "orig_sha256": "6b1c8513bf5e3bfce73c20b0b1b2af5d7788d5fc172ab1f257ec1240407088f9",
+   "new_sha256": "b5bf04141f3d23a1e2714c7e3315dc6c9f0a0f44be6482dc34ffca4563aaa333",
+   "purpose": "MY PACKET 预览长度上限 7→15"
+  }
+ ],
+ "appends": [],
+ "calls": [],
+ "requires": [],
+ "conflicts": [],
+ "parameters": {},
+ "build": "src/main_bytes.py --sfl {SFL} --out {OUT}",
+ "evidence": [
+  "modules/MAIN/V0113/topics/aprs-digi-path/REPORT.md"
+ ],
+ "device_tests": [
+  "device-tests/MAIN/V0113/2026-11-23-baseline-v1.7.md"
+ ]
+}

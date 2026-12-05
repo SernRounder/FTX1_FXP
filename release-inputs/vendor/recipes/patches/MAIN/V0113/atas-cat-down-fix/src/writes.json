@@ -1,0 +1,8 @@
+[
+ {
+  "addr": "0xFFF377A9",
+  "orig": "1e",
+  "new": "0e",
+  "purpose": "下调方向门 cmp #1,r14 → cmp #0,r14（与 0xFFF376CF 上调对称）"
+ }
+]

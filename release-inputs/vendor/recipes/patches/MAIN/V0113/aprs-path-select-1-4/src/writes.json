@@ -1,0 +1,20 @@
+[
+ {
+  "addr": "0xFFF241F8",
+  "orig": "3d8502",
+  "new": "3d8506",
+  "purpose": "PATH SELECT 描述符 +42 上限 2→6"
+ },
+ {
+  "addr": "0xFFF135CD",
+  "orig": "6622",
+  "new": "6662",
+  "purpose": "通用步进上限 2→6"
+ },
+ {
+  "addr": "0xFFF60E6E",
+  "orig": "614e",
+  "new": "617e",
+  "purpose": "MY PACKET 预览长度上限 7→15"
+ }
+]

@@ -1,0 +1,65 @@
+{
+ "id": "cjk-font-locator",
+ "module": "DISPLAY",
+ "version": "V0110",
+ "kind": "code",
+ "status": "device-verified",
+ "summary": "字体定位函数改为在 NOR 窗口中查找槽内 CJKT 字体包；找不到时走原厂 0x4000 定位器",
+ "baseline": {
+  "sfl_sha256": "962fda27ae2f0a0deedb039b868a545ef0f6736b686c266e19f231dbe3973bba",
+  "payload_sha256": "ba4a2fb2b1e7b00f3dd7353efd1548629caa339b77eab0900bed92204d57ceeb"
+ },
+ "image_base": "0x60400000",
+ "writes": [
+  {
+   "addr": "0x60415BAC",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "f72d4470e6a4d784f7c66c06a8804ed6ae86afbb7f20c37d8a0be6a039fa57cb",
+   "new_sha256": "adda95aa756565a0abd0fd3e9cc8f5252009fc08bb30c53fd5457e172b9cac1e",
+   "purpose": "字体定位函数入口 ldr→b 0x60481C9C"
+  },
+  {
+   "addr": "0x60481C9C",
+   "size": 232,
+   "zone": "P1",
+   "orig_sha256": "745c666af34159213562e1ad574ad3057bc3e6ae5be813a50b2a8e8a7535544c",
+   "new_sha256": "5c3673c0e0baf27a54dcb06f9dabb79cdf081ce8efedf39b3df9d10aa091747c",
+   "purpose": "定位代码；末字为嵌入字体 CRC，随字体变化"
+  }
+ ],
+ "variable_bytes": [
+  {
+   "addr": "0x60481D80",
+   "size": 4,
+   "why": "嵌入字体包 CRC32，new_sha256 只对 fonts.lock.json 中的 v14 成立"
+  }
+ ],
+ "appends": [
+  {
+   "offset": "0x2D0000",
+   "max_size": "0x1ED490",
+   "purpose": "CJKT 包：16 B 头 {magic,version,0,len,crc32} + TrueType 字体"
+  }
+ ],
+ "calls": [],
+ "requires": [
+  "cjk-font"
+ ],
+ "conflicts": [],
+ "parameters": {
+  "font": {
+   "type": "path",
+   "description": "字体文件；由 font-source 配方（cjk-font）构建"
+  }
+ },
+ "inputs": [],
+ "build": "patches/DISPLAY/V0110/cjk-font-locator/src/cjk_font_locator.py build --sfl {SFL} --font {FONT} --out {OUT}",
+ "evidence": [
+  "modules/DISPLAY/V0110/topics/cjk-font/REPORT.md"
+ ],
+ "device_tests": [
+  "device-tests/DISPLAY/V0110/2026-11-13-v15.md"
+ ],
+ "calls_note": "定位代码无外部调用，以 pop {r4-r8,pc} 返回原调用者 0x604238A8"
+}

@@ -1,0 +1,1169 @@
+{
+ "id": "menu-cjk-text",
+ "module": "DISPLAY",
+ "version": "V0110",
+ "kind": "code",
+ "status": "device-verified",
+ "summary": "菜单/按键汉化：三个 2 字节解码钩子 + 313 字码表 + CSV 驱动的 MAIN/DISPLAY 文本原位替换",
+ "baseline": {
+  "sfl_sha256": "962fda27ae2f0a0deedb039b868a545ef0f6736b686c266e19f231dbe3973bba",
+  "payload_sha256": "ba4a2fb2b1e7b00f3dd7353efd1548629caa339b77eab0900bed92204d57ceeb"
+ },
+ "image_base": "0x60400000",
+ "writes": [
+  {
+   "addr": "0x604104f8",
+   "size": 254,
+   "zone": "P4",
+   "orig_sha256": "2bc2706ee8ccea66f94526acd1e5ea4434eee394af406af578c77b36a0ef8cc0",
+   "new_sha256": "68d770f8f4607d6cd24b943eef2f6c23911b5eb9ee576df77777eed3b0ffc7da",
+   "purpose": "1 个写入点（table），CSV 驱动"
+  },
+  {
+   "addr": "0x604105f8",
+   "size": 280,
+   "zone": "P4",
+   "orig_sha256": "2b7d3f2c5277c61e5eae70e3c66ed25859c51a20471e409f9b88f031137663e4",
+   "new_sha256": "d3fe20d748d6063f95ddde6e53b3ba61e8a23122c1493645a054a4147f5da0f0",
+   "purpose": "2 个写入点（cave-b/core），CSV 驱动"
+  },
+  {
+   "addr": "0x6041f3f4",
+   "size": 9,
+   "zone": "entry",
+   "orig_sha256": "f316f466e6dc39492041fea65f2538c99bf925150a6693429b1c426ff9c184a1",
+   "new_sha256": "150660568b77973fc85cdfa15eb0fe5550530d90813f23b47047bb14ac15444c",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x6041f400",
+   "size": 9,
+   "zone": "entry",
+   "orig_sha256": "70b3b500f697d622cfb035f62d49de7b4d39a8a6d08db5a7d633979dc1f9fcfc",
+   "new_sha256": "0eecfb738ea5d692b675e88ab8708b752550d9b03df4a0dbe6a6cb98f3c9a7f5",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x6041f40c",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "748de822649288584e435c4abfab006fa035c9cafb2c1c379e4c7011e9b512f7",
+   "new_sha256": "d0282fec7be37476ea8e61c692088d493adf4ae51bc6ee391a5ad4bfa979fdb5",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x6041f41c",
+   "size": 9,
+   "zone": "entry",
+   "orig_sha256": "5f430eba2654a8b2db51fc7fafc7731ec3d11c6aea53b7537ae59adc7f99cbe9",
+   "new_sha256": "d4e2aa5014ae18b840b3ae320966ff24abcdea9c3015d95b3c7f05f6bd8a54a8",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x6041f428",
+   "size": 10,
+   "zone": "entry",
+   "orig_sha256": "1a01135f00e43b4cf6bd69413ba3a8ed3f7c490c11ba23caead9692d8ab78438",
+   "new_sha256": "33866f2b4cff98e52184af5a739b6c9d894163f66dcbaed0eb3ab85670096bfd",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x6041f434",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "9b38ce57f5272bc5a4fc0c748bef4c3a0c97249117ad6a53925025b8242d72d8",
+   "new_sha256": "f11b2c0052b97892d3f1aef81f04ce8a43cd23b7580a9a5b2347874148977b3f",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x60423d64",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "20f95ee693ff7dbc8d80195a5907199f815ef3926df5d64bf5ce1b3b4a305756",
+   "new_sha256": "267421132f8a6192fa78c841a08655c1f985b57ebb66f7a521574e6f473bcfaa",
+   "purpose": "1 个写入点（hook），CSV 驱动"
+  },
+  {
+   "addr": "0x6042c8f8",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "b360c3a4b3c7e28fcac28448c13d094d5191eed5bab60600bebd1d144e13348d",
+   "new_sha256": "95c06debaa9b125b2a8b6e9b0bc77036f882a1960f12a774cff5c464681ec4f2",
+   "purpose": "1 个写入点（hook-a），CSV 驱动"
+  },
+  {
+   "addr": "0x604394a4",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "4fe70949d3e77969ece8a3bab49fae4e36a8e14934d695733abff78fed6b5f4d",
+   "new_sha256": "080db518c4ceac42641d0eac85b6b4dcd2bb0c31675ebbab4399afe323a41612",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x6043e690",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "4fe70949d3e77969ece8a3bab49fae4e36a8e14934d695733abff78fed6b5f4d",
+   "new_sha256": "080db518c4ceac42641d0eac85b6b4dcd2bb0c31675ebbab4399afe323a41612",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x604758e4",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "2520f7b8bcabe1aa589938c57f265e964f5c1670070516097f3cb89afaf44d0d",
+   "new_sha256": "6d092d33e8fbfc992d7e4acc4ca1ba788563f823ad355f931c527416f64edbde",
+   "purpose": "1 个写入点（hook-b），CSV 驱动"
+  },
+  {
+   "addr": "0x60481d88",
+   "size": 60,
+   "zone": "P1",
+   "orig_sha256": "8944268b1b1cf23125f7532bebeb51a0275557d1ccda57ed0da2d0f401277a2a",
+   "new_sha256": "e835bd2600a11d19af55538771b2d86d286b15c9eb0facf052b3b5de2738a2f7",
+   "purpose": "1 个写入点（cave），CSV 驱动"
+  },
+  {
+   "addr": "0x60481e40",
+   "size": 512,
+   "zone": "P1",
+   "orig_sha256": "62c493a503e8cf994983b8ec34d848292b338fc97c64e2cc3453bac2ad3fc409",
+   "new_sha256": "95c42424134aa91209592f9ffa6545f113f26d8a61412e18dca848b085dbeea1",
+   "purpose": "1 个写入点（table），CSV 驱动"
+  },
+  {
+   "addr": "0x604ba278",
+   "size": 9,
+   "zone": "entry",
+   "orig_sha256": "7ef73d1b53b839e1fa7a7d854337acc1f66a05f466c3da5d1e5fa32edbc30919",
+   "new_sha256": "50050a87a5f7999c7bf6287ea9dcaa6e768dc9510690d703266369511c98af7e",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x604ba284",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "c45438ba51c5e122bfb004a83d5d6eccdced6436038774d5288c5845dcc99661",
+   "new_sha256": "3281cfecbd2958e7bb282398a0aaa887c70e2c393ec287af454a96ec170310b0",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x604ba294",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "db9cc71a62a4e782cb68b9c4d258aaab21705e938ac373435c9c15c10a4fe6e3",
+   "new_sha256": "88411f41340862618b9a8c85be3e68902e4ecd559a68431f44e9946ada28a7b2",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x604c5cd4",
+   "size": 14,
+   "zone": "entry",
+   "orig_sha256": "a00c0e3f71d36684ecb9526cd28e0b8a01b832344722463947f1eb01364f3ce6",
+   "new_sha256": "005c18376adcb315aa6b969736e20e41f02750a1fdf5c574d1bcf12ce1e85094",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x604c5ce3",
+   "size": 13,
+   "zone": "entry",
+   "orig_sha256": "a3f0befb563edf0a50bccef55a5a8450d8b11c430f7691da6a2141b2c8749de8",
+   "new_sha256": "9b3e1ac1c0b3f8876d7dddb7766d27574836690ca50e5d05d5b9eb06bf9c1377",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x604c5cf2",
+   "size": 13,
+   "zone": "entry",
+   "orig_sha256": "a7f17251a71c9b6671581e69a4a4ea0ab1308991fcb8a25ead70911f49ebb917",
+   "new_sha256": "414a2ed5a693b52d6b86984c5d1b2155acd374d20333ab9397db3b8183b23a61",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x604c5d01",
+   "size": 14,
+   "zone": "entry",
+   "orig_sha256": "de102cda896527a4e0fdc89de79379c61e52407316c44760876c83e15f78fe05",
+   "new_sha256": "942612140f4af957b3a8a7c87c28a75836673eb0eea603483711adba5989b258",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x604cef54",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "351409098f39f00981ee0b77b91667de2172aa1cc17e003179108871213f81d7",
+   "new_sha256": "589f17c93550be8c11230585989cde608662f0b0f45fe70270ea238c0f61eb5c",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x604cef60",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "39f17ec6ebcf3cec37a06d85dc61882be3898d7573f284b7b41222087b6b6a2c",
+   "new_sha256": "2be83eb0eb340945dd832a50d7c883acde1675e3a60adf6e86bc94570a3f0eb0",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x604cef66",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "04dedf8afeb8a4177a009f41bb78018af601e341ed4322d4073911c9ac879726",
+   "new_sha256": "a624c47110e7eb923379a000e3880b1056e5f0a8690060ab5f4ba50111fa49df",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x604cef6b",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "3a0931580d18a6e0308c1135ee9c807f0aaa83cad286d951d3a8dfa6017aecf1",
+   "new_sha256": "b9879319c0f49b318eb8676fa652881d8738a1cb844b9f2b2c8ea3cb5c790950",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动",
+   "conditional": "sq9pd-v40-v35-external"
+  },
+  {
+   "addr": "0x606bf60e",
+   "size": 20,
+   "zone": "entry",
+   "orig_sha256": "ca5d28a6680350397bcd1334c1ec5963beebec29a1c890e7e03582f399898bf0",
+   "new_sha256": "06548676bc7e38cbcc0372ab5adb0344b002338d0d0373b22aab52b033ed304e",
+   "purpose": "sync_match_consts：与 MAIN 更新页字段逐字节同步"
+  },
+  {
+   "addr": "0x606bf623",
+   "size": 21,
+   "zone": "entry",
+   "orig_sha256": "553bf73fb209d2c146a4b2009d1bc125f223ed2f145d02793b564a732ab62da0",
+   "new_sha256": "c81781fdfced07f3988464561e73b4ab4b0237bfa6a437223745f9559bce48b5",
+   "purpose": "sync_match_consts：与 MAIN 更新页字段逐字节同步"
+  },
+  {
+   "addr": "0x606bf898",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "075ac3254aa2203ea2b20b2500ffa823642551a09ebcefeaa59d0baf889cad5d",
+   "new_sha256": "826438e4dea84ac48b9a95089d872c5a1e702bcbc67b0ee77a43d1c6190509cd",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bf9a0",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "357b991d45b553ef2c68bdb372ec9aba5f3e05ba8c61c22271e548f194243ae6",
+   "new_sha256": "a675d7e59b5c12dc018d2809308a7fb5043d2f08f001b7ee5bea22283e0ab1dc",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bf9a8",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "c8b9ee3e77f2817d525eec64d7c7c7d058abad7e33d541e771ed549413cbff40",
+   "new_sha256": "4d1cc974e50b9d6714c90172eb10ab1493354c7212d2c53a24b38c9d42bdf642",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bf9b0",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "0ecba1370ba1753f1ec67acb1e297f01ea8f8bfb984636436f6c4576771b0f28",
+   "new_sha256": "b09e3f25df0b6f2dfaa07b70377516a3d583b3a8553c4d052a7f8496a704f85f",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bf9b8",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "757840b6dfbdc24f03b12e131e8051163174d40b9fa862a91a38aa9faad399e4",
+   "new_sha256": "3fe4cab89b723ae06b81a7a7711a629d949ff602dea0f4e3bb253479c5318e67",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bf9c4",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "0d5225f9fbddd70646c22523c696f11e26b3880727155d01b29749fe0341df5d",
+   "new_sha256": "37e9b6223f4918bd01c667139191f6b3ac048481141132373245e5f6932da819",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bf9cc",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "6129de1e7508b8d412be7394955c811862e120dcd2a5f3788d3db6c70e285409",
+   "new_sha256": "12a54734893d9f0a8385a59a3161571795209e9acabc294696f1ee19ceb4b13f",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bf9d4",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "fada2308464f5b2b5d469a880c004c04b3ea3591ad2d6b32f19e2d92d56627e0",
+   "new_sha256": "178a809588928245d1ace0eb92c35d10ea3e3ac5a5afef88984b91f7991e384c",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bf9ec",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "5ceeccdfe39f5d2a4698a4e7427d338f6169af5fd2af8fba2da468cfea0a51f8",
+   "new_sha256": "56f8193059131bc859f1542b9574c25d81a97da91a530e419063d54058abb522",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bf9f4",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "2a8eaacaedc663bc499d8b669e4c7bff3335ef622d206f42833de3408e3e2a80",
+   "new_sha256": "35b0ff99e50b7f9c0782125af65c48f815fcbfd06da7d7014131b5e174aca14d",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bf9fc",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "1092e2e43a486c0a247743940abb3210d77c912476ac72e4c854ae4f13383125",
+   "new_sha256": "600d8d5a6511f77eae51453f0b9fdb25389ede7443211b202b715f5bf5ec3c17",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa04",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "1c414b50fcb631cc31918e030f1a866babd2cf4a8e40c0a21a4b64b5dc9d296e",
+   "new_sha256": "c42ffb0a6fa746c45f2dc88a9b007a587851557df372bf4a8a84ff41c2792ea7",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa14",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "a430e6d293d0f1d5c9ec2e3ecd08eb143e053deb9532d1f8ce332fe05d119846",
+   "new_sha256": "80b74ace7850308dba84cfeb09270c392f3dd50c081dcde081fa0371cd445f40",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa20",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "4248dcf9d1f2ed229fe395eb5a7f76958d0c14904592c90cd88cc30d01363f40",
+   "new_sha256": "3d41cbcfb127abe3260752a8018585db8439fa6f8ed74373c31ee089c6e6af8b",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa28",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "8d63bf0d88e0025195dfd04baed59500429249b8b53b337e968eb524697be09c",
+   "new_sha256": "5afeed15a0d18d4f5ebbdd02ed3a34f4e6c0de8d6dfc2ea3bfae472b6576545b",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa34",
+   "size": 11,
+   "zone": "entry",
+   "orig_sha256": "3a73412bcba304b5295282aa7d256fc9675ed7af76e754213fae80d304425622",
+   "new_sha256": "171dd8b09bffbc5b1d3e1b610af6289cb80d27d39c22f8d86f32d0e4128d6ea1",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa40",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "ff13342c346f7e6f8a5d17fc0109e918fb1b4d4a69b98f04bbeaf5f4ec69987e",
+   "new_sha256": "dbf97b140c83117f0b0171acd6f5e666463e19cf0b7c6fd77e3c6efb09028c8f",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa48",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "ac6c84ed1369f964ad496c4ab697a1f8ec1fc24e91134c116de9719812d04eb7",
+   "new_sha256": "37887c36248e932efb5d8e0ecba0b007254a1111ed5268ac7d76758811cd1cdd",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa50",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "c62ae84fb20004173d3831696a1cd12030c795b06916f30e5ba192c932402571",
+   "new_sha256": "b2241650db3f49d41ffc1fc58ae7bad91dc30e5a032b35150c58920125104e31",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa58",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "b194d92018d6074234280c5f5b88649c8db14ef4f2c3746d8a23896a0f6f3b66",
+   "new_sha256": "1fbc8a19638f747ad6336ec9350d93f0ede1358bc3fb69a3290489175af1507b",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa60",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "36e65c39f83b8df92770b95b8cdad4947ebd58cc410ac6e8bbac7a21e8ce941c",
+   "new_sha256": "701a91c5c55859bf94b962c3d9cdd310509cae57fd841a5d902569f1313e7f46",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa68",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "e0bca1104666de5cb45fe7cdc24b9994d9a2cfa8ee4663939c5849c17984c83a",
+   "new_sha256": "50cefd511f69f2ee6027594c3524107a90cd99bf5c3f6335e290e806c5eb8d16",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa74",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "f035065747e2e0887c298de900180e99b29f0bbf6d2fb831a6bb367ec91b89be",
+   "new_sha256": "c7a1991bc3ec2b4eeb3666d4071100355658b5a5621ca2208995c33ac2fd62cc",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa7c",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "8271709e83c9de7c4a18bba0d27b03130085736fc3981b1ff956e963541577d7",
+   "new_sha256": "66a0f7c3bbea382ec6c32615aa6658420afb34b34edbd05900dec97138ce7428",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa88",
+   "size": 14,
+   "zone": "entry",
+   "orig_sha256": "c197d82cc9222f99dd4403d632c67029dc1a37d0a22048c458d54ab722b2641f",
+   "new_sha256": "810325bdebe50bc02351620af48c4ace429d8a5fe036b83c171efebd63b8a4ff",
+   "purpose": "2 个写入点（text:aprs-list/text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfa98",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "65daeb378bdec35d90224389f6e10917bcc0b94c90c489014ba156dd6cbf9350",
+   "new_sha256": "47e0d24202b969e8752863c6294d0fee7e736adb062e4a7dcd4c986d6f6dd28a",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfaa0",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "699ea8f5b381ef680ccde61bffaedcb981c914062587128174dd8d5bd013595e",
+   "new_sha256": "1e61e2c1158f57dd53634d4d501efe782771c7c2e24b35775684f4d220c2743a",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfaa8",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "c210bfdf28cec3d9edb636d798e0f2aaf0d1cfda0b7f8d469b1a40650686ec02",
+   "new_sha256": "6829fccf50c2db76b4ba4cf73bb30d03f2978c77b4d1ff1a511c5e8b1b875f97",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfab8",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "1a322613c824cc9f59f7ef9ff782e1c44d87d3d1cf00b6981b102f0e8c310f2e",
+   "new_sha256": "e8791a8ac7823a85eb391512dce2972ac4bf2c17fc1fec0992795cb5e50306d7",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfac0",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "625060d3de2ab844126b57f7b13a78f84c93566687ba746482a3d14a54b1dc52",
+   "new_sha256": "410fb92b6fb15fffce73f0cf52146940e31fa51d812d1a7057a21b8ac5f33036",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfadc",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "4fe70949d3e77969ece8a3bab49fae4e36a8e14934d695733abff78fed6b5f4d",
+   "new_sha256": "080db518c4ceac42641d0eac85b6b4dcd2bb0c31675ebbab4399afe323a41612",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfae8",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "d91cdf68120f151947adf9424b7babaf414932465f1f54286c3cecfe9c1715ce",
+   "new_sha256": "67685b7cf7056febe69252487895cadd632945ed9d38a3c2cbee7ee19f4dd6e6",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfaf0",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "56f21695a65057f1cca400061794e05d72d294e6af64f6ee2be8c03f0287021e",
+   "new_sha256": "d762b5feb1a411375e2021fa58a34bf2ab43fcaf032e27cd5f6b9e73f6b433e7",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfaf8",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "fcf271c47d4995f43d88bc464056e7a2122e2a30073a49fbb9caff05beba0161",
+   "new_sha256": "4b0421c1e2b69627b1480520534bd86b0321166cab4b1bb0e4fcaa6d9e942980",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb04",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "748de822649288584e435c4abfab006fa035c9cafb2c1c379e4c7011e9b512f7",
+   "new_sha256": "d0282fec7be37476ea8e61c692088d493adf4ae51bc6ee391a5ad4bfa979fdb5",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb0c",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "7fa2420c98a9aa714ff36c81e4b0623a5c70b761f19d6ea75728d0746412debf",
+   "new_sha256": "4a3a87775e1b7830f155d7cbda1a64bc374cc0aff54d71ef2dffa5f28a7cc8c3",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb1c",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "c6cf59772f5fbabd275b9c727ed9d70f7f0011150c68081c67a8ffb36689ce5c",
+   "new_sha256": "973905c6f8dc4ed1ef02b70df92255b5211ea8ef11af58360dbae638d9bf7503",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb24",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "639807a2e01886a2236b9fe1fe9bdbdea267b9c84c4acb3ab0858a6a13531b9a",
+   "new_sha256": "8aea06b81c9d842752d8e12f318aaf68b3857953af9df090d950ea2457a4e181",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb58",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "9b89497fcb0b80c52af61782bb6d67e76105dc79e8c30315d08027dcbbbdb01e",
+   "new_sha256": "fb76193f1dfd54c1042ca1df77190ce9fa4e803c8ab59d21cdd534fc481b3e6f",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb5c",
+   "size": 9,
+   "zone": "entry",
+   "orig_sha256": "dfea54d6c7dcf40a370b5a1c092b52c2f0e68562eb5b5381f40e53c72023a5dd",
+   "new_sha256": "6f8f505ca608389b67a850b832a1ee8335e397e6830fb5a1c263720e268e6293",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb68",
+   "size": 9,
+   "zone": "entry",
+   "orig_sha256": "318c9bc23df0c7d35e6978660451d98ead38fa1208d086f477ef9295d07a9e4a",
+   "new_sha256": "99b322f0261300b27f9231efe779ca697991e3f9e9da3385c11aaeb55e3da8f7",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb74",
+   "size": 10,
+   "zone": "entry",
+   "orig_sha256": "38d12b91e1f41f1d6238b0bdb91ae643a9aa3c2d4eb1117a908444cff3e2d7d6",
+   "new_sha256": "662acf89689e88d718fad71f88573be7a10a7da2430b554f9c5346abc0cfad60",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb80",
+   "size": 10,
+   "zone": "entry",
+   "orig_sha256": "62d129e61766b3b3b249d7c08ee15f40828f439e0a14f6c078723a069313ad2e",
+   "new_sha256": "6539aa4c93a87e96c1105a0b97959ebd60c65befd5a28d021da0d592a7755d56",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb8c",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "3c65bd35846429c438c505e26fea8e39c82f6bfda1613f7f7c0d76043d621801",
+   "new_sha256": "4644c4ec1ef16f6be21d484d974bc4cce4cc76f6980bf10e240746f12678921e",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfb98",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "b9aefd50c8240a82c9e837f24548124ad86da0acde17e6871029e9a274c3732b",
+   "new_sha256": "beba7b2e2b46a471ceef621d2eff812ece5903fd31d0dcfddcdda1de83e0f925",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfba4",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "636bff77de89be9991993c9b53e3f03ffbe8097b4e3b992fc5ed2a1bf70a5e81",
+   "new_sha256": "a11844d42de89cc2d5292cbc7f12e508834f976b9769b86fbcc4c95fc5e5ac13",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfbb4",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "00660332ced02a491587fe758189448cff62c48fecb498fffbb00fde2e710ebd",
+   "new_sha256": "076ee3e84da7f33802e2659aa8bdda0cf0b0bcebc8d9cb7a5cb99621125cf9bb",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfbbc",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "b5c7aed7cd2a308523e7d2847b7815909e864b2fd9c4ea88b00d35adb2ecdfd7",
+   "new_sha256": "a47fe7f6ec040a966cb24a4799930b575501c9fc0592cc5f2bb577ee74f7cdda",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfbc0",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "e62ad9194766fd9b703e4b44bfea22faa200aadaf81e0f0a79ad0dd0559ee7f6",
+   "new_sha256": "6dd2ece37dc8f99ee0bdd0e45b29ee360fc0448a8228cffecbdedddee3137212",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc14",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "7a1580c49e45935d83a024ae58b169ab0c0d943b439fe149567caee1fe8a18ae",
+   "new_sha256": "08777564fb32f7b4899ad38e796ac85996802344e2986e5c25601b6ee6dd65f4",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc1c",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "07014fb273eab421c7fca68996c03f838d5a50ad645e5d2ec9e4d9599aa6b34b",
+   "new_sha256": "dc8179e238ec694f726dd4ba1f99fe2ed8bcc289e1496935330fd0b5b2bbc8a5",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc34",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "b22ddbea2115299a6ae6c09b556ad3847cadf4db66d49fe8aed1f0b6bcbcf3e1",
+   "new_sha256": "89d48fe324c3523fef458639b69eaae8fbca8486ed83c24b2e176b143bd24519",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc40",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "49ca5fbea83cefd3d9fa9f3f26c07ff2cc155ac0259a02e9387a12957baff900",
+   "new_sha256": "4991e835ce6c41f32a7273e2c218e341c635e5783d053f2cbbdaf22065bc6d06",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc50",
+   "size": 11,
+   "zone": "entry",
+   "orig_sha256": "20f50518171ed3d1b70c3bc00f18cedde79b1480f8cc8f15a9376f2d5ddc7b1f",
+   "new_sha256": "9a7bab112f393b6c02b00e7c1d560696de453477481efe3f4129416f750c496b",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc5c",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "7b433a9708d38066858f42fd255f2f2396a83b020fafa1bbc2f6f91e63b81ab9",
+   "new_sha256": "d8a1766cbc986d925fb902235db4c2126ac20c4bd93e654ea70cca24f599b6ca",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc64",
+   "size": 9,
+   "zone": "entry",
+   "orig_sha256": "5ba038651b123bbc325690034fd1e52cbf3a5c06c82fd4c135169b0cdd03dbd1",
+   "new_sha256": "d537dcfd792e985669384a27147bbcf68626a60c75798fb67f2b10d412911d59",
+   "purpose": "1 个写入点（text:类别页），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc70",
+   "size": 10,
+   "zone": "entry",
+   "orig_sha256": "d46e1fdfad9db9bc36903547c76899b22fc7160837471d6eb428da37c086ebf0",
+   "new_sha256": "953b931b4790b2365d6c291577947587343cd21b87fbc95114eb6900e675c184",
+   "purpose": "2 个写入点（text:aprs-list/text:类别页），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc80",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "9eb6998e4ea0ab980345cf3cc313f1211b23fdf934c1a1b299fa3a7c840dfd1f",
+   "new_sha256": "33383af3edfc346ea5f4c69b246e3ba4fa8d4f9bbdc426edb0e137c6c6baec69",
+   "purpose": "1 个写入点（text:类别页），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc90",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "c637a2d0ba0c211dec694356fb2e7a338687fea2a98c1c70c877864f12a1ba20",
+   "new_sha256": "b9436fd64336c219a50ec3b12a6387516fe9fc9fe9806a8e73f1e1a30cc48926",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfc9c",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "b969079f888367325aef6037380aa9c3e27e34fc8e90eaaab1e0b4a0218f7928",
+   "new_sha256": "55c2eca315186aa3a3f54b20de422fb32d9ad0d1fc169f3b69e954dd49550719",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfcac",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "04dedf8afeb8a4177a009f41bb78018af601e341ed4322d4073911c9ac879726",
+   "new_sha256": "a624c47110e7eb923379a000e3880b1056e5f0a8690060ab5f4ba50111fa49df",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfcb4",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "07b4ed8e4e4eadcc7ffe05d41b5717255ae72a4881893e1d69e13889631c846f",
+   "new_sha256": "860177b84a550903fd7276adf117b610419ca31579632324ade0eb57a6612b81",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfcb8",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "60c4a9a5f63aa8a89af22bda3a08fe8b403ca01ad3ef5738cc04fd3968021e24",
+   "new_sha256": "d899677ad3d33fa11d06ad83f227c474f411a2754da123f9eca0c08b7fda971f",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfcd0",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "81f7b817060faf64cbe7fb841127284b1a7a862940c17b1ea4774bf347e4b004",
+   "new_sha256": "5e1e56afa92e99e267f9b1565931384225c6a7bc59f2b5eb5fd68467a01feda1",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfce0",
+   "size": 9,
+   "zone": "entry",
+   "orig_sha256": "c39123cc723c7078594a4689e74f58e42982f42255ea33407330601d49153468",
+   "new_sha256": "44c617d796b5a46e16aee73550837ae9c41a00b758b4d080d2a746feb598f159",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfcec",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "2639cb5e5e1906050b6c46a7281dd1fd9992c8a3d7f53cbc9cc7a738e70e9231",
+   "new_sha256": "7aba3da258058ae643f41077972cd802e2ee89b6da46c12e50f0ccd82e2b2f5a",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfcf8",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "66c3795e13a1dea18f1cfbf0b58b47f3c0d950d3235b266ce4969eb431e45465",
+   "new_sha256": "cfa1d5064e50faf85f93e370e808eb48dac2d6d2820b07d521c8b798df8d8549",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd00",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "91c1fd825c5ad49e89cc4fae75c9aa27ebb8ec5608044a4c1c8a162eb480fe88",
+   "new_sha256": "431d37230ca9cc3da6fd158d18e546670adf133040daa64c5948a1fe9d4d0b80",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd08",
+   "size": 11,
+   "zone": "entry",
+   "orig_sha256": "510b7cc17fe14a33d38a6a7841299b925ab5da94b1f817bb5474878facb1a1ac",
+   "new_sha256": "2f5f2ff49b13d9817ec7a593419befe8afabfbc2a6ee2af87411b6a09fe57657",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd14",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "faeb1c882207b9be73af38c78e3a46919baf3276e3e01ad55e72e1fd94adc48d",
+   "new_sha256": "47e6e2f1970f5cf6c1340fae0eb1173f3de411b7e3d390a8643c3cc1ebf1738e",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd1c",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "2215b79651c369c9c941a0fd58ebebd6a14c2596ea98cb8304377bafd110370c",
+   "new_sha256": "dca7ddea7e82c963e38d96b8560da17d1064f0844c1eda4e8413a19593968044",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd24",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "6ed65826c03af37418069d139cf0d46ddbcb16051a206118e2e0f1a9a7af3cc2",
+   "new_sha256": "2f080bbe6ef0089bf2de90c004c81a3703179261a07b06338d11251d8b25a29b",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd30",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "2359add1e9292eed34cbfe718677c737097cff7729675bb406db484bd238490d",
+   "new_sha256": "226cd77e3c84754a28ef501a7bff0b454d8c809f090c593b987dc67a820fd048",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd44",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "cc46e2b4a5d0454d344cfd24f5e0d48729757b92ce39c1b9d0edfc7cc2a7bb5d",
+   "new_sha256": "f7d5e683c312b3f12eb95404b619496195d013c3fca0f05addf1bbaf435665b1",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd4c",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "019adee115439c41a19a7422a3b8080fb7d11d19528704ddcab96b82d3f959a0",
+   "new_sha256": "a9ec9c37aaa8c31c80a2180597dc189b0a8df34acfbbeac3521e59c66e430a82",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd54",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "dfac2beec278336198167503eb63252db74cf554c9ceb0340ae5e1d0bf6642f1",
+   "new_sha256": "88ac3db759c8850b496873deced30ec194178b401e4a6b2c8232333802bc9355",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd74",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "2e04f6bb390c4082c97a57b6c3e60715b7452fc644d37ca7a21f90d180a76794",
+   "new_sha256": "f6b7a2921669467ab7da856922d8a7f8e8ac147263a17aad3d7d4806486fd81c",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd78",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "ae98ea9a0b492289b25d3d0ee783a63de32f3a842bf556e2281863556d83171c",
+   "new_sha256": "5d629b0d94884e4fb54d5f583e91373e1e463322430520d87e03a3e8a4fd23dc",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfd94",
+   "size": 15,
+   "zone": "entry",
+   "orig_sha256": "028e91dc1ad07fa3d500ce77104a2d97d12b130615f2820f34feb2b032bd8d09",
+   "new_sha256": "3d5ab8f7cf2b349f2215268f9e81cf2b3ab300af86888ee921cf41b488e55eea",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfda4",
+   "size": 10,
+   "zone": "entry",
+   "orig_sha256": "6ab06dcfaa51790dd7c96d52d3be8ae0a193daa13c0f14d45b7452d43d58f643",
+   "new_sha256": "50f79e680fd1d01d782211dca90855cee4ce4f0caf5449720bb0a52d75748cca",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfdb0",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "d5df54858e90f5c98e65289d111fa8f71307dad4f56eb694473dc7be4a13b787",
+   "new_sha256": "ad0dad2b539f51714628e286a511575d9960cebd4f261ec61c80386edbc3b8c7",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfdbc",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "2ac620c6a7e03d42cab0d35de06aa6f698120cebdc73e4b5828092e5633cd2cf",
+   "new_sha256": "dfa5bba9f9f66800eff56d8b9eacdbe23a9d07376ad1c4f4cae750762df43612",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfdc4",
+   "size": 9,
+   "zone": "entry",
+   "orig_sha256": "3ab265a1ec1a6ae1d784876d0ad26860adfa18cb0524712b4a971269079e2ae4",
+   "new_sha256": "9038c64411743a2b4f85865c81c1ee22e1089440725c2eaaa4ba037a0b2bad62",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfdd0",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "68c2ee4c41821f5a29d9328ffcb5a325438f8823a672b6218c5a34b073588993",
+   "new_sha256": "7af74073c8e9f200eaf920e4618e924d14f8e17dcfdf876fc012f0595f15fa64",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfde4",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "32884538e55d6bf62e5f00c11985be080faf3667911e9f04cb5ce4954ea79349",
+   "new_sha256": "7c9917e3e5777014f8a8bb2baf4e382655f41e005e599b749707f73a29a2296b",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfdf8",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "a6b5d2855ed7b117756c8ec8ef905b96d6b6b4afed1a7fb8c1f36c07dc1d7f82",
+   "new_sha256": "f1fa825c30bce34d3bd96165ec7471c721f08d1a8b08968b0ca6a66bb3a1927d",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfe00",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "9c393bb33d40663001c7e08dc544e5f7b50db0d1f6a9a575764cefa2ebccb652",
+   "new_sha256": "c914a26bef3fb890d6931005a0993e8bda2781fdcd159f72b23f06d3f9b1a416",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfe08",
+   "size": 10,
+   "zone": "entry",
+   "orig_sha256": "67b46924946b47f63c4acf02c15e9bdda4fea4c6b097f02a4086d7c3002ec095",
+   "new_sha256": "fd3571d787c12e082bead7c4978baa1547080af0de6b7bb45644ee2baea5d4a4",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfe2c",
+   "size": 11,
+   "zone": "entry",
+   "orig_sha256": "9c9a62690fda5bf7db84a47704b8588e05dd9b0cd78d942a4cf3377c4e6736dc",
+   "new_sha256": "47d5f17a80243be9b076f74815464ba03a3f1f1c02f181c879a3a0aede955e73",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfe44",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "463af8152438dc2dfed73e89d206a08ace9d1017560bf7514dc39086a27450f9",
+   "new_sha256": "ba4d35b2593630021313dbc2fcdd018d26c0a671ca0d689134990faf9b479cdb",
+   "purpose": "1 个写入点（text:aprs-list），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfe70",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "ac0562bba4a57c6841cba10249e90ffc9895458763fae6885c9ee74fdce5ec90",
+   "new_sha256": "8461073b6c7ed2fa5b5b3eb88ccc33f0f89407c1e94a6495992ea8b8e6f173a2",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfe78",
+   "size": 2,
+   "zone": "entry",
+   "orig_sha256": "dd45901c4065a04337ace01363854c9793fb2c9c610f0fe8c2002a9b900e76fe",
+   "new_sha256": "e069efe8a1d2e3981f4fa98a4649c8338cf9c8ce35732cd9ee51b7aae19bb6fd",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfe7c",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "a253ff09c5a8678e1fd1962b2c329245e139e45f9cc6ced4e5d7ad42c4108fc0",
+   "new_sha256": "9dc104f173f5ca4495e405721a09ee0e287b218d902f993575f145dafb7a6695",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfe80",
+   "size": 6,
+   "zone": "entry",
+   "orig_sha256": "ff65cceeaef201d2f3125ac70c779c966da7d6bad3139be99203bd9a66d2544e",
+   "new_sha256": "ca1631d645d41fd004a47e57edd36ed82b465348e5ef18a33636f3dc8652c944",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfea0",
+   "size": 3,
+   "zone": "entry",
+   "orig_sha256": "74b313a5c9bcb2a8b02b5695881c3990362690cef6b8e8f3fbd7c957a40922b3",
+   "new_sha256": "f19ab2a4024fecfe693ab89d2d0df42a9470523c8a62e29247640e125f49d595",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfea8",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "6b87d2772c7166840897c6023256050a15d19a55d70c7c9a1ec12bc258a9e47e",
+   "new_sha256": "1a357ea6c227380e06b45887cf6a58ba5a9478c2cc848d20d28f9866896dedd1",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfeb8",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "d6ea7062e6f88030cd463cf1f0be2356a44429e9158a8097da7b3c8a9e04818d",
+   "new_sha256": "c8b090c766cf271b7fbefbfb7b2f19bc1cc91474dbdcdf3d70f87b2a5d5e5ce3",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfec4",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "c778e89e66072c7e06353826f17ee3a7f55817c64fc7f4f57ccf4b3e3c2187a1",
+   "new_sha256": "f6807d86ff88feb61a72fb51938ca64b7b8d0325c7ede1ef591fe95a108e4279",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfee0",
+   "size": 19,
+   "zone": "entry",
+   "orig_sha256": "5b6d284656717faa864840b42237535f8fbd3af7c92960a24438898785b87d23",
+   "new_sha256": "6d19be61b1ea50827d90b726bbf18dc322067370a67e8ba7a574db137a03586d",
+   "purpose": "2 个写入点（text:aprs-bcn），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfef4",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "921521b064b48d2b5c041f6366d1b4255bb4a2d1c90c4bd91d49896eb7e5a9e2",
+   "new_sha256": "7c1d15614cd37c17c9fa0098104cc3060cc336a867fcc1db1b5e58c6b0df15c5",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606bfefc",
+   "size": 9,
+   "zone": "entry",
+   "orig_sha256": "166c31355501e36c3ad20757946af8a01ee955fbbdc69a56ae7fda0879971243",
+   "new_sha256": "9eb83d9bed13a75db2dfd3d37b4c6b69c310e91f7a289981db8818e7827bb3b3",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bff08",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "1b3c7af156447eef8d526f48030363275d689a0c76d38436b3132c906069e0f8",
+   "new_sha256": "1438f69a1468579506b8506f4b0f27dc1ef3c18fa2535785c0ed32b67a82ef5c",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bff14",
+   "size": 7,
+   "zone": "entry",
+   "orig_sha256": "27cd427750d27e7f3cdb2e5c93e9266e6c12ffd6979760ec653d2ed092882800",
+   "new_sha256": "8b0b84fb951075ff7dd3b6698f86be4939fa36b5893f77abd4c44a0a5b8b72db",
+   "purpose": "1 个写入点（text:类别页），CSV 驱动"
+  },
+  {
+   "addr": "0x606bff1c",
+   "size": 4,
+   "zone": "entry",
+   "orig_sha256": "f53a7ab988e2f4624beb96812afd0bc56a8f1743e97d5ac7b33a85c0be131471",
+   "new_sha256": "c4b959ecf6e448aac9187aa5f70dbd9c1014e1f039ef99ddb04dd485bad543fd",
+   "purpose": "1 个写入点（text:底栏按键），CSV 驱动"
+  },
+  {
+   "addr": "0x606bff24",
+   "size": 16,
+   "zone": "entry",
+   "orig_sha256": "4e03d5f52b3717824963bba59714389c339bef68b472c34f51cfcb4d17b6a87e",
+   "new_sha256": "b8a0bb358be5e632b2b1646c1df8436ddc25b3e5b1b519eb36a9d38d862e4077",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bff38",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "62302617f488f75aff8c812b9a52bc0e3e543939a67c1e870e505a75365fb602",
+   "new_sha256": "e2592c15ae05db5d42b8e7be529b08f5b1fe8eca004bc48005a1613ec7a75404",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bff40",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "d80eef577245eb7c0dc5788e29a4834b05723e8bcf6734f1b172ce3e12e29acd",
+   "new_sha256": "4eb08a02b6e70fd265c5ceb707b2cfc18dec9c5fdb356f09ceb1cfe45538c382",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bff48",
+   "size": 8,
+   "zone": "entry",
+   "orig_sha256": "cef706da9facfeb8abbe2e6e47b725c0875ef3c9dd2497c6ff7292b03c2bdc40",
+   "new_sha256": "295863440cc083477605af3dca72a135febc0348955f81430d465a6cf1401118",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bff54",
+   "size": 11,
+   "zone": "entry",
+   "orig_sha256": "0067daf1519b1de7913f9be4b9d5d1301561cc328d8a2ad1962942084bab233c",
+   "new_sha256": "b627700947341b0403999421150147c9f7dd27ca1d13f16d5580cd37769127dd",
+   "purpose": "1 个写入点（text:软键弹窗），CSV 驱动"
+  },
+  {
+   "addr": "0x606bff68",
+   "size": 5,
+   "zone": "entry",
+   "orig_sha256": "20eac5aae274985fd88629d19eddccbbec21dacd82a8c7a7dd99661f2135be02",
+   "new_sha256": "dc94246ed4e5607d4e78fd940113901095b650ff9d4a7bbb4823a3a84bdeff60",
+   "purpose": "1 个写入点（text:本地标签），CSV 驱动"
+  },
+  {
+   "addr": "0x606c1365",
+   "size": 1,
+   "zone": "entry",
+   "orig_sha256": "45f83d17e10b34fca01eb8f4454dac34a777d9404a464e732cf4abf2c0da94c4",
+   "new_sha256": "7da59d0dfbe21f43e842e8afb43e12a6445bbac07c2fc26984c71d0de3f99c9c",
+   "purpose": "1 个写入点（aprs-list-lit），CSV 驱动"
+  },
+  {
+   "addr": "0x606c136d",
+   "size": 1,
+   "zone": "entry",
+   "orig_sha256": "cbe5cfdf7c2118a9c3d78ef1d684f3afa089201352886449a06a6511cfef74a7",
+   "new_sha256": "0bfe935e70c321c7ca3afc75ce0d0ca2f98b5422e008bb31c00c6d7f1f1c0ad6",
+   "purpose": "1 个写入点（aprs-list-lit），CSV 驱动"
+  }
+ ],
+ "appends": [],
+ "calls": [],
+ "requires": [
+  "cjk-font-locator"
+ ],
+ "conflicts": [],
+ "parameters": {},
+ "build": [
+  "patches/DISPLAY/V0110/menu-cjk-text/src/apply_cjk_text.py --display-base {SFL} --main-base <同批构建的 MAIN 底包> --csv patches/DISPLAY/V0110/menu-cjk-text/inputs/MENU-CJK-TABLE.csv --out-dir {OUT} --skip-aprs-code",
+  "patches/DISPLAY/V0110/menu-cjk-text/src/sync_match_consts.py --display-sfl {SFL} --main-sfl <同批构建的 MAIN 最终 SFL> --out-dir {OUT}"
+ ],
+ "evidence": [
+  "modules/DISPLAY/V0110/topics/menu-cjk-text/REPORT.md"
+ ],
+ "device_tests": [
+  "device-tests/DISPLAY/V0110/2026-11-23-baseline-v1.7.md"
+ ]
+}

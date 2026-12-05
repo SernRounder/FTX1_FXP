@@ -1,8 +1,0 @@
-{
-  "sources": [
-    { "file": "cw_skimmer_app.c", "frame_limit": 1024 },
-    { "file": "cw_ui.c", "frame_limit": 1024 },
-    { "file": "cw_skimmer.c", "opt": "-O2", "warnings": false }
-  ],
-  "defines": ["CW_SKIMMER_HOST=1"]
-}

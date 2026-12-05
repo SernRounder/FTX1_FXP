@@ -1,0 +1,5 @@
+{
+ "note": "SQ9PD 持有的底栏标签探测字节：输入模块中该串等于下列原字节时，认为组合已应用 sq9pd-v40-v35-external，menu-cjk-text 写入对应的 9 条标签",
+ "DISPLAY": {"addr": "0x6041F3F4", "orig_hex": "46494c205749445448", "text": "FIL WIDTH"},
+ "MAIN": {"addr": "0xFFF102BB", "orig_hex": "425554544f4e20534554555020", "text": "BUTTON SETUP "}
+}
