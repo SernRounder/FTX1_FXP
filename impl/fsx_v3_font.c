@@ -713,8 +713,19 @@ static uint32_t find_glyph_locked(uint32_t cp, uint32_t size_id,
                     return FTX_GLYPH_READY;
                 }
                 ++g_font.cache_misses;
-                if (!source->mem_data && !io_allowed())
-                    return FTX_GLYPH_UNAVAILABLE;
+                if (!source->mem_data) {
+                    if (!io_allowed())
+                        return FTX_GLYPH_UNAVAILABLE;
+                    if (!source->file) {
+                        if (source != &g_font.system || !fsx_v3_font_can_reopen_locked() ||
+                            !g_font.legacy || !g_font.legacy->sd_fopen ||
+                            (g_font.legacy->sd_is_mounted && g_font.legacy->sd_is_mounted() == 0u))
+                            return FTX_GLYPH_UNAVAILABLE;
+                        source->file = g_font.legacy->sd_fopen(g_font_path, "rb");
+                        if (!source->file)
+                            return FTX_GLYPH_UNAVAILABLE;
+                    }
+                }
                 uint32_t page_index = ordinal >> 5;
                 uint32_t in_page = ordinal & (FTX_PAGE_GLYPHS_MAX - 1u);
                 return load_glyph_locked(source, sid, use_size, page_index, in_page,
@@ -1111,6 +1122,32 @@ static uint32_t cache_info(uint32_t *resident_glyphs, uint32_t *bytes_used,
     return resident;
 }
 
+uint32_t fsx_v3_font_file_is_open_locked(void)
+{
+    return (g_font.system.file != 0) ? 1u : 0u;
+}
+
+uint32_t fsx_v3_font_suspend_file_locked(void)
+{
+    if (!g_font.system.file)
+        return 1u;
+    if (!g_font.legacy || !g_font.legacy->sd_fclose)
+        return 0u;
+    if (g_font.legacy->sd_fclose(g_font.system.file) != 0)
+        return 0u;
+    g_font.system.file = 0;
+    return 1u;
+}
+
+static uint32_t font_suspend_file(void)
+{
+    if (fsx_v3_font_lock() != 0)
+        return 0u;
+    uint32_t ok = fsx_v3_font_suspend_file_locked();
+    fsx_v3_font_unlock();
+    return ok;
+}
+
 static fsx_v3_font_service_t g_service = {
     .struct_size = sizeof(fsx_v3_font_service_t),
     .initialize = mount_system,
@@ -1124,6 +1161,7 @@ static fsx_v3_font_service_t g_service = {
     .register_renderer = register_renderer,
     .prewarm_text = prewarm_text,
     .cache_info = cache_info,
+    .suspend_file = font_suspend_file,
 };
 
 __attribute__((used, section(".text.font_service_get")))

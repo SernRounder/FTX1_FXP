@@ -4,13 +4,15 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define FSX_V3_ABI_VERSION       0x0300u
+#define FSX_V3_ABI_VERSION       0x0301u
 #define FSX_V3_API_VERSION       3u
 #define FSX_V3_TX_API_VERSION    4u
-#define FSX_V3_PLATFORM_VERSION  0x00030000u
+#define FSX_V3_PLATFORM_VERSION  0x00030001u
 #define FSX_V3_SCREEN_W          800u
 #define FSX_V3_SCREEN_H          480u
 #define FSX_V3_WAIT_FOREVER      0xFFFFFFFFu
+#define FSX_V3_SCOPE_HDR_BYTES   16u
+#define FSX_V3_SCOPE_BINS        800u
 
 #include "../impl/fsx_v3_format.h"
 
@@ -35,6 +37,22 @@ enum fsx_v3_input_event {
     FSX_V3_KEY_LONG_PRESS = 2,
 };
 
+enum fsx_v3_back_mode {
+    FSX_V3_BACK_MODE_EXIT = 0u, /* Short-press BACK requests platform exit (default). */
+    FSX_V3_BACK_MODE_KEY  = 1u, /* Deliver short-press KEY_BACK to key ring; long-press stays force-exit. */
+};
+
+enum fsx_v3_beep_type {
+    FSX_V3_BEEP_CLICK   = 1u,
+    FSX_V3_BEEP_CONFIRM = 2u,
+    FSX_V3_BEEP_ERROR   = 3u,
+};
+
+enum fsx_v3_flg_wait_mode {
+    FSX_V3_TWF_ANDW = 0u,
+    FSX_V3_TWF_ORW  = 2u,
+};
+
 typedef struct {
     uint32_t base;
     uint32_t size;
@@ -50,10 +68,19 @@ typedef struct {
     uint32_t cache_attribute;
 } fsx_v3_mem_lease_t;
 
+typedef struct {
+    uint32_t size;
+    uint8_t  is_dir;
+    uint8_t  attr;
+    uint8_t  reserved[2];
+} fsx_v3_file_stat_t;
+
 typedef void (*fsx_v3_task_fn)(void *arg);
 typedef uint32_t fsx_v3_file_t;
 typedef uint32_t fsx_v3_dir_t;
 typedef uint32_t fsx_v3_task_t;
+typedef uint32_t fsx_v3_sem_t;
+typedef uint32_t fsx_v3_flg_t;
 
 typedef struct {
     uint32_t struct_size;
@@ -82,6 +109,7 @@ typedef struct {
                          const char *text, uint16_t color, uint32_t size_id);
     uint32_t (*measure_text_aa)(const char *text, uint32_t size_id);
     int32_t (*screenshot_request)(void);
+    void *reserved[4];
 } fsx_v3_gfx_api_t;
 
 typedef struct {
@@ -96,6 +124,12 @@ typedef struct {
     fsx_v3_dir_t (*opendir)(const char *path);
     int32_t (*readdir)(fsx_v3_dir_t dir, char *out_name, uint32_t capacity, uint8_t *out_attr);
     int32_t (*closedir)(fsx_v3_dir_t dir);
+    int32_t (*mkdir)(const char *path);
+    int32_t (*remove)(const char *path);
+    int32_t (*rename)(const char *old_path, const char *new_path);
+    int32_t (*stat)(const char *path, fsx_v3_file_stat_t *out);
+    int32_t (*tell)(fsx_v3_file_t file);
+    void *reserved[4];
 } fsx_v3_fs_api_t;
 
 typedef struct {
@@ -109,6 +143,10 @@ typedef struct {
     uint32_t (*back_pending)(void);
     uint32_t (*get_touch_diag)(int32_t *cal_x, int32_t *cal_y,
                                int32_t *pre_x, int32_t *pre_y, uint32_t *raw_event);
+    uint32_t (*set_back_mode)(uint32_t mode);
+    uint32_t (*set_key_passthrough)(uint32_t mask);
+    int32_t (*beep)(uint32_t type);
+    void *reserved[4];
 } fsx_v3_input_api_t;
 
 typedef struct {
@@ -119,6 +157,7 @@ typedef struct {
     void (*delay_ticks)(int32_t ticks);
     uint32_t (*rtc_bcd)(uint8_t out_bcd[7]);
     uint32_t (*timezone_index)(void);
+    void *reserved[4];
 } fsx_v3_time_api_t;
 
 typedef struct {
@@ -130,6 +169,7 @@ typedef struct {
     int32_t (*release)(uint32_t token);
     void *(*pool_alloc)(uint32_t bytes, uint32_t alignment);
     uint32_t (*pool_avail)(void);
+    void *reserved[4];
 } fsx_v3_mem_api_t;
 
 typedef struct {
@@ -141,6 +181,17 @@ typedef struct {
     int32_t (*task_wait)(fsx_v3_task_t task, uint32_t timeout_ms);
     int32_t (*task_request_stop)(fsx_v3_task_t task);
     uint32_t (*task_should_stop)(fsx_v3_task_t task);
+    int32_t (*sem_create)(int32_t init_count, int32_t max_count, fsx_v3_sem_t *out_sem);
+    int32_t (*sem_delete)(fsx_v3_sem_t sem);
+    int32_t (*sem_wait)(fsx_v3_sem_t sem, uint32_t timeout_ms);
+    int32_t (*sem_signal)(fsx_v3_sem_t sem);
+    int32_t (*flg_create)(uint32_t init_ptn, fsx_v3_flg_t *out_flg);
+    int32_t (*flg_delete)(fsx_v3_flg_t flg);
+    int32_t (*flg_set)(fsx_v3_flg_t flg, uint32_t ptn);
+    int32_t (*flg_clear)(fsx_v3_flg_t flg, uint32_t mask);
+    int32_t (*flg_wait)(fsx_v3_flg_t flg, uint32_t waiptn, uint32_t wfmode,
+                        uint32_t *out_ptn, uint32_t timeout_ms);
+    void *reserved[4];
 } fsx_v3_rtos_api_t;
 
 typedef struct {
@@ -170,7 +221,7 @@ typedef struct {
     uint32_t (*rx_read)(int16_t *pcm_out, uint32_t max_samples,
                         uint32_t *out_first_sample, uint32_t *out_irq_us);
     void (*stream_info)(fsx_v3_audio_info_t *out);
-    void *reserved[1];
+    void *reserved[4];
 } fsx_v3_audio_api_t;
 
 enum fsx_v3_radio_mode {
@@ -215,6 +266,9 @@ typedef struct {
     uint8_t  spa_present;
     char     my_call[16];
     char     my_grid[8];
+    uint8_t  po_meter_raw;
+    uint8_t  po_meter_valid;
+    uint8_t  reserved_ex[2];
 } fsx_v3_radio_state_ex_t;
 
 typedef struct {
@@ -237,7 +291,8 @@ typedef struct {
     int32_t (*set_filter_hz)(uint16_t hz);
     int32_t (*set_tx_power_dw)(uint16_t deciwatts);
     int32_t (*set_split_hz)(int32_t enabled, uint64_t tx_vfo_hz);
-    void *reserved[1];
+    int32_t (*cat_rpc)(const char *cmd, char *resp, uint32_t resp_cap, uint32_t timeout_ms);
+    void *reserved[3];
 } fsx_v3_radio_api_t;
 
 typedef struct {
@@ -263,6 +318,7 @@ typedef struct {
     const char *summary_en;
     int32_t (*fs_last_error)(void);
     const char *(*fs_error_string)(int32_t err);
+    void *reserved[4];
 } fsx_v3_sys_api_t;
 
 enum fsx_v3_tx_state {
@@ -335,6 +391,7 @@ typedef struct {
     int32_t  (*swr_poll)(fsx_v3_swr_status_t *out);
     /* 4. Explicit fault reset (valid only after DRAINING/COOLDOWN returns to IDLE) */
     int32_t  (*clear_fault)(void);
+    void    *reserved[4];
 } fsx_v3_tx_api_t;
 
 typedef struct {
@@ -353,7 +410,32 @@ typedef struct {
     uint32_t (*now_us)(void);
     int32_t  (*get_utc_sync)(fsx_v3_time_sync_t *out);
     int32_t  (*adjust_utc_ms)(int32_t delta_ms);
+    void    *reserved[4];
 } fsx_v3_utc_api_t;
+
+typedef struct {
+    uint32_t seq;                         /* Monotonic RSPI2 capture sequence */
+    uint32_t capture_us;                  /* Monotonic microsecond timestamp */
+    uint8_t  hdr[FSX_V3_SCOPE_HDR_BYTES]; /* Raw RSPI2 frame header bytes +0x00..+0x0F */
+    uint8_t  bins[FSX_V3_SCOPE_BINS];     /* 0..255 inverted RF amplitude, center ~399/400 */
+    uint8_t  reserved[4];
+} fsx_v3_scope_frame_t;
+
+typedef struct {
+    uint32_t enabled;
+    uint32_t total_frames;
+    uint32_t dropped_frames;
+    uint32_t avail_slots;
+} fsx_v3_scope_info_t;
+
+typedef struct {
+    uint32_t struct_size;
+    uint32_t version;
+    int32_t (*rx_enable)(uint32_t enabled);
+    int32_t (*rx_read)(fsx_v3_scope_frame_t *out); /* 1=frame copied, 0=empty, <0=error */
+    void    (*stream_info)(fsx_v3_scope_info_t *out);
+    void    *reserved[4];
+} fsx_v3_scope_api_t;
 
 typedef struct fsx_v3_ctx {
     uint32_t abi_version;
@@ -373,12 +455,18 @@ typedef struct fsx_v3_ctx {
     fsx_v3_sys_api_t sys;
     fsx_v3_tx_api_t tx;
     fsx_v3_utc_api_t utc;
+    fsx_v3_scope_api_t scope;
 } fsx_v3_ctx;
 
-typedef char fsx_v3_audio_api_size_check[(sizeof(fsx_v3_audio_api_t) == 40u) ? 1 : -1];
-typedef char fsx_v3_radio_api_size_check[(sizeof(fsx_v3_radio_api_t) == 40u) ? 1 : -1];
-typedef char fsx_v3_radio_state_ex_size_check[(sizeof(fsx_v3_radio_state_ex_t) == 80u) ? 1 : -1];
-typedef char fsx_v3_sys_offset_frozen[(offsetof(fsx_v3_ctx, sys) == 368u) ? 1 : -1];
+typedef char fsx_v3_file_stat_size_check[(sizeof(fsx_v3_file_stat_t) == 8u) ? 1 : -1];
+typedef char fsx_v3_scope_frame_size_check[(sizeof(fsx_v3_scope_frame_t) == 828u) ? 1 : -1];
+typedef char fsx_v3_scope_info_size_check[(sizeof(fsx_v3_scope_info_t) == 16u) ? 1 : -1];
+typedef char fsx_v3_radio_state_ex_size_check[(sizeof(fsx_v3_radio_state_ex_t) == 88u) ? 1 : -1];
+typedef char fsx_v3_audio_api_size_check[(sizeof(fsx_v3_audio_api_t) == 52u) ? 1 : -1];
+typedef char fsx_v3_radio_api_size_check[(sizeof(fsx_v3_radio_api_t) == 52u) ? 1 : -1];
+typedef char fsx_v3_scope_api_size_check[(sizeof(fsx_v3_scope_api_t) == 36u) ? 1 : -1];
+typedef char fsx_v3_sys_offset_v0301[(offsetof(fsx_v3_ctx, sys) == 556u) ? 1 : -1];
+typedef char fsx_v3_scope_offset_v0301[(offsetof(fsx_v3_ctx, scope) == 784u) ? 1 : -1];
 
 typedef int (*fsx_v3_app_main_fn)(const fsx_v3_ctx *k);
 

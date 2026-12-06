@@ -56,6 +56,8 @@
 #define FAT_READDIR         0x60475784u
 #define FAT_CLOSEDIR        0x604751F0u
 #define FAT_MKDIR           0x60474C24u
+#define FAT_REMOVE          0x6046C080u
+#define FAT_RENAME          0x6046BCB8u
 
 /* Stock ARMv7-A cache maintenance helpers (A32) */
 #define CACHE_CLEAN_DCACHE  0x60402FA8u
@@ -266,6 +268,18 @@ typedef struct {
     uint32_t (*crc32_ieee)(const uint8_t *data, uint32_t size);
     uint32_t (*crc32_update)(uint32_t crc, const uint8_t *data, uint32_t size);
     const fsx_tx_host_ops_t *tx_ops;
+    /* V3.0.1 host bridge extensions */
+    int32_t *kernel_flg_ids;
+    int32_t *kernel_sem_ids;
+    void    *vfp_state;
+    volatile uint32_t *back_mode;
+    volatile uint32_t *key_passthrough_mask;
+    uint32_t (*set_back_mode)(uint32_t mode);
+    uint32_t (*set_key_passthrough)(uint32_t mask);
+    int32_t  (*sd_mkdir)(const char *path);
+    int32_t  (*sd_remove)(const char *path);
+    int32_t  (*sd_rename)(const char *old_path, const char *new_path);
+    int32_t  (*sd_ftell)(void *fp);
 } fsx_shell_host_t;
 
 typedef struct {

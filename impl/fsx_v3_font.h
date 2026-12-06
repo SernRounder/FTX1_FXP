@@ -34,10 +34,14 @@ typedef struct {
     uint32_t (*prewarm_text)(const char *text, uint32_t size_id);
     uint32_t (*cache_info)(uint32_t *resident_glyphs, uint32_t *bytes_used,
                            uint32_t *bytes_capacity);
+    uint32_t (*suspend_file)(void);
 } fsx_v3_font_service_t;
 
 int32_t fsx_v3_font_lock(void);
 void fsx_v3_font_unlock(void);
+uint32_t fsx_v3_font_can_reopen_locked(void);
+uint32_t fsx_v3_font_file_is_open_locked(void);
+uint32_t fsx_v3_font_suspend_file_locked(void);
 fsx_v3_font_service_t *fsx_v3_get_font_service(void);
 
 #endif

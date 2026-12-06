@@ -6,17 +6,17 @@
 
 #define FSX_V3_APP_MAGIC_U32       0x33565846u /* "FXV3" */
 #define FSX_V3_APP_FORMAT          2u
-#define FSX_V3_ABI_VERSION         0x0300u
+#define FSX_V3_ABI_VERSION         0x0301u
 #define FSX_V3_APP_HEADER_BYTES    272u
 #define FSX_V3_APP_LOAD_ADDR       0x607E8B40u
 #define FSX_V3_APP_MAX_BYTES       0x000C0000u /* Full 768 KiB B0 application span */
 #define FSX_V3_MODULE_MAGIC_U32    0x59533346u /* "F3SY" */
 #define FSX_V3_MODULE_FORMAT       1u
-#define FSX_V3_MODULE_ABI_VERSION  0x0300u
+#define FSX_V3_MODULE_ABI_VERSION  0x0301u
 #define FSX_V3_MODULE_HEADER_BYTES 40u
 #define FSX_V3_MODULE_SLOT_BYTES   0x00018000u /* 96 KiB resident runtime & shell module */
 #define FSX_V3_MODULE_LOAD_ADDR    0x60904780u /* B1 top module slot below 32 KiB FSX stack */
-#define FSX_V3_PLATFORM_VERSION    0x00030000u
+#define FSX_V3_PLATFORM_VERSION    0x00030001u
 
 #define FSX_V3_APP_FLAG_THUMB_ENTRY (1u << 0)
 #define FSX_V3_APP_FLAG_FIXED_LOAD  (1u << 1)
@@ -61,6 +61,9 @@ enum fsx_v3_capability {
     FSX_V3_CAP_CW               = 1u << 14,
     FSX_V3_CAP_SWR_SCAN         = 1u << 15,
     FSX_V3_CAP_AUDIO_RING       = 1u << 16,
+    FSX_V3_CAP_SCOPE            = 1u << 17,
+    FSX_V3_CAP_CAT_RPC          = 1u << 18,
+    FSX_V3_CAP_RTOS_SYNC        = 1u << 19,
 };
 
 #define FSX_V3_CAPS_STAGE1 (FSX_V3_CAP_GFX | FSX_V3_CAP_FS | FSX_V3_CAP_INPUT | \
@@ -70,10 +73,12 @@ enum fsx_v3_capability {
                             FSX_V3_CAP_RADIO_READ)
 
 #define FSX_V3_CAPS_TX_GROUP (FSX_V3_CAP_RADIO_CONTROL | FSX_V3_CAP_TX | \
-                              FSX_V3_CAP_CW | FSX_V3_CAP_SWR_SCAN)
+                              FSX_V3_CAP_CW | FSX_V3_CAP_SWR_SCAN | \
+                              FSX_V3_CAP_CAT_RPC)
 
 #define FSX_V3_CAPS_SUPPORTED (FSX_V3_CAPS_STAGE1 | FSX_V3_CAPS_TX_GROUP | \
-                               FSX_V3_CAP_AUDIO_RING)
+                               FSX_V3_CAP_AUDIO_RING | FSX_V3_CAP_SCOPE | \
+                               FSX_V3_CAP_RTOS_SYNC)
 
 typedef struct {
     char magic[4];

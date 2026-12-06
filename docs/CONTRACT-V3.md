@@ -1,7 +1,7 @@
 # FSX v3 平台契约（CONTRACT-V3）
 
-- **平台版本**：`FSX_V3_PLATFORM_VERSION = 0x00030000`（FSX v3.0.0）。
-- **适用基线**：FSX v3.0.0 发布源码（平台源码、应用 SDK 头文件及已登记的测试）。
+- **平台版本**：`FSX_V3_PLATFORM_VERSION = 0x00030001`（FSX v3.0.1，ABI `0x0301`）。
+- **适用基线**：FSX v3.0.1 发布源码（平台源码、应用 SDK 头文件及已登记的测试）。
 - **证据等级**：`[A]` 为源码、头文件、静态断言或构建清单直接证实；`[B]` 为源码与平台仿真测试互证；`[I]` 为代码边界或未完成实机确认的判断。
 - **状态含义**：**已实现**表示文档保证在当前基线中有实现；**部分实现**表示存在本文指出的边界或执行缺口；**未实现**表示接口或功能当前不可用。平台测试在仿真中通过不等于实机验证。
 - **应用通则**：应用必须按 `abi_version`、`platform_version`、能力位和各接口表的 `struct_size` / `version` 检查兼容性；不得依赖标为“实现细节”的内存布局，不得向平台接口传入无效指针。
@@ -76,23 +76,23 @@
 
 ### R1：文件与目录句柄
 
-- 应用可同时打开 **1 个文件**和最多 **4 个目录**。文件/目录句柄带代数，旧句柄或重复关闭会被拒绝；应用返回后平台关闭残留句柄。底层文件槽虽有 8 项，但系统字库和原厂 FAT 的并发限制使应用对外配额仍为 1 个文件。[A]
+- 应用可同时打开 **2 个文件**和最多 **4 个目录**。文件/目录句柄带代数，旧句柄或重复关闭会被拒绝；应用返回后平台关闭残留句柄。原厂 MiSPO NORTi FAT 允许 2 个并发文件句柄；当应用打开第 2 个并发文件时，运行时临时让出 `UI/FONT.FXF` 句柄（保持 RAM 索引和字形 LRU 缓存），待打开文件数回到 `< 2` 且出现字形缓存未命中时再按需重新打开（2 个文件打开期间未命中按 F2 优雅返回 `FTX_GLYPH_UNAVAILABLE`）。`stat()` 经目录遍历读取 FAT 目录项，不消耗文件句柄。[A]
 - 应用应及时关闭句柄，并在退出前释放所有打开的文件与目录。
-- **状态：已实现。** 依据：`impl/fsx_v3_module.c` 的 `V3_MAX_FILES` / `V3_MAX_DIRS`、`api_fs_open()`、`close_all_files()` / `close_all_dirs()`。
+- **状态：已实现。** 依据：`impl/fsx_v3_module.c` 的 `V3_MAX_FILES` / `V3_MAX_DIRS`、`api_fs_open()` / `api_fs_stat()` / `close_all_files()` / `close_all_dirs()`，以及 `impl/fsx_v3_font.c` 的 `fsx_v3_font_suspend_file_locked()` / 按需重开逻辑。
 - **验证方式**：`test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir`；`test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_loader_closes_app_file_and_enforces_one_file_quota_with_error`。[B]
 
 ### R2：后台任务
 
-- 最多 4 个并发后台任务。任务栈必须通过 `mem.lease()` 独占租用，至少 2,048 B、8 字节对齐；优先级限制为 4 至 8。应用主函数返回时平台请求所有任务停止，并最多等待 5,000 ms；超时会进入平台重启回退。[A]
+- 最多 4 个并发后台任务。任务栈必须通过 `mem.lease()` 独占租用，至少 2,048 B、8 字节对齐；优先级限制为 4 至 8。应用主函数返回时平台请求所有任务停止，并最多等待 5,000 ms；超时会进入平台重启回退。V3.0.1 通过 NORTi 三点上下文切换挂钩（`0x604BF700`/`0x604BF880`/`0x604BF9B4`）与 2 KiB 常驻表为最多 6 个并发任务保存/恢复完整 VFPv3-D32/NEON（`d0-d31` + `fpscr`）上下文。[A]
 - 应用应周期性检查 `task_should_stop()`，退出前停止后台工作；不得在任务仍运行时释放其栈租约。
-- **状态：已实现**（真实设备上的 NORTi 调度仍需实机确认 `[I]`）。依据：`impl/fsx_v3_module.c` 的 `V3_MAX_TASKS` / `V3_TASK_JOIN_MS`、`api_task_create()` / `api_task_wait()`。
+- **状态：已实现**（真实设备上的 NORTi 调度仍需实机确认 `[I]`）。依据：`impl/fsx_v3_module.c` 的 `V3_MAX_TASKS` / `V3_TASK_JOIN_MS`、`api_task_create()` / `api_task_wait()`，`impl/fsx_v3_task.S` 及 `impl/hooks.S` 的 VFP 上下文切换实现。
 - **验证方式**：`test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit`；`test_v3_runtime.V3RuntimeTests.test_live_task_timeout_invokes_platform_reboot_fallback`。[B]
 
 ### R3：资源锁与同步
 
-- 平台内部以常驻同步对象保护共享资源表和共享字体缓存；v3 应用不获创建系统级信号量或事件标志的公开接口。NORTi 服务签名不匹配时，任务能力会被关闭。[A]
+- 平台内部以常驻同步对象保护共享资源表和共享字体缓存；V3.0.1 在校验全部 13 个 NORTi 任务/信号量/事件标志 ROM 序言通过后，经 `FSX_V3_CAP_RTOS_SYNC`（bit 19）向应用公开 4 槽代数句柄信号量（`sem_create`/`delete`/`wait`/`signal`）与 4 槽事件标志（`flg_create`/`delete`/`set`/`clear`/`wait`，复用平台持有的 `kernel_flg_ids[4]`）。所有应用持有的同步对象在后台任务 join 屏障之后统一清理。NORTi 服务签名不匹配时，任务与同步能力会被关闭。[A]
 - 应用不得绕过 SDK 直接占用原厂内核同步对象。
-- **状态：已实现。** 依据：`impl/fsx_v3_module.c` 的 `resource_lock()` / `resource_unlock()`、`v3_rom_tasks_compatible()` 与 `populate_context()`。
+- **状态：已实现。** 依据：`impl/fsx_v3_module.c` 的 `resource_lock()` / `resource_unlock()`、`v3_rom_tasks_compatible()` / `v3_rom_flg_compatible()`、`api_rtos_sem_*()` / `api_rtos_flg_*()` 与 `cleanup_all_sync_objects()`。
 - **验证方式**：`test_fsx_r9.FSXR9FullTests.test_19_r5_radio_state_15_opcode_gate_blocks_0x43`；`test_fsx_r9.FSXR9FullTests.test_69_r14_slow_sd_block_cost_above_frame_budget_still_progresses`。[B]
 
 ### R4：内存租约
@@ -121,7 +121,7 @@
 
 ### P2：FXV3 包头与能力门控
 
-- 包头为 272 B 小端结构，格式版本 2、ABI `0x0300`；固定加载标志必须设置，平台最小版本不得高于 `0x00030000`。平台验证包头 CRC、标志、地址、能力位、语言字段、保留字段及相关偏移；无效包不会进入 `app_main()`。[A]
+- 包头为 272 B 小端结构，格式版本 2、ABI `0x0301`；固定加载标志必须设置，平台最小版本不得高于 `0x00030001`。平台验证包头 CRC、标志、地址、能力位、语言字段、保留字段及相关偏移；无效包不会进入 `app_main()`。[A]
 - 包头元数据先用于扫描；完整兼容性检查在应用加载时执行。当前加载流程会先将代码暂存到 B0，再由运行时模块拒绝无效包；因此“拒绝执行”有保证，“拷贝前拒绝”不作保证。[A]
 - **状态：已实现**（加载执行门控；提前到 B0 拷贝前的预检未承诺）。依据：`impl/fsx_v3_format.h` 的格式常量，`impl/fsx_v3_module.c` 的 `v3_app_header_valid()`。
 - **验证方式**：`test_v3.V3FormatTests.test_bad_magic_and_header_crc_rejected`；`test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`；`test_v3.V3FormatTests.test_fixed_load_flag_is_required`。[B]
@@ -151,9 +151,9 @@
 
 ### T2：BACK 通知与软卡死宽限
 
-- BACK 短按会置退出待处理标志。平台给应用 **30 tick（约 300 ms）**的清理宽限；V3 应用在宽限期内未返回时，当前路径触发重启回退，而不是保证回到桌面。[A]
-- 应用收到退出请求后应停止后台任务、结束音频采集、关闭文件/目录并释放租约后返回。不得依赖忽略 BACK 后平台仍保留当前会话。
-- **状态：部分实现。** 依据：`impl/fsx.c` 的 `fsx_key_event()` / `check_back_force_reenter()` 与 `BACK_GRACE_TICKS`。
+- 默认模式（`FSX_V3_BACK_MODE_EXIT = 0`）下，BACK 短按会置退出待处理标志；调用 `input.set_back_mode(FSX_V3_BACK_MODE_KEY)` 后，短按 `KEY_BACK` 改投递至应用按键环，而长按 BACK 始终保留为平台强退。平台给应用 **200 tick（约 2.0 秒）**的清理宽限；V3 应用在宽限期内未返回时，触发重启回退。应用进出时自动复位 `back_mode = 0`。[A]
+- 应用收到退出请求后应停止后台任务、结束音频/频谱采集、关闭文件/目录并释放租约后返回。不得依赖忽略 BACK 后平台仍保留当前会话。
+- **状态：已实现。** 依据：`impl/fsx.c` 的 `fsx_key_event()` / `check_back_force_reenter()` 与 `BACK_GRACE_TICKS = 200u`，`impl/fsx_v3_module.c` 的 `api_input_set_back_mode()`。
 - **验证方式**：`test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths`；`test_v31_contract.V31ControlledTransmitTests.test_v31_back_soft_hang_has_stop_barrier`。[B]
 
 ### T3：硬卡死与长按 BACK
@@ -189,14 +189,14 @@
 
 ### A2：`fs` 文件接口
 
-- 文件接口提供打开、读写、定位、关闭及目录遍历。失效句柄、无效参数、未挂载 SD 和并发文件超限会返回错误。应用最多同时打开 1 个文件和 4 个目录。[A]
-- `fs.open()` 拒绝以写模式打开受保护的平台文件；读写及句柄关闭会检查 SD/底层 I/O 状态。非空的文件缓冲区及结果指针仍必须由应用保证可访问且容量正确；该组没有全面的指针白名单检查。[A]
-- **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `api_fs_open()` / `api_fs_read()` / `api_fs_write()` / `api_fs_readdir()`。
+- 文件接口提供打开、读写、定位、查询位置（`tell`）、关闭、目录遍历以及 `mkdir`/`remove`/`rename`/`stat`。失效句柄、无效参数、未挂载 SD 和并发文件超限会返回错误。应用最多同时打开 **2 个文件**（经 `FONT.FXF` 惰性让出）和 **4 个目录**；`stat()` 不消耗文件句柄。[A]
+- `fs.open()` 拒绝以写模式打开受保护的平台文件，`fs.remove()` 与 `fs.rename()`（源路径和目标路径）同样拒绝操作受保护系统文件；读写及句柄关闭会检查 SD/底层 I/O 状态。[A]
+- **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `api_fs_open()` / `api_fs_read()` / `api_fs_write()` / `api_fs_readdir()` / `api_fs_mkdir()` / `api_fs_remove()` / `api_fs_rename()` / `api_fs_stat()` / `api_fs_tell()`。
 - **验证方式**：系统文件拒写由 `test_batch1_regressions.Batch1RegressionTests.test_contract_A2_protected_system_files_reject_write` 验证；SD 文件服务由 `test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir` 覆盖。指针缺口由标为 `expectedFailure` 的 `test_contract_probes.ContractProbeTests.test_contract_A2_rejects_system_pointer` 记录。[B]
 
 ### A3：`input` 输入接口
 
-- 输入组提供触摸、按键、按键事件、旋钮、旋钮认领、BACK 状态及触摸诊断接口；无效旋钮索引按安全空值处理。应用应在退出期间停止输入处理并遵守 BACK 标志。[A]
+- 输入组提供触摸、按键、按键事件、旋钮、旋钮认领、BACK 状态、触摸诊断以及 V3.0.1 的 `set_back_mode()`、`set_key_passthrough()` 和 `beep()`；无效旋钮索引按安全空值处理。`KEY_POWER`、长按 `KEY_BACK`、长按 `KEY_SDX` 始终由平台保留不可透传；应用进出时自动复位 `back_mode` 与 `key_passthrough_mask`。[A]
 - 输出指针的空值处理按各函数实现；非空非法地址未由统一指针白名单覆盖。应用必须给所有非空输出参数提供有效可写缓冲。[A]
 - **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `populate_context()` 与 `impl/fsx.c` 输入服务函数。
 - **验证方式**：输入事件由 `test_fsx_r9.FSXR9FullTests.test_46_t8_3_key_event_ring_and_pop_key_event` 覆盖；输出指针缺口由标为 `expectedFailure` 的 `test_contract_probes.ContractProbeTests.test_contract_A3_rejects_system_pointer` 记录。[B]
@@ -238,9 +238,9 @@
 
 ### A9：`radio` 电台状态与控制
 
-- `radio` 提供只读状态快照及可选扩展状态，也提供设频率、模式、滤波、功率和异频控制；这些控制依赖 MAIN 链路和对应能力位，链路不可用时会拒绝操作。[A]
+- `radio` 提供只读状态快照、扩展状态（`get_state_ex`，支持 VFO-A/B 模式区分、无 GPS 时 `my_grid` 置空、实时发射功率 `po_meter_raw`/`po_meter_valid`）、设频率/模式/滤波/功率/异频控制，以及 V3.0.1 统一 ASCII CAT RPC `cat_rpc()`（需 `FSX_V3_CAP_CAT_RPC` 与 MAIN 链路就绪）。[A]
 - 输出结构须由应用提供可写缓冲。指针检查仅覆盖粗略 RAM 边界，不能替代完整的应用范围验证。实际电台行为需实机确认。[I]
-- **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `api_radio_snapshot()` / `api_radio_get_state_ex()` / `api_radio_set_freq_hz()` / `api_radio_set_tx_power_dw()`。
+- **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `api_radio_snapshot()` / `api_radio_get_state_ex()` / `api_radio_cat_rpc()` / `api_radio_set_freq_hz()` / `api_radio_set_tx_power_dw()`。
 - **验证方式**：链路与状态路径由 `test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat` 覆盖；输出指针探针 `test_contract_probes.ContractProbeTests.test_contract_A9_rejects_system_pointer` 标为 `expectedFailure`，记录一般地址白名单缺口。[B]
 
 ### A10：`sys` 系统信息与退出接口
@@ -249,6 +249,11 @@
 - 非空 `memory_info()` 输出指针未经过完整可写地址白名单检查。诊断标志不是 MMU 或运行期安全隔离。[A]
 - **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `api_sys_memory_info()` / `api_sys_exit_reboot()` / `populate_context()`。
 - **验证方式**：系统信息调用由 `test_fsx_r9.FSXR9FullTests.test_52_abi_v4_rtc_tz_uptime_main_msg_canary_meminfo` 覆盖；输出指针缺口由标为 `expectedFailure` 的 `test_contract_probes.ContractProbeTests.test_contract_A10_rejects_system_pointer` 记录。[B]
+
+### A11：`scope` RF 频谱采集接口
+
+- V3.0.1 新增 RSPI2 800-bin 频谱采集环（`rx_enable`、`rx_read`、`stream_info`），由 `FSX_V3_CAP_SCOPE`（bit 17）门控。4 槽环形区位于 `AD` 保留区，采集挂钩（`0x6044500C`）在关闭时快速直通原厂例程，应用退出或急停时自动停采。[A]
+- **状态：已实现**（真实硬件 RSPI2 时序与显示负载仍需实机确认 `[I]`）。依据：`impl/hooks.S` 的 `fsx_scope_hook`、`impl/fsx_tx.c` 的 `fsx_scope_capture()`、`impl/fsx_v3_module.c` 的 `api_scope_*()`。
 
 ---
 
@@ -324,20 +329,20 @@
 
 ### V1：平台版本
 
-- 平台版本号为 `0x00030000`，即 FSX v3.0.0。`min_platform_version` 高于该值的包不兼容并被拒绝。[A]
+- 平台版本号为 `0x00030001`，即 FSX v3.0.1。`min_platform_version` 高于该值的包不兼容并被拒绝。[A]
 - **状态：已实现。** 依据：`impl/fsx_v3_format.h`、`apps/fsx_v3_api.h` 的 `FSX_V3_PLATFORM_VERSION`，`impl/fsx_v3_module.c` 的 `v3_app_header_valid()`。
-- **验证方式**：`impl/contract_checks/verify_06_version_v20.py`（脚本名保留，但断言值是 `0x00030000`）。[B]
+- **验证方式**：`impl/contract_checks/verify_06_version_v20.py`。[B]
 
 ### V2：ABI 与结构布局
 
-- 应用 ABI 为 `0x0300`；包格式版本为 2、包头 272 B。普通 API 表版本为 3；TX API 表版本为 4。应用必须先核验上下文/接口表尺寸和版本，不得依赖保留槽的当前值。[A]
+- 应用 ABI 为 `0x0301`（模块 ABI 同为 `0x0301`）；包格式版本为 2、包头 272 B。普通 API 表版本为 3；TX API 表版本为 4。所有子表末尾均预留 `reserved[]` 槽位。应用必须先核验上下文/接口表尺寸和版本，不得依赖保留槽的当前值。[A]
 - 同一 ABI 版本下不得改变现有成员偏移或调用签名；不兼容变化须升级 ABI。[A/I]
 - **状态：已实现**（ABI 门控和布局断言已存在；冻结承诺由版本管理保证）。依据：`impl/fsx_v3_format.h` 的大小断言、`apps/fsx_v3_api.h` 的 API 结构、`impl/fsx_v3_module.c` 的入口校验。
 - **验证方式**：`test_v3.V3FormatTests.test_v1_v3_v2_dispatch_magic_is_not_numeric_version`；`test_fsx_r9.FSXR9FullTests.test_51_abi_v6_host_table_remains_private_to_v3_bridge`。[B]
 
 ### V3：契约修订规则
 
-- 本契约定义 FSX v3.0.0 的保证。保持 ABI 不变时，契约修订不得收紧既有应用义务或撤销既有保证；若必须作不兼容修改，应升级 ABI，并由包头校验拒绝不兼容应用。[A/I]
+- 本契约定义 FSX v3.0.1 的保证。保持 ABI 不变时，契约修订不得收紧既有应用义务或撤销既有保证；若必须作不兼容修改，应升级 ABI，并由包头校验拒绝不兼容应用。[A/I]
 - 应用应使用平台版本、ABI 和能力位判断可用功能，不得从构建日期或未公开内存特征推断兼容性。
 - **状态：已实现**（兼容门控已实现；治理规则由发布审查执行）。依据：`impl/fsx_v3_module.c` 的 `v3_app_header_valid()` / `fsx_v3_module_entry()`。
 - **验证方式**：`test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`；`impl/contract_checks/verify_06_version_v20.py`。[B]
@@ -358,13 +363,13 @@
 
 ---
 
-## 9｜v3.0.0 已知限制与后续批次
+## 9｜v3.0.1 已知限制与后续批次
 
-- **受控发射接口**：能力位和 `tx` 表版本由 MAIN E8/F8 握手状态门控。平台每 400 ms 发送心跳，并按 `max_lease_ms` 自动续租；通用 `tx.start()` 的非零租约值由调用方提供，0 使用 30,000 ms 默认值。BACK 设置待处理退出状态，应用返回时执行统一停发；未在 BACK 宽限期内返回时进入强制重启回退。实机链路行为尚待验证，调用方法见 `docs/TX-API.md`。[A/I]
+- **受控发射与 CAT RPC 接口**：能力位和 `tx` 表版本由 MAIN E8/F8 握手状态门控。平台每 400 ms 发送心跳，并按 `max_lease_ms` 自动续租；通用 `tx.start()` 的非零租约值由调用方提供，0 使用 30,000 ms 默认值。实机链路行为尚待验证，调用方法见 `docs/TX-API.md`。[A/I]
 - **无 MMU 隔离**：平台没有为应用切换隔离页表；X2/X3 的运行期保护依赖审核，无法约束任意原生代码。[A]
 - **接口指针检查不完整**：部分接口具有空指针、长度或粗略范围检查，但不是覆盖全部函数的应用内存白名单。特别是绘图目标、输入输出指针、内存查询输出及 RX 音频缓冲仍需调用方正确传参。[A]
 - **内存分配缺口**：M2 的 B0 剩余区枚举缺口和 M4 的池分配/租约交叠问题尚未补齐。[A]
 - **金丝雀覆盖有限**：目前覆盖 FSX 主栈底和 A 尾池边界；模块槽、暂存区、字体工作区及全部子任务栈等保护仍未完成。[A]
-- **退出路径**：BACK 软卡死宽限为 30 tick；v3 应用未及时返回时当前走重启回退。CPU 异常向量捕获和真实设备的异常恢复仍需后续实现与实机确认。[A/I]
-- **实机确认项**：受控发射链路、NORTi 任务抢占、SD 热拔插驱动行为、电台控制及异常/看门狗恢复均不能仅由离线仿真结论替代。[I]
+- **退出路径**：BACK 软卡死宽限已扩展为 200 tick（2.0 秒）；v3 应用未及时返回时走重启回退。CPU 异常向量捕获和真实设备的异常恢复仍需后续实现与实机确认。[A/I]
+- **实机确认项**：受控发射链路、CAT RPC、RSPI2 频谱采集、NORTi 三点 VFP/NEON 任务抢占、SD 热拔插驱动行为、电台控制及异常/看门狗恢复均不能仅由离线仿真结论替代。[I]
 

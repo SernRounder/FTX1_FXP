@@ -1364,11 +1364,19 @@ static void launch_v3_plugin_with_anim(uint32_t idx, void *fp)
     *g_shost->back_pressed = 0u;
     *g_shost->back_pending = 0u;
     *g_shost->back_grace_ticks = 0u;
+    if (g_shost->struct_size >= offsetof(fsx_shell_host_t, key_passthrough_mask) + sizeof(g_shost->key_passthrough_mask)) {
+        if (g_shost->back_mode)
+            *g_shost->back_mode = 0u;
+        if (g_shost->key_passthrough_mask)
+            *g_shost->key_passthrough_mask = 0u;
+    }
     *g_shost->key_ring_head = 0u;
     *g_shost->key_ring_tail = 0u;
     *g_shost->lang_plugin = selected_lang;
     *g_shost->v3_canvas_acquired = 0u;
     *g_shost->v3_app_active = 1u;
+    for (uint32_t i = 0u; i < sizeof(host); ++i)
+        ((uint8_t *)&host)[i] = 0u;
     host.struct_size = sizeof(host);
     host.abi_version = FSX_V3_ABI_VERSION;
     host.capabilities_low = FSX_V3_CAPS_SUPPORTED;
@@ -1384,6 +1392,17 @@ static void launch_v3_plugin_with_anim(uint32_t idx, void *fp)
     host.kernel_sem_id = g_shost->kernel_sem_id;
     host.log_event = g_shost->append_fsx_log;
     host.tx_ops = g_shost->tx_ops;
+    if (g_shost->struct_size >= offsetof(fsx_shell_host_t, sd_ftell) + sizeof(g_shost->sd_ftell)) {
+        host.kernel_flg_ids = g_shost->kernel_flg_ids;
+        host.kernel_sem_ids = g_shost->kernel_sem_ids;
+        host.vfp_state = g_shost->vfp_state;
+        host.set_back_mode = g_shost->set_back_mode;
+        host.set_key_passthrough = g_shost->set_key_passthrough;
+        host.sd_mkdir = g_shost->sd_mkdir;
+        host.sd_remove = g_shost->sd_remove;
+        host.sd_rename = g_shost->sd_rename;
+        host.sd_ftell = g_shost->sd_ftell;
+    }
     uint32_t app_entry_addr = FSX_V3_APP_LOAD_ADDR + header.entry_offset;
     if ((header.flags & FSX_V3_APP_FLAG_THUMB_ENTRY) != 0u)
         app_entry_addr |= 1u;
@@ -1408,6 +1427,12 @@ static void launch_v3_plugin_with_anim(uint32_t idx, void *fp)
     *g_shost->back_pressed = 0u;
     *g_shost->back_pending = 0u;
     *g_shost->back_grace_ticks = 0u;
+    if (g_shost->struct_size >= offsetof(fsx_shell_host_t, key_passthrough_mask) + sizeof(g_shost->key_passthrough_mask)) {
+        if (g_shost->back_mode)
+            *g_shost->back_mode = 0u;
+        if (g_shost->key_passthrough_mask)
+            *g_shost->key_passthrough_mask = 0u;
+    }
     *g_shost->capture_deferred_shown = 0u;
     *g_shost->capture_toast_ticks = 0u;
     g_shost->fsx->active_plugin_footprint = 0u;
@@ -1846,7 +1871,7 @@ void draw_about_screen(uint32_t page)
                 uint32_t used = n;
                 if (line_no == 1u) {
                     append_char(line, &used, ' ');
-                    append_text(line, &used, "FSX v3.0.0");
+                    append_text(line, &used, "FSX v3.0.1");
                 } else if (line_no == 2u) {
                     append_char(line, &used, ' ');
                     append_text(line, &used, FSX_BUILD_DATE);

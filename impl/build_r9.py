@@ -78,6 +78,16 @@ TOUCH_SEND_SITE = 0x60423474
 ROOT_SLEEP_RETURN_SITE = 0x60443B14
 ENC_SEND_SITE = 0x60414EB0
 ENC_SEND_STOCK = bytes.fromhex("38402de9")
+PROTO_CLAIM_SITE = 0x604146B4
+PROTO_CLAIM_STOCK = bytes.fromhex("0510d5e5")
+PROTO_COMMIT_SITE = 0x604147E0
+PROTO_COMMIT_STOCK = bytes.fromhex("8db402eb")
+ENC_CLAIM_SITE = 0x60414D50
+ENC_CLAIM_STOCK = bytes.fromhex("0500d6e5")
+ENC_COMMIT_SITE = 0x60414E54
+ENC_COMMIT_STOCK = bytes.fromhex("f0b202eb")
+ENC_DRAIN_SEM_SITE = 0x60415360
+ENC_DRAIN_SEM_STOCK = bytes.fromhex("08d08de2")
 FUNC_CURSOR_SITE = 0x6041086C
 FUNC_CURSOR_STOCK = bytes.fromhex("18ce00eb")
 AUDIOCAP_SITE = 0x60445170
@@ -88,12 +98,113 @@ DMA_TX_DONE_SITE = 0x60463DBC
 DMA_TX_DONE_STOCK = bytes.fromhex("000081e5")
 MAIN_STATUS_SITE = 0x604C9D00
 MAIN_STATUS_STOCK = bytes.fromhex("55feffeb")
+SCOPE_CAPTURE_SITE = 0x6044500C
+SCOPE_CAPTURE_STOCK = bytes.fromhex("e07000eb")
+VFP_IRQ_SW_SITE = 0x604BF700
+VFP_IRQ_SW_STOCK = bytes.fromhex("0010c0e5")
+VFP_SVC_SW_SITE = 0x604BF880
+VFP_SVC_SW_STOCK = bytes.fromhex("0000d0e5")
+VFP_EXT_SW_SITE = 0x604BF9B4
+VFP_EXT_SW_STOCK = bytes.fromhex("0040c0e5")
 LABEL_HOOK_SITE = 0x6041F3A8
 THUMB_GATE_SITE = 0x604C04D6
 THUMB_GATE_PATCH = bytes.fromhex("0e2b")
 
 os.environ["TMPDIR"] = str(TMP_BUILD)
 TMP_BUILD.mkdir(parents=True, exist_ok=True)
+
+
+def resolve_zig() -> Path | None:
+    for env_key in ("FSX_ZIG", "FXP_ZIG", "ZIG"):
+        raw = os.environ.get(env_key)
+        if raw:
+            p = Path(raw).expanduser().resolve()
+            if p.is_file():
+                return p
+    found = shutil.which("zig")
+    if found:
+        return Path(found).resolve()
+    local_default = WORK.parent / "work" / "tools" / "zig-x86_64-windows-0.14.1" / "zig.exe"
+    if local_default.is_file():
+        return local_default
+    return None
+
+
+def translate_tool_cmd(argv: list[str]) -> list[str]:
+    if not argv:
+        return argv
+    tool = argv[0]
+    if tool == "clang" and shutil.which("clang") is None:
+        zig = resolve_zig()
+        if zig is None:
+            raise FileNotFoundError("clang not found on PATH and zig fallback unavailable")
+        rest = argv[1:]
+        is_arm = "-marm" in rest
+        is_hard = "-mfloat-abi=hard" in rest
+        target = f"{'arm' if is_arm else 'thumb'}-freestanding-{'eabihf' if is_hard else 'eabi'}"
+        out = [str(zig), "cc"]
+        for arg in rest:
+            if arg == "--target=armv7a-none-eabi":
+                out.extend(["-target", target])
+            elif arg == "-mcpu=cortex-a9":
+                out.append("-mcpu=cortex_a9")
+            elif arg in ("-mthumb", "-marm"):
+                continue
+            else:
+                out.append(arg)
+        return out
+    if tool == "ld.lld" and shutil.which("ld.lld") is None:
+        zig = resolve_zig()
+        if zig is None:
+            raise FileNotFoundError("ld.lld not found on PATH and zig fallback unavailable")
+        return [str(zig), "ld.lld", *argv[1:]]
+    return argv
+
+
+def ensure_zig_shims(shim_dir: Path) -> dict[str, str] | None:
+    if shutil.which("clang") is not None and shutil.which("ld.lld") is not None:
+        return None
+    zig = resolve_zig()
+    if zig is None:
+        return None
+    shim_dir.mkdir(parents=True, exist_ok=True)
+    py_shim = shim_dir / "zig_shim.py"
+    py_shim.write_text(
+        "import subprocess, sys\n"
+        f"ZIG = {str(zig)!r}\n"
+        "tool, rest = sys.argv[1], sys.argv[2:]\n"
+        "if tool == 'clang':\n"
+        "    is_arm = '-marm' in rest\n"
+        "    is_hard = '-mfloat-abi=hard' in rest\n"
+        "    tgt = f\"{'arm' if is_arm else 'thumb'}-freestanding-{'eabihf' if is_hard else 'eabi'}\"\n"
+        "    cmd = [ZIG, 'cc']\n"
+        "    for a in rest:\n"
+        "        if a == '--target=armv7a-none-eabi': cmd.extend(['-target', tgt])\n"
+        "        elif a == '-mcpu=cortex-a9': cmd.append('-mcpu=cortex_a9')\n"
+        "        elif a in ('-mthumb', '-marm'): continue\n"
+        "        else: cmd.append(a)\n"
+        "else:\n"
+        "    cmd = [ZIG, 'ld.lld', *rest]\n"
+        "raise SystemExit(subprocess.run(cmd).returncode)\n",
+        encoding="utf-8",
+    )
+    if os.name == "nt":
+        for name in ("clang", "ld.lld"):
+            (shim_dir / f"{name}.cmd").write_text(
+                f'@echo off\r\n"{sys.executable}" "{py_shim}" {name} %*\r\n',
+                encoding="ascii",
+            )
+    else:
+        for name in ("clang", "ld.lld"):
+            p = shim_dir / name
+            p.write_text(
+                f'#!/bin/sh\nexec "{sys.executable}" "{py_shim}" {name} "$@"\n',
+                encoding="utf-8",
+            )
+            p.chmod(0o755)
+    env = os.environ.copy()
+    env["PATH"] = str(shim_dir) + os.pathsep + env.get("PATH", "")
+    return env
 
 
 def sha256(data: bytes) -> str:
@@ -108,8 +219,9 @@ def resolve_build_date() -> str:
     return "2026-12-04"
 
 
-def run(*args: object) -> None:
-    subprocess.run([str(arg) for arg in args], check=True)
+def run(*args: object, env: dict[str, str] | None = None) -> None:
+    cmd = translate_tool_cmd([str(arg) for arg in args])
+    subprocess.run(cmd, check=True, env=env)
 
 
 def branch_a32(site: int, target: int, link: bool = False) -> bytes:
@@ -321,7 +433,7 @@ def compile_v3_runtime_module(output: Path) -> dict[str, object]:
     run(*common_flags, "-mfloat-abi=softfp", "-mfpu=vfpv3-d16", "-Oz",
         "-Wno-unused-function", "-I", HERE, "-c", HERE / "fsx_vfp.c", "-o", vfp_obj)
     run("clang", "--target=armv7a-none-eabi", "-mcpu=cortex-a9", "-marm",
-        "-mfloat-abi=softfp", "-mfpu=vfpv3-d16", "-c", HERE / "fsx_v3_task.S",
+        "-mfloat-abi=softfp", "-mfpu=neon", "-c", HERE / "fsx_v3_task.S",
         "-o", asm_obj)
     run("ld.lld", "-T", HERE / "fsx_v3_module.ld", "--gc-sections", "--no-undefined",
         f"-Map={TMP_BUILD / 'fsx_v3_module.map'}",
@@ -421,7 +533,7 @@ def compile_fsx_r9(v3_module_crc: int, font_service_offset: int,
     tx_o = TMP / "fsx_tx.o"
     elf_path = TMP / "fsx-r9.elf"
 
-    run("clang", "--target=armv7a-none-eabi", "-mcpu=cortex-a9", "-mthumb",
+    run("clang", "--target=armv7a-none-eabi", "-mcpu=cortex-a9", "-marm",
         "-mfloat-abi=soft", "-c", HERE / "hooks.S", "-o", hooks)
     run("clang", "--target=armv7a-none-eabi", "-mcpu=cortex-a9", "-marm",
         "-mfloat-abi=soft", "-c", HERE / "vfp.S", "-o", vfp)
@@ -495,12 +607,27 @@ def main() -> None:
     # 1. Generate icons, built-in ASCII fallback, and paged 4-bit AA FONT.FXF
     icons = make_ios_icons()
     fxf_path = SD_UI / "FONT.FXF"
-    default_font_codepoints = make_ftx1font.charset_codepoints("default")
-    source_font_codepoints = make_ftx1font.collect_source_codepoint_sources(WORK)
-    font_codepoints = default_font_codepoints | set(source_font_codepoints)
-    fxf_meta = make_ftx1font.build_font(
-        fxf_path, font_codepoints, default_codepoints=default_font_codepoints,
-        required_sources=source_font_codepoints)
+    reuse_fxf = os.environ.get("FSX_REUSE_FONT_FXF", "").strip()
+    if reuse_fxf:
+        shutil.copy2(Path(reuse_fxf).expanduser().resolve(), fxf_path)
+        fxf_meta = {"reused_from": reuse_fxf, "size": fxf_path.stat().st_size}
+    else:
+        try:
+            default_font_codepoints = make_ftx1font.charset_codepoints("default")
+            source_font_codepoints = make_ftx1font.collect_source_codepoint_sources(WORK)
+            font_codepoints = default_font_codepoints | set(source_font_codepoints)
+            fxf_meta = make_ftx1font.build_font(
+                fxf_path, font_codepoints, default_codepoints=default_font_codepoints,
+                required_sources=source_font_codepoints)
+        except (FileNotFoundError, RuntimeError, SystemExit) as exc:
+            fallback_fxf = WORK / "release" / BUILD_LANG / "FTX-1" / "APP" / "UI" / "FONT.FXF"
+            if not fallback_fxf.is_file():
+                fallback_fxf = WORK / "release" / "zh" / "FTX-1" / "APP" / "UI" / "FONT.FXF"
+            if not fallback_fxf.is_file():
+                raise
+            print(f"Font generator unavailable ({exc}); reusing prebuilt {fallback_fxf}")
+            shutil.copy2(fallback_fxf, fxf_path)
+            fxf_meta = {"reused_from": str(fallback_fxf), "size": fxf_path.stat().st_size}
     run(sys.executable, HERE / "check_font_coverage.py", fxf_path)
     fxf_meta["sha256"] = sha256(fxf_path.read_bytes())
 
@@ -592,7 +719,8 @@ def main() -> None:
 
     probe_dir = SD_APP / "PROBE"
     probe_dir.mkdir(parents=True, exist_ok=True)
-    run(sys.executable, PLUGIN_DIR / "build_probe.py")
+    probe_env = ensure_zig_shims(TMP_BUILD / "shims")
+    run(sys.executable, PLUGIN_DIR / "build_probe.py", env=probe_env)
     probe_built = TMP / "probe" / "PROBE.ftx1app"
     if not probe_built.is_file():
         raise FileNotFoundError(f"PROBE build did not produce {probe_built}")
@@ -743,15 +871,19 @@ def main() -> None:
     for sym in ("fsx_sender_hook", "fsx_sender_original", "fsx_root_hook",
                 "fsx_root_sleep_return_hook", "fsx_save_ctx_and_enter",
                 "fsx_call_on_stack", "fsx_return_to_root", "fsx_touch_frame_hook",
-                "fsx_entry", "fsx_enc_hook", "fsx_func_cursor_hook",
+                "fsx_entry", "fsx_enc_hook", "fsx_proto_claim_hook",
+                "fsx_proto_tx_commit_hook", "fsx_enc_claim_hook",
+                "fsx_enc_tx_commit_hook", "fsx_enc_drain_sem_fix",
+                "fsx_func_cursor_hook",
                 "fsx_enc_exchange_zero", "fsx_audiocap_hook",
                 "fsx_dma_tx_source", "fsx_dma_tx_done", "fsx_uart_readback",
+                "fsx_scope_hook", "fsx_vfp_irq_sw", "fsx_vfp_svc_sw", "fsx_vfp_ext_sw",
                 "fsx_vfp_enable_asm", "fsx_fast_copy32"):
         assert (symbols[sym] & 1) == 0, f"{sym} must be A32"
     for sym in ("fsx_app_label_hook", "fsx_check_app_softkey", "fsx_key_event",
                 "fsx_current_framebuffer", "fsx_framebuffer_failed",
                 "fsx_root_wake_request", "fsx_observe_root_task",
-                "fsx_audiocap_tap", "fsx_rx_ring_tap",
+                "fsx_audiocap_tap", "fsx_rx_ring_tap", "fsx_scope_capture",
                 "fsx_radio_dma_source", "fsx_radio_dma_done",
                 "fsx_on_uart_packet", "fsx_main"):
         assert (symbols[sym] & 1) == 1, f"{sym} must be Thumb"
@@ -799,11 +931,20 @@ def main() -> None:
             TOUCH_SEND_SITE: bytes.fromhex("18 7f 0a ea"),
             ROOT_SLEEP_RETURN_SITE: bytes.fromhex("5e fd 09 ea"),
             ENC_SEND_SITE: ENC_SEND_STOCK,
+            PROTO_CLAIM_SITE: PROTO_CLAIM_STOCK,
+            PROTO_COMMIT_SITE: PROTO_COMMIT_STOCK,
+            ENC_CLAIM_SITE: ENC_CLAIM_STOCK,
+            ENC_COMMIT_SITE: ENC_COMMIT_STOCK,
+            ENC_DRAIN_SEM_SITE: ENC_DRAIN_SEM_STOCK,
             FUNC_CURSOR_SITE: FUNC_CURSOR_STOCK,
             AUDIOCAP_SITE: AUDIOCAP_STOCK,
             DMA_TX_SOURCE_SITE: DMA_TX_SOURCE_STOCK,
             DMA_TX_DONE_SITE: DMA_TX_DONE_STOCK,
             MAIN_STATUS_SITE: MAIN_STATUS_STOCK,
+            SCOPE_CAPTURE_SITE: SCOPE_CAPTURE_STOCK,
+            VFP_IRQ_SW_SITE: VFP_IRQ_SW_STOCK,
+            VFP_SVC_SW_SITE: VFP_SVC_SW_STOCK,
+            VFP_EXT_SW_SITE: VFP_EXT_SW_STOCK,
             LABEL_HOOK_SITE: bytes.fromhex("df f8 00 f0 ed 31 6c 60"),
             THUMB_GATE_SITE: bytes.fromhex("0e 2b"),
         }
@@ -814,11 +955,20 @@ def main() -> None:
             TOUCH_SEND_SITE: bytes.fromhex("68 c5 ff eb"),
             ROOT_SLEEP_RETURN_SITE: bytes.fromhex("94 02 9f e5"),
             ENC_SEND_SITE: ENC_SEND_STOCK,
+            PROTO_CLAIM_SITE: PROTO_CLAIM_STOCK,
+            PROTO_COMMIT_SITE: PROTO_COMMIT_STOCK,
+            ENC_CLAIM_SITE: ENC_CLAIM_STOCK,
+            ENC_COMMIT_SITE: ENC_COMMIT_STOCK,
+            ENC_DRAIN_SEM_SITE: ENC_DRAIN_SEM_STOCK,
             FUNC_CURSOR_SITE: FUNC_CURSOR_STOCK,
             AUDIOCAP_SITE: AUDIOCAP_STOCK,
             DMA_TX_SOURCE_SITE: DMA_TX_SOURCE_STOCK,
             DMA_TX_DONE_SITE: DMA_TX_DONE_STOCK,
             MAIN_STATUS_SITE: MAIN_STATUS_STOCK,
+            SCOPE_CAPTURE_SITE: SCOPE_CAPTURE_STOCK,
+            VFP_IRQ_SW_SITE: VFP_IRQ_SW_STOCK,
+            VFP_SVC_SW_SITE: VFP_SVC_SW_STOCK,
+            VFP_EXT_SW_SITE: VFP_EXT_SW_STOCK,
             LABEL_HOOK_SITE: bytes.fromhex("bc f1 08 0f 03 d8 03 49"),
             THUMB_GATE_SITE: bytes.fromhex("09 2b"),
         }
@@ -836,11 +986,20 @@ def main() -> None:
         (TOUCH_SEND_SITE, symbols["fsx_touch_frame_hook"], False, "A32 touch frame hook"),
         (ROOT_SLEEP_RETURN_SITE, symbols["fsx_root_sleep_return_hook"], False, "A32 root sleep-return hook"),
         (ENC_SEND_SITE, symbols["fsx_enc_hook"], False, "A32 encoder hook"),
+        (PROTO_CLAIM_SITE, symbols["fsx_proto_claim_hook"], False, "A32 proto TX atomic claim hook"),
+        (PROTO_COMMIT_SITE, symbols["fsx_proto_tx_commit_hook"], False, "A32 proto TX ACK-safe commit hook"),
+        (ENC_CLAIM_SITE, symbols["fsx_enc_claim_hook"], False, "A32 encoder TX atomic claim hook"),
+        (ENC_COMMIT_SITE, symbols["fsx_enc_tx_commit_hook"], False, "A32 encoder TX ACK-safe commit hook"),
+        (ENC_DRAIN_SEM_SITE, symbols["fsx_enc_drain_sem_fix"], False, "A32 encoder drain semaphore leak fix"),
         (FUNC_CURSOR_SITE, symbols["fsx_func_cursor_hook"], True, "A32 FUNC cursor hook"),
         (AUDIOCAP_SITE, symbols["fsx_audiocap_hook"], True, "A32 audio capture hook"),
         (DMA_TX_SOURCE_SITE, symbols["fsx_dma_tx_source"], False, "A32 DMA TX source hook"),
         (DMA_TX_DONE_SITE, symbols["fsx_dma_tx_done"], False, "A32 DMA TX done hook"),
         (MAIN_STATUS_SITE, symbols["fsx_uart_readback"], True, "A32 MAIN UART readback hook"),
+        (SCOPE_CAPTURE_SITE, symbols["fsx_scope_hook"], True, "A32 RSPI2 RF scope tap hook"),
+        (VFP_IRQ_SW_SITE, symbols["fsx_vfp_irq_sw"], False, "A32 NORTi IRQ VFP switch hook"),
+        (VFP_SVC_SW_SITE, symbols["fsx_vfp_svc_sw"], False, "A32 NORTi SVC VFP switch hook"),
+        (VFP_EXT_SW_SITE, symbols["fsx_vfp_ext_sw"], False, "A32 NORTi EXT VFP switch hook"),
     ):
         put(site, branch_a32(site, target, link=link), purpose, expected[site])
 
@@ -929,6 +1088,8 @@ def main() -> None:
         "exact_diff_vs_v2_dev": diff_ranges,
         "font_atlas": fxf_meta,
         "v3": {
+            "platform_version": "0x00030001",
+            "abi_version": "0x0301",
             "runtime_module": runtime_meta,
             "demo_app": demo3_meta,
             "module_slot_bytes": fsx_v3_pack.MODULE_SLOT_BYTES,

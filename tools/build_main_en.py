@@ -30,8 +30,8 @@ def main() -> int:
     audit_dir = tmp / "objdump"
     if args.out.exists():
         raise SystemExit(f"输出文件已存在，拒绝覆盖：{args.out}")
-    for tool in (args.rx_toolchain / "rx-elf-gcc", args.rx_toolchain / "rx-elf-as",
-                 args.rx_toolchain / "rx-elf-ld", args.rx_toolchain / "rx-elf-objdump"):
+    for tool_name in ("gcc", "as", "ld", "objdump"):
+        tool = cm.build_fxp_main.rx_tool(args.rx_toolchain, tool_name)
         if not tool.is_file():
             raise SystemExit(f"缺少 GNU-RX 工具：{tool}")
     if not args.zig.is_file() or not args.recipe_python.is_file():
@@ -84,9 +84,9 @@ def main() -> int:
         add_layer(name, before, current, cm.recipe_spans(name))
 
     fxp_work = build_dir / "fxp-main"
-    payload, c2_payload, edits = cm.build_fxp_main.compile_fxp_main(args.rx_toolchain, fxp_work)
+    payload, c2_payload, c4_payload, edits = cm.build_fxp_main.compile_fxp_main(args.rx_toolchain, fxp_work)
     before_fxp = current
-    current, fxp_spans = cm.apply_fxp_layer(current, payload, c2_payload, edits)
+    current, fxp_spans = cm.apply_fxp_layer(current, payload, c2_payload, edits, c4_payload=c4_payload)
     add_layer("FXP MAIN", before_fxp, current, fxp_spans)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     cm.save_sfl(args.out, current)
@@ -94,8 +94,8 @@ def main() -> int:
     header, records = cm.sfl_image.read_main(current)
     if cm.sfl_image.write_main(header, records) != current:
         raise ValueError("英文 MAIN SFL 解码后重打包不一致")
-    if len(payload) > 574 or len(c2_payload) > 1477:
-        raise ValueError("FXP MAIN/C2 段超出锁定容量")
+    if len(payload) > 574 or len(c2_payload) > 1477 or len(c4_payload) > (cm.build_fxp_main.C4_LIMIT - cm.build_fxp_main.C4_CODE):
+        raise ValueError("FXP MAIN/C2/C4 段超出锁定容量")
 
     windows = cm.audit_write_windows(current, all_spans, args.rx_toolchain, env,
                                      audit_dir / "english-final", "english")
@@ -107,6 +107,9 @@ def main() -> int:
                    "recipes_commit": vendor["recipes"]["commit"]},
         "layers": layers,
         "fxp": {"main_bytes": len(payload), "c2_bytes": len(c2_payload),
+                "c4_bytes": len(c4_payload),
+                "c4_start": f"{cm.build_fxp_main.C4_CODE:#010x}",
+                "c4_limit": f"{cm.build_fxp_main.C4_LIMIT:#010x}",
                 "elf_sha256": cm.sha256((fxp_work / "fxp_main.elf").read_bytes())},
         "rx_objdump_merged_write_windows": windows,
         "output": final_info,

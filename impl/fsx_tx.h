@@ -22,6 +22,10 @@ enum fsx_tx_link_proto {
     FSX_OP_BEEP                = 0x06u,
     FSX_OP_TX_RENEW            = 0x07u,
     FSX_OP_CW_CTRL             = 0x0Bu,
+    /* Unified ASCII CAT RPC (0x0C so legacy 0x10..0x15 remain intact on MAIN).
+     * DISPLAY -> MAIN: pkt[3] = flags | seq, pkt[4..8] = up to 5 ASCII bytes.
+     * MAIN -> DISPLAY: 35-byte 0x43 response frame with magic 0xF8 0xCA. */
+    FSX_OP_CAT_REQ             = 0x0Cu,
 
     FSX_OP_SET_MODE            = 0x10u,
     FSX_OP_SET_FILTER          = 0x11u,
@@ -29,6 +33,24 @@ enum fsx_tx_link_proto {
     FSX_OP_SET_SPLIT           = 0x13u,
     FSX_OP_CW_WPM              = 0x14u,
     FSX_OP_CW_KEY              = 0x15u,
+
+    FSX_CAT_FLAG_FIRST         = 0x80u, /* pkt[3]: first chunk of a new command */
+    FSX_CAT_FLAG_EXEC          = 0x40u, /* pkt[3]: final chunk, execute now */
+    FSX_CAT_FLAG_WANT_RESP     = 0x20u, /* pkt[3]: reply with a 0x43 response */
+    FSX_CAT_SEQ_MASK           = 0x1Fu, /* pkt[3] bits[4:0]: 0..30, 31 = P0 abort */
+    FSX_CAT_SEQ_ABORT          = 0x1Fu, /* Reserved P0 sequence for "KY00;" / "TX0;" */
+    FSX_CAT_CHUNK_BYTES        = 5u,
+    FSX_CAT_MAX_REQ            = 55u,   /* Max ASCII request length incl. ';' */
+
+    FSX_CAT_RESP_CMD           = 0x43u,
+    FSX_CAT_RESP_BYTES         = 35u,   /* opcode(1) + payload(33) + checksum(1) */
+    FSX_CAT_RESP_MAGIC0        = 0xF8u,
+    FSX_CAT_RESP_MAGIC1        = 0xCAu,
+    FSX_CAT_RESP_CHUNK_MAX     = 29u,   /* ASCII bytes per response frame */
+    FSX_CAT_MAX_RESP           = 60u,   /* Max ASCII response buffered on MAIN */
+    FSX_CAT_RFLAG_ERR          = 0x80u,
+    FSX_CAT_RFLAG_MORE         = 0x40u,
+    FSX_CAT_RLEN_MASK          = 0x3Fu,
 
     FSX_CW_SUB_TEXT_CHUNK      = 2u,
     FSX_CW_SUB_TEXT_FLUSH      = 3u,
@@ -41,6 +63,8 @@ enum fsx_tx_link_proto {
     FSX_LINK_POWER_OFFSET      = 32u,
     FSX_LINK_MODE_FLAGS_OFFSET = 33u,
 
+    FSX_TELEM_PO_BASE          = 101u, /* 101..126: live TX PO meter fallback (26 levels -> 0..255) */
+    FSX_TELEM_PO_MAX           = 126u,
     FSX_TELEM_EXT_BIT          = 0x80u,
     FSX_TELEM_CH_SHIFT         = 5u,
     FSX_TELEM_CH_MASK          = 0x03u,
@@ -84,8 +108,10 @@ enum fsx_tx_arena_dims {
     FSX_TX_RING_SLOTS     = 8u,
     FSX_TX_FRAME_BYTES    = 0x2260u,
     FSX_TX_SAMPLES        = 800u,
+    FSX_SCOPE_SLOTS       = 4u,
+    FSX_SCOPE_RAW_HDR_BYTES = 25u, /* Raw RSPI2 header length before 800 spectrum bins */
     FSX_LINK_P0_CAP       = 8u,
-    FSX_LINK_P1_CAP       = 16u,
+    FSX_LINK_P1_CAP       = 32u,
     FSX_LINK_P2_CAP       = 8u,
     FSX_TX_COOLDOWN_MS    = 160u,
     FSX_HB_PERIOD_MS      = 400u,
@@ -103,10 +129,13 @@ typedef struct {
     _Alignas(32) uint16_t words[FSX_TX_FRAME_BYTES / sizeof(uint16_t)];
 } fsx_tx_frame_t;
 
+typedef fsx_v3_scope_frame_t fsx_scope_slot_t;
+
 typedef struct {
-    fsx_rx_slot_t  rx_slots[FSX_RX_RING_SLOTS];
-    fsx_tx_frame_t tx_frames[FSX_TX_RING_SLOTS];
-    int16_t        tx_accum[FSX_TX_SAMPLES * 2u];
+    fsx_rx_slot_t    rx_slots[FSX_RX_RING_SLOTS];
+    fsx_tx_frame_t   tx_frames[FSX_TX_RING_SLOTS];
+    int16_t          tx_accum[FSX_TX_SAMPLES * 2u];
+    fsx_scope_slot_t scope_slots[FSX_SCOPE_SLOTS];
 } fsx_audio_dma_arena_t;
 
 typedef char fsx_ad_size_must_fit_reserve[
@@ -127,6 +156,9 @@ typedef struct {
 
     uint32_t rx_wr, rx_rd;
     uint32_t tx_wr, tx_rd;
+    uint32_t scope_wr, scope_rd;
+    uint32_t scope_total_frames;
+    uint32_t scope_dropped_frames;
 
     uint16_t tx_power_tenths;
     uint16_t filter_hz;
@@ -156,6 +188,10 @@ typedef struct {
     uint8_t  swr_owned;
     uint8_t  swr_closing;
     uint8_t  swr_span;
+    uint8_t  po_meter_raw;
+    uint8_t  po_meter_valid;
+    uint8_t  cat_rpc_ready;
+    uint8_t  scope_enabled;
     char     my_call[16];
 } fsx_tx_shared_t;
 
@@ -183,6 +219,10 @@ typedef struct {
     int32_t  (*utc_get_sync)(fsx_v3_time_sync_t *out);
     int32_t  (*utc_adjust_ms)(int32_t delta_ms);
     void     (*force_stop_all)(void);
+    /* V3.0.1 extensions */
+    int32_t  (*scope_rx_enable)(uint32_t enabled);
+    int32_t  (*cat_rpc)(const char *cmd, char *resp, uint32_t resp_cap, uint32_t timeout_ms);
+    int32_t  (*beep_send)(uint32_t type);
 } fsx_tx_host_ops_t;
 
 extern const fsx_tx_host_ops_t g_fsx_tx_host_ops;
@@ -190,8 +230,9 @@ extern const fsx_tx_host_ops_t g_fsx_tx_host_ops;
 /* Resident hooks & lifecycle calls (resident in .stub_payload). */
 uint32_t fsx_radio_dma_source(uintptr_t stock);
 void     fsx_radio_dma_done(void);
-void     fsx_on_uart_packet(uint8_t *packet, uint32_t length);
+int      fsx_on_uart_packet(uint8_t *packet, uint32_t length);
 void     fsx_rx_ring_tap(const volatile uint16_t *frame);
+void     fsx_scope_capture(const volatile uint8_t *frame);
 
 void     fsx_tx_enter_mode(void);
 void     fsx_tx_leave_mode(void);
@@ -204,7 +245,8 @@ uint32_t fsx_tx_link_ready(void);
 uint32_t fsx_is_ad_safe(void);
 uint32_t fsx_host_sd_is_mounted(void);
 
-/* Shared in-RAM ring enable flag read by hooks.S A32 audio tap. */
+/* Shared in-RAM ring enable flags read by hooks.S A32 audio/scope taps. */
 extern volatile uint32_t fsx_rx_ring_enabled;
+extern volatile uint32_t fsx_scope_enabled;
 
 #endif

@@ -4,8 +4,10 @@
     python -B build_fxp_main.py --baseline mars.SFL -o FTX-1_MAIN_V0113-uv-wide-usa-mars.SFL
 
 Input is a stock FTX-1_MAIN_V0113.SFL from Yaesu's official firmware package (stock/).  The
-RX651 payload goes into the free flash right below the application limit, a second small
-section into the C2 dead-code hole, and every hook replaces byte-verified original code.
+RX651 payload goes into the free flash right below the application limit, a second section
+into the C2 dead-code hole, the CAT RPC gateway into the C4 dead-code hole (starting at
+0xFFF7C880 to stay strictly disjoint from mic-func-cjk at 0xFFF7C600..0xFFF7C869), and every
+hook replaces byte-verified original code.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from sfl_image import read_main  # noqa: E402,F401  (re-exported for the test-su
 from sq9pd_apply import apply_sq9pd_main_records, load_sq9pd_data  # noqa: E402
 
 FW_DIR = ROOT / "firmware"
-FXP_RAM_LIMIT = 0x3F8C4
+FXP_RAM_LIMIT = 0x3F950  # 0x3F870 + sizeof(struct fxp_main_session) = 224 B
 
 # Accepted MAIN V01-13 baseline SFLs (whole-file SHA-256): JP/CHN, USA, wideband USA/MARS base.
 BASES = {
@@ -39,6 +41,8 @@ MAIN_CODE = 0xFFF87DC2        # free flash below the stock application end
 MAIN_APP_LIMIT = 0xFFF88000
 C2_CODE = 0xFFF68BA0          # dead-code hole used for the second payload section
 C2_LIMIT = 0xFFF69165
+C4_CODE = 0xFFF7C880          # C4 dead-code hole above mic-func-cjk (0xFFF7C600..0xFFF7C869)
+C4_LIMIT = 0xFFF7D4E4
 STOCK_ZERO_END = 0xFFE9B7E0   # startup's BSS-zeroing end pointer; extended for the FXP session
 
 HOOKS = (
@@ -70,8 +74,10 @@ def branch(src: int, dst: int, link: bool, span: int) -> bytes:
     return bytes((0x05 if link else 0x04,)) + displacement.to_bytes(3, "little", signed=True) + b"\x03" * (span - 4)
 
 
-def compile_fxp_main(toolchain: Path, work: Path) -> tuple[bytes, bytes, dict[int, tuple[bytes, bytes]]]:
-    """Assemble the RX651 adapter; returns (payload, c2 payload, {address: (original, replacement)})."""
+def compile_fxp_main(
+    toolchain: Path, work: Path
+) -> tuple[bytes, bytes, bytes, dict[int, tuple[bytes, bytes]]]:
+    """Assemble the RX651 adapter; returns (payload, c2 payload, c4 payload, {address: (original, replacement)})."""
     work.mkdir(parents=True, exist_ok=True)
     asm = work / "fxp_main.s"
     obj = work / "fxp_main.o"
@@ -90,6 +96,7 @@ def compile_fxp_main(toolchain: Path, work: Path) -> tuple[bytes, bytes, dict[in
         ef = ELFFile(f)
         payload_sec = ef.get_section_by_name(".payload")
         c2_sec = ef.get_section_by_name(".c2")
+        c4_sec = ef.get_section_by_name(".c4")
         if payload_sec["sh_addr"] != MAIN_CODE:
             raise ValueError("Unexpected MAIN payload address")
         if not payload_sec["sh_size"] or MAIN_CODE + payload_sec["sh_size"] > MAIN_APP_LIMIT:
@@ -98,12 +105,17 @@ def compile_fxp_main(toolchain: Path, work: Path) -> tuple[bytes, bytes, dict[in
             raise ValueError("Unexpected C2 payload address")
         if not c2_sec["sh_size"] or C2_CODE + c2_sec["sh_size"] > C2_LIMIT:
             raise ValueError(f"FXP C2 payload ({c2_sec['sh_size']} B) exceeds limit ({C2_LIMIT - C2_CODE} B)")
+        if not c4_sec or c4_sec["sh_addr"] != C4_CODE:
+            raise ValueError("Unexpected C4 payload address")
+        if not c4_sec["sh_size"] or C4_CODE + c4_sec["sh_size"] > C4_LIMIT:
+            raise ValueError(f"FXP C4 payload ({c4_sec['sh_size']} B) exceeds limit ({C4_LIMIT - C4_CODE} B)")
         for sec in ef.iter_sections():
-            if sec.name not in (".payload", ".c2") and (sec["sh_flags"] & 2) and sec["sh_size"]:
+            if sec.name not in (".payload", ".c2", ".c4") and (sec["sh_flags"] & 2) and sec["sh_size"]:
                 raise ValueError(f"Unexpected loadable section {sec.name}")
 
         payload_data = payload_sec.data()
         c2_data = c2_sec.data()
+        c4_data = c4_sec.data()
         symtab = ef.get_section_by_name(".symtab")
 
         edits = {STOCK_ZERO_END: (struct.pack("<I", 0x3F440), struct.pack("<I", FXP_RAM_LIMIT))}
@@ -112,8 +124,9 @@ def compile_fxp_main(toolchain: Path, work: Path) -> tuple[bytes, bytes, dict[in
             target = symtab.get_symbol_by_name(symbol)[0]["st_value"]
             in_main = MAIN_CODE <= target < MAIN_CODE + len(payload_data)
             in_c2 = C2_CODE <= target < C2_CODE + len(c2_data)
-            if not (in_main or in_c2):
-                raise ValueError(f"{symbol} ({target:#x}) outside MAIN/C2 payloads")
+            in_c4 = C4_CODE <= target < C4_CODE + len(c4_data)
+            if not (in_main or in_c2 or in_c4):
+                raise ValueError(f"{symbol} ({target:#x}) outside MAIN/C2/C4 payloads")
             edits[address] = (original, branch(address, target, link, len(original)))
 
         # C symbols carry the RX ABI's leading underscore.
@@ -137,24 +150,34 @@ def compile_fxp_main(toolchain: Path, work: Path) -> tuple[bytes, bytes, dict[in
         )
         for address, old_hex, new_hex in BTN_COUNT_EDITS:
             edits[address] = (bytes.fromhex(old_hex), bytes.fromhex(new_hex))
-        return payload_data, c2_data, edits
+        return payload_data, c2_data, c4_data, edits
 
 
-def pack_image(baseline: bytes, output: Path, payload: bytes, c2_payload: bytes,
-               edits: dict[int, tuple[bytes, bytes]]) -> str:
-    """Apply sq9pd + FXP edits to the baseline S-records, insert both payloads, re-encrypt and write."""
+def pack_image(
+    baseline: bytes,
+    output: Path,
+    payload: bytes,
+    c2_payload: bytes,
+    edits: dict[int, tuple[bytes, bytes]],
+    c4_payload: bytes = b"",
+) -> str:
+    """Apply sq9pd + FXP edits to the baseline S-records, insert payloads, re-encrypt and write."""
     if not payload or MAIN_CODE + len(payload) > MAIN_APP_LIMIT:
         raise ValueError("FXP MAIN payload exceeds the stock application erase block")
     if not c2_payload or C2_CODE + len(c2_payload) > C2_LIMIT:
         raise ValueError("FXP C2 payload exceeds the C2 dead-code hole")
+    if c4_payload and C4_CODE + len(c4_payload) > C4_LIMIT:
+        raise ValueError("FXP C4 payload exceeds the C4 dead-code hole")
     header, records = sfl_image.read_main(baseline)
     records = apply_sq9pd_main_records(records)
 
     changed = {address + i: pair for address, (old, new) in edits.items()
                for i, pair in enumerate(zip(old, new, strict=True))}
     c2_end = C2_CODE + len(c2_payload)
+    c4_end = C4_CODE + len(c4_payload)
     seen = set()
     c2_seen = set()
+    c4_seen = set()
     rebuilt = []
     for kind, address, data, _ in records:
         updated = bytearray(data)
@@ -170,6 +193,11 @@ def pack_image(baseline: bytes, output: Path, payload: bytes, c2_payload: bytes,
                     raise ValueError(f"Hook overlaps C2 at {location:#x}")
                 updated[location - address] = c2_payload[location - C2_CODE]
                 c2_seen.add(location)
+            for location in range(max(address, C4_CODE), min(address + len(data), c4_end)):
+                if location in changed or location in c2_seen:
+                    raise ValueError(f"Hook or C2 overlaps C4 at {location:#x}")
+                updated[location - address] = c4_payload[location - C4_CODE]
+                c4_seen.add(location)
             if address < MAIN_CODE + len(payload) and address + len(data) > MAIN_CODE:
                 raise ValueError("MAIN payload overlaps a stock flash record")
         rebuilt.append((kind, address, bytes(updated), True))
@@ -178,6 +206,8 @@ def pack_image(baseline: bytes, output: Path, payload: bytes, c2_payload: bytes,
         raise ValueError(f"MAIN hook address missing from baseline: {missing[0]}")
     if len(c2_seen) != len(c2_payload):
         raise ValueError(f"C2 bytes missed S3 coverage: {len(c2_seen)} != {len(c2_payload)}")
+    if len(c4_seen) != len(c4_payload):
+        raise ValueError(f"C4 bytes missed S3 coverage: {len(c4_seen)} != {len(c4_payload)}")
 
     insert_at = next(i for i, record in enumerate(rebuilt) if record[1] == 0xFFFFFF00)
     _, last_address, last_data, _ = rebuilt[insert_at - 1]
@@ -193,7 +223,8 @@ def pack_image(baseline: bytes, output: Path, payload: bytes, c2_payload: bytes,
     digest = hashlib.sha256(final).hexdigest()
     print(
         f"[+] {output.name}: {len(payload)}/{MAIN_APP_LIMIT - MAIN_CODE} B in MAIN flash, "
-        f"{len(c2_payload)}/{C2_LIMIT - C2_CODE} B in C2, SHA-256={digest}"
+        f"{len(c2_payload)}/{C2_LIMIT - C2_CODE} B in C2, "
+        f"{len(c4_payload)}/{C4_LIMIT - C4_CODE} B in C4, SHA-256={digest}"
     )
     return digest
 
@@ -202,8 +233,8 @@ def build_main_sfl(baseline_path: Path, out_path: Path, toolchain: Path, build_d
     baseline = baseline_path.read_bytes()
     if hashlib.sha256(baseline).hexdigest() not in BASES:
         raise ValueError(f"Unsupported MAIN V01-13 baseline: {baseline_path}")
-    payload_data, c2_data, edits = compile_fxp_main(toolchain, build_dir)
-    return pack_image(baseline, out_path, payload_data, c2_data, edits)
+    payload_data, c2_data, c4_data, edits = compile_fxp_main(toolchain, build_dir)
+    return pack_image(baseline, out_path, payload_data, c2_data, edits, c4_payload=c4_data)
 
 
 def main() -> None:

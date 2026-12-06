@@ -2,7 +2,7 @@
 
 发射接口：实机链路尚待验证；需要发射功能的开发者请按本文档自行适配。
 
-本文描述 `apps/fsx_v3_api.h` 中的 v3 TX 接口（ABI `0x0300`）。接口在能力位和 MAIN E8/F8 链路握手有效时提供。`tx` 表版本为 `FSX_V3_TX_API_VERSION == 4`；未握手时 `tx.version` 为 0，能力位 `FSX_V3_CAP_TX`、`FSX_V3_CAP_CW`、`FSX_V3_CAP_SWR_SCAN` 与 `FSX_V3_CAP_RADIO_CONTROL` 不置位。
+本文描述 `apps/fsx_v3_api.h` 中的 v3 TX 与 CAT RPC 接口（ABI `0x0301`）。接口在能力位和 MAIN E8/F8 链路握手有效时提供。`tx` 表版本为 `FSX_V3_TX_API_VERSION == 4`；未握手时 `tx.version` 为 0，能力位 `FSX_V3_CAP_TX`、`FSX_V3_CAP_CW`、`FSX_V3_CAP_SWR_SCAN`、`FSX_V3_CAP_RADIO_CONTROL` 与 `FSX_V3_CAP_CAT_RPC` 不置位。
 
 ## 调用顺序
 
@@ -27,9 +27,11 @@
 
 `tx.start()` 会返回状态码，并通过 `out_token` 写出启动标识。当前 TX 操作表不要求后续调用传入 token。`tx.write()` 返回接受的样本数；写入前应查看 `tx.space()`。`tx.end()` 使输入结束并进入排空/拖尾流程；`tx.abort()` 请求立即中止。
 
-MAIN 配套固件就绪后，DISPLAY 与 MAIN 通过 9 字节 E8/F8 命令帧通信。进入 FSX 主界面且入场动画结束后，平台发送 `MODE_CTRL(1)`；运行期间每 400 ms 发送 `MODE_CTRL(2)` 心跳；退出 FSX 时发送 `MODE_CTRL(0)`。TX 租约续租由平台按半租约时点自动执行。状态帧回读挂钩使用偏移 9、32、33 的 FXP 字段并恢复校验字节。
+MAIN 配套固件就绪后，DISPLAY 与 MAIN 通过 9 字节 E8/F8 命令帧通信。进入 FSX 主界面且入场动画结束后，平台发送 `MODE_CTRL(1)`；运行期间每 400 ms 发送 `MODE_CTRL(2)` 心跳；退出 FSX 时发送 `MODE_CTRL(0)`。TX 租约续租由平台按半租约时点自动执行。状态帧回读挂钩使用偏移 9、32、33 的 FXP 字段并恢复校验字节；发射期间偏移 32 轮流携带实时 PO 功率表（`101..126`，映射到 `radio.get_state_ex()` 的 `po_meter_raw`/`po_meter_valid`）、实时 SWR（`0xA0..0xBF`）与设定功率（`0..100`）。
 
-BACK 会设置平台的待处理退出状态。应用收到退出请求后应结束当前循环并返回；模块退出路径调用统一停发。若应用未在平台的 BACK 宽限期内返回，平台走强制重启回退路径。应用正常返回、关机、系统重启、SD 卡拔出和强制重启路径均调用统一的 TX/CW/SWR 停止清理。
+V3.0.1 另新增统一 ASCII CAT RPC 通道 `radio.cat_rpc(cmd, resp, resp_cap, timeout_ms)`（需 `FSX_V3_CAP_CAT_RPC`，bit 18）：DISPLAY 以 `FSX_OP_CAT_REQ (0x0C)` 5 字节分块发送 ASCII CAT 指令至 MAIN（不经 USB/RS-232 泄露，禁止 `PB` 语音存储发射），MAIN 通过 35 字节 `0x43` 帧分块回传响应并由 DISPLAY 消费组装（不传递给原厂解析器）。
+
+BACK 短按在默认模式（`FSX_V3_BACK_MODE_EXIT`）下设置平台的待处理退出状态；应用也可通过 `input.set_back_mode(FSX_V3_BACK_MODE_KEY)` 将短按交给应用按键环，而长按 BACK 始终保留为平台强退通道。宽限期为 200 tick（2.0 秒）。应用正常返回、关机、系统重启、SD 卡拔出和强制重启路径均调用统一的 TX/CW/SWR/Scope 停止清理。
 
 ## 状态与故障码
 

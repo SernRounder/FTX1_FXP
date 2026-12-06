@@ -4,14 +4,14 @@
 
 ## 入口与分派
 
-v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`、`input`、`time`、`mem`、`rtos`、`dsp`、`audio`、`radio`、`sys`、`tx` 和 `utc` 等带版本操作组。每组均以 `struct_size` 和 `version` 开始；插件使用可选操作前必须检查两者。V3-1 在原有 40 字节表内扩展 `audio` 和 `radio`，保持 `offsetof(fsx_v3_ctx, sys) == 368`；`tx`（`FSX_V3_TX_API_VERSION == 4`）和 `utc` 追加在 `sys` 之后。上下文自身还包含 `abi_version`、`struct_size`、能力位图、有效语言和平台版本。[I]
+v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`、`input`、`time`、`mem`、`rtos`、`dsp`、`audio`、`radio`、`sys`、`tx`、`utc` 和 `scope` 等带版本操作组。每组均以 `struct_size` 和 `version` 开始，并在末尾预留 `reserved[]` 槽位以便后续小版本扩展；插件使用可选操作前必须检查两者。V3.0.1（ABI `0x0301`）采用原地修订布局，`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`；`tx` 表版本为 `FSX_V3_TX_API_VERSION == 4`。上下文自身还包含 `abi_version`、`struct_size`、能力位图、有效语言和平台版本（`0x00030001`）。[I]
 
 应用仍使用 `.ftx1app` 扩展名。分派器先读取前四字节，再根据完整 magic 和 ABI 处理：
 
 | Magic | 含义 | 处理方式 |
 |---|---|---|
 | `FXA1` | 已移除的 FSX v1 容器 | 显示本地化的不支持提示并拒绝 |
-| `FXV3` | 本 v3 应用格式，ABI `0x0300` | 解析后交给从 SD 加载的 v3 运行时 |
+| `FXV3` | 本 v3 应用格式，ABI `0x0301` | 解析后交给从 SD 加载的 v3 运行时 |
 | `FXP2` | 已停用的 BD8DIN FXP V2 容器 | 显示升级到 v3 的本地化提示并拒绝 |
 | 其他 | 未知容器 | 执行前拒绝 |
 
@@ -26,10 +26,10 @@ v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`�
 | 0 | 4 B | `magic` | ASCII `FXV3` |
 | 4 | u16 | `format_version` | `2` |
 | 6 | u16 | `header_size` | `272` |
-| 8 | u32 | `abi_version` | `0x0300` |
+| 8 | u32 | `abi_version` | `0x0301` |
 | 12 | u32 | `flags` | bit 0 Thumb 入口、bit 1 固定加载、bit 2 受信任诊断；其他位拒绝 |
 | 16 | u64 | `required_capabilities` | 必须是实际提供能力的子集 |
-| 24 | u32 | `min_platform_version` | 必须 ≤ `0x00030000` |
+| 24 | u32 | `min_platform_version` | 必须 ≤ `0x00030001` |
 | 28 | u32 | `load_addr` | 固定为 B0 `0x607E8B40`；不支持重定位记录 |
 | 32 | u32 | `entry_offset` | 必须指向代码映像内部 |
 | 36 | u32 | `code_offset` | 不小于 272；指向平坦代码/数据映像 |
@@ -52,32 +52,33 @@ v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`�
 
 应用装载于 `0x607E8B40`，最多使用至 `0x608A8B40` 的完整 768 KiB B0 区域。屏外画布为 `[0x607ED340, 0x608A8B40)`。只有代码+BSS 终点位于 `0x607ED340` 之前时，v3 应用才能取得该画布；否则 `gfx.canvas_acquire()` 返回空值，应用可改画到 FSX backbuffer。[A]
 
-系统字库使用 B1 中 64 KiB 工作区 `[0x608E278C, 0x608F278C)`。运行时模块紧接其后占用 32 KiB 预留区 `[0x608F278C, 0x608FA78C)`。B1 插件池和 v3 `mem_regions()` 从 `0x608FA78C` 开始，应用分配不会与模块重叠。B1 暂存区为 118,772 B（`0x6091C780 - 0x608FA78C`）。模块位于 B0 与屏外画布之外。[A/B]
+系统字库使用 B1 中 64 KiB 工作区 `[0x608E278C, 0x608F278C)`。运行时模块占用 B1 顶部 96 KiB 预留槽位 `[0x60904780, 0x6091C780)`（紧邻 FSX 32 KiB 主栈之下）。B1 插件池与 v3 `mem.regions()` 严格排除该模块槽，应用分配不会与模块重叠。模块位于 B0 与屏外画布之外。[A/B]
 
 ## 运行时模块（`FSX.ftx1sys`，格式 1）
 
-`FTX-1/APP/UI/FSX.ftx1sys` 在入场动画结束后加载到预留的 B1 模块槽位。文件由 40 字节 `F3SY` 头部和平坦映像组成。头部包含格式、ABI、加载地址、入口偏移、映像大小、BSS 大小、映像 CRC 和头部 CRC。固件构建会将完整模块文件的 IEEE CRC-32 写入 SFL 代码。装载器在调用模块前拒绝错误模块、无效头部/CRC、超大映像、错误加载地址或无效入口；随后复制映像、清零 BSS、清理 D-cache、失效 I-cache，并在入口前执行 DSB/ISB。[A]
+`FTX-1/APP/UI/FSX.ftx1sys` 在入场动画结束后加载到预留的 B1 模块槽位。文件由 40 字节 `F3SY` 头部（模块 ABI `0x0301`）和平坦映像组成。头部包含格式、ABI、加载地址、入口偏移、映像大小、BSS 大小、映像 CRC 和头部 CRC。固件构建会将完整模块文件的 IEEE CRC-32 写入 SFL 代码。装载器在调用模块前拒绝错误模块、无效头部/CRC、超大映像、错误加载地址或无效入口；随后复制映像、清零 BSS、清理 D-cache、失效 I-cache，并在入口前执行 DSB/ISB。[A]
 
-模块独立从 SD 卡加载，但其预期校验和绑定在固件映像中。它不放进 5 KiB 固件尾部或 10,970 字节冷代码加载窗口。冷映像至少预留 512 B，因此链接 payload 最大为 10,458 B。构建报告列出模块文件/映像/BSS 实际大小及 32 KiB 预留槽位。[A]
+模块独立从 SD 卡加载，但其预期校验和绑定在固件映像中。它不放进 5 KiB 固件尾部或 10,970 字节冷代码加载窗口。构建报告列出模块文件/映像/BSS 实际大小及 96 KiB 预留槽位。[A]
 
 ## 操作组
 
-| 操作组 | 第一阶段契约 |
+| 操作组 | V3.0.1 契约 |
 |---|---|
 | `gfx` | 提供缓存画布获取/呈递、无缓存 backbuffer 地址、blit、填充/渐变/抗锯齿图元、文本和同步截图请求。应用取得画布后，`gfx.present()` 从 `0x607ED340`（`FXA_OFFSCREEN_B0_ADDR`）复制到 backbuffer 并翻页；若应用直接画到 `gfx.backbuffer()` 或先 blit 到该缓冲，则直接翻页，不从 B0 覆盖。截图在前台应用线程调用，与 v3 文件操作串行，并在回调返回前完成。 |
-| `fs` | 文件使用 `fsx_v3_file_t`，支持 open/read/write/seek/close；目录使用 `fsx_v3_dir_t`，支持 `opendir`/`readdir`/`closedir`。句柄为带代数标签的 32 位值；`readdir` 写入调用方缓冲区和属性字节，返回 `1` 表示有条目、`0` 表示 EOF、负值表示错误。`mounted()` 报告主机 FAT 状态。**v3 应用同时最多打开 1 个文件**：原厂 MiSPO NORTi FAT 最多同时打开 2 个句柄；FSX 运行期间 `UI/FONT.FXF` 长期占用 1 个名额供分页按需读取，因此应用只有 1 个并发名额。进入 `app_main` 前装载器已关闭 `.ftx1app`，并已将不超过 12 KiB 的补充字库读入内存。第二次并发打开因名额不足时，`fs.open()` 返回 `0`；可用 `sys.fs_last_error()` 查询 `FSX_V3_E_TOO_MANY_OPEN`（`-9`），或用 `sys.fs_error_string()` 获取“同时打开的文件过多”/`"Too many open files"`。运行时跟踪所有文件与目录句柄，并在应用返回时关闭；文件路径和访问仍受主机 FAT 包装器约束。 |
-| `input` | 触摸、按键状态/事件、触摸校准诊断、旋钮增量、旋钮独占申请，以及平台 BACK 待处理状态。 |
+| `fs` | 文件使用 `fsx_v3_file_t`，支持 `open`/`read`/`write`/`seek`/`close`/`tell`；目录使用 `fsx_v3_dir_t`，支持 `opendir`/`readdir`/`closedir`；另提供 `mkdir`、`remove`、`rename` 和 `stat`（通过 `opendir`/`readdir` 读取 FAT 目录项大小与属性，不消耗任何文件句柄）。`remove` 及 `rename` 的源/目标路径均受系统受保护路径安全检查约束。**v3.0.1 应用同时最多打开 2 个文件**：原厂 MiSPO NORTi FAT 最多同时打开 2 个句柄；当应用请求第 2 个并发文件句柄时，运行时自动临时让出 `UI/FONT.FXF` 句柄（保留 RAM 索引与字形 LRU 缓存），待并发文件数回落至 `< 2` 且发生字形缓存未命中时再按需重新打开（2 个文件均打开期间的未命中按 F2 优雅降级返回 `FTX_GLYPH_UNAVAILABLE`）。并发超过 2 个文件时 `fs.open()` 返回 `0`，`sys.fs_last_error()` 为 `FSX_V3_E_TOO_MANY_OPEN`（`-9`）。运行时跟踪所有文件与目录句柄，并在应用返回时关闭。 |
+| `input` | 触摸、按键状态/事件、触摸校准诊断、旋钮增量、旋钮独占申请、平台 BACK 待处理状态，以及 V3.0.1 新增的 `set_back_mode(mode)`（`0`=短按 BACK 请求退出、`1`=短按 `KEY_BACK` 送入按键环，长按 BACK 始终保留为平台强退）、`set_key_passthrough(mask)`（透传指定按键给原厂；`KEY_POWER`、长按 `KEY_BACK`、长按 `KEY_SDX` 始终由平台保留）与 `beep(type)`（`1`=按键音、`2`=确认音、`3`=错误音）。应用进出时自动复位 `back_mode = 0` 和 `key_passthrough = 0`。 |
 | `time` | PMCCNTR、FSX 运行时钟节拍（10 ms）、延时、RTC BCD 和时区索引。不会推断或伪造 GPS 锁定质量。 |
 | `mem` | 列出带权限与缓存属性标志的 FSX 内存区域，支持池分配，并可租借可读/可写非代码内存。可租借未激活帧缓冲作临时静态画布；当前 GR2 backbuffer 会被拒绝。仍供任务栈使用的租约，在任务 join 或结束前不得释放或重叠。应用退出时令租约 token 失效。 |
-| `rtos` | 最多登记 4 个任务，使用调用方提供的租赁栈，优先级 4–8；支持协作停止请求以及前台线程定时等待。FSX 保留并跨运行时模块重载复用 4 个休眠 NORTi 任务对象；应用返回后回收回调、栈和句柄。只有使用到的 9 个创建/启动/延时/优先级/退出/信号量入口序言与已核对的 V01-10 字节一致时才开放 NORTi 任务调用。 |
-| `dsp` | 版本 0 的保留表；第一阶段未实现 DSP 操作。 |
-| `audio` | 只读接收音频采集（`arm_rx`/`disarm_rx`/`rx_status`），以及 V3-1 连续 DMA 环形流（`set_sample_rate(8000/12000/16000)`、`rx_ring_enable`、`rx_read`、`stream_info`）；内部使用 16 kHz 环形区和零相位多相降采样。[A] |
-| `radio` | 只读快照（`snapshot`），以及 V3-1 由 E8/F8 UART 驱动的扩展状态与控制（`get_state_ex`、`set_freq_hz`、`set_mode`、`set_filter_hz`、`set_tx_power_dw`、`set_split_hz`）；控制操作需 `FSX_V3_CAP_RADIO_CONTROL`（bit 12）。[A] |
-| `sys` | 语言/平台信息、退出请求与重启、VFP/FPSID、MAIN 消息计数、内存诊断、canary 状态、能力位、双语元数据，以及区分 `fs.open()` 名额耗尽的 `fs_last_error()`/`fs_error_string()`。`trusted_diagnostic` 报告容器中的显式标志；PROBE 在调用读取平台 ROM/RAM 的应用本地诊断例程前必须检查此标志。 |
-| `tx` | V3-1 受控发射核心（需对应能力位 bit 13–15 且 MAIN E8/F8 链路激活）：8 状态机租约式音频发射（`start`/`space`/`write`/`end`/`abort`/`state`/`fault_reason`/`clear_fault`）、硬件 CW 键控/发报（`cw_key`/`cw_send_text`/`cw_abort`）与 SWR 扫描（`swr_open`/`swr_start`/`swr_stop`/`swr_close`/`swr_poll`）。[A] |
-| `utc` | V3-1 微秒/毫秒单调时钟及 Seqlock UTC 时间同步（`now_ms`/`now_us`/`get_utc_sync`/`adjust_utc_ms`）。[A] |
+| `rtos` | 最多登记 4 个任务（使用租赁栈，优先级 4–8，支持协作停止和定时等待），并通过 NORTi 三点上下文切换挂钩保存/恢复完整 32 寄存器 VFPv3-D32/NEON（`d0-d31` + `fpscr`）上下文。V3.0.1 新增 4 槽代数句柄信号量（`sem_create`/`delete`/`wait`/`signal`）和 4 槽事件标志（`flg_create`/`delete`/`set`/`clear`/`wait`，`FSX_V3_TWF_ANDW=0`、`FSX_V3_TWF_ORW=2`），需 `FSX_V3_CAP_RTOS_SYNC`（bit 19）并校验全部 4 个 `*_flg` 及 4 个 `*_sem` ROM 序言；事件标志惰性创建并跨重载复用（原厂 ROM 无 `del_flg`）。所有应用持有的同步对象在后台任务 join 屏障完成后统一清理。 |
+| `dsp` | 版本 0 的保留表；未实现 DSP 操作。 |
+| `audio` | 只读接收音频采集（`arm_rx`/`disarm_rx`/`rx_status`），以及连续 DMA 环形流（`set_sample_rate(8000/12000/16000)`、`rx_ring_enable`、`rx_read`、`stream_info`）；内部使用 16 kHz 环形区和降采样。[A] |
+| `radio` | 只读快照（`snapshot`）、扩展状态（`get_state_ex`，按 `active_vfo` 正确选择 VFO-A/B 模式，无 GPS 时 `my_grid` 置空，并包含实时发射功率表 `po_meter_raw`/`po_meter_valid`）、电台控制（`set_freq_hz`/`set_mode`/`set_filter_hz`/`set_tx_power_dw`/`set_split_hz`，需 `FSX_V3_CAP_RADIO_CONTROL`）以及 V3.0.1 新增的统一 ASCII CAT RPC `cat_rpc(cmd, resp, resp_cap, timeout_ms)`（需 `FSX_V3_CAP_CAT_RPC`，bit 18）。[A] |
+| `sys` | 语言/平台信息、退出请求与重启、VFP/FPSID、MAIN 消息计数、内存诊断、canary 状态、能力位、双语元数据，以及 `fs_last_error()`/`fs_error_string()`。`trusted_diagnostic` 报告容器中的显式标志。 |
+| `tx` | 受控发射核心（需对应能力位 bit 13–15 且 MAIN E8/F8 链路激活）：8 状态机租约式音频发射（`start`/`space`/`write`/`end`/`abort`/`state`/`fault_reason`/`clear_fault`）、硬件 CW 键控/发报（`cw_key`/`cw_send_text`/`cw_abort`）与 SWR 扫描（`swr_open`/`swr_start`/`swr_stop`/`swr_close`/`swr_poll`）。[A] |
+| `utc` | 微秒/毫秒单调时钟及 Seqlock UTC 时间同步（`now_ms`/`now_us`/`get_utc_sync`/`adjust_utc_ms`）；V3.0.1 自动扣除原厂时区偏移（`0x607C01C4`）并将 I2C RTC 轮询节流至 ~1 Hz，确保 `get_utc_sync()` 无锁安全。[A] |
+| `scope` | V3.0.1 新增 RSPI2 800-bin 频谱采集环（`rx_enable`/`rx_read`/`stream_info`，需 `FSX_V3_CAP_SCOPE`，bit 17）；4 槽环形缓冲位于 `AD` 保留区，应用退出或急停时自动关闭。[A] |
 
-### V3-1 能力位与发射安全契约
+### V3.0.1 能力位与发射安全契约
 
 1. **能力位定义**：
    - `bit 12`（`FSX_V3_CAP_RADIO_CONTROL`）：电台频率/模式/滤波器/功率/异频控制。
@@ -85,7 +86,10 @@ v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`�
    - `bit 14`（`FSX_V3_CAP_CW`）：硬件 CW 键控与自动发报。
    - `bit 15`（`FSX_V3_CAP_SWR_SCAN`）：天馈 SWR 扫描控制。
    - `bit 16`（`FSX_V3_CAP_AUDIO_RING`）：8k/12k/16k 连续 RX 环形音频流。
-   - 只有 MAIN `E8/F8` 链路探测为活动（`tx_ops->link_ready() != 0`）时才向应用提供 bit 12–15 并设置 `tx.version = 4`；链路未就绪时清除 bit 12–15 并设 `tx.version = 0`，即单端兼容降级，不影响本地音频环 bit 16。
+   - `bit 17`（`FSX_V3_CAP_SCOPE`）：RSPI2 800-bin RF 频谱流采集。
+   - `bit 18`（`FSX_V3_CAP_CAT_RPC`）：统一 DISPLAY↔MAIN ASCII CAT RPC 通道（属于 `FSX_V3_CAPS_TX_GROUP`）。
+   - `bit 19`（`FSX_V3_CAP_RTOS_SYNC`）：受管 NORTi 信号量与事件标志（需通过全部 `*_sem`/`*_flg` ROM 序言校验）。
+   - 只有 MAIN `E8/F8` 链路探测为活动（`tx_ops->link_ready() != 0`）时才向应用提供 `FSX_V3_CAPS_TX_GROUP`（bit 12–15 及 bit 18）并设置 `tx.version = 4`；链路未就绪时清除这些位并设 `tx.version = 0`，即单端兼容降级，不影响本地音频环（bit 16）或频谱环（bit 17）。
 2. **E8/F8 UART 协议与主动握手**：
    - DISPLAY→MAIN 命令帧固定 9 字节（`[0]=0xE8, [1]=len, [2]=0xF8, [3]=op, [4..8]=payload`），按 P0（紧急停发/PTT OFF/MODE_CTRL/CW abort）、P1（普通控制）、P2（心跳）三级队列发送。状态帧通过 `0x604C9D00` 挂钩读取偏移 9/32/33 并恢复校验字节。
    - FSX 主界面进入且启动画面结束（`swap_ctx.anim_io_mode == 0`）后主动发送 `MODE_CTRL(1)`；运行期间每 400 ms 发送 `MODE_CTRL(2)` 心跳；退出 FSX、关机、重启或挂起强制重启时发送 `MODE_CTRL(0)`。MAIN 状态帧不再直接触发进入/退出 FSX。
@@ -96,11 +100,11 @@ v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`�
    - 应用正常退出、软/硬 BACK、任务超时强制重启、拔出 SD 卡、关机或系统重启时，内核立即停止 TX/CW/SWR 并发出紧急停发命令。
 4. **指针与越界保护**：所有指向调用方缓冲或结构体的指针均须通过 `v3_ptr_valid()` 检查；拒绝 `NULL`、MMIO（`>= 0x68000000`）、ROM、内核区、`AD` 环形区 `[0x60217000, 0x60232800)`、运行模块槽和栈金丝雀区。
 
-v3 上下文不公开 ROM 原始入口。原厂 NORTi 地址留在运行时适配器中，按只读签名检查；检查不通过时不会调用。经核对的任务服务为 create `0x60478FB0`、start `0x6047A830`、delay `0x604797C8`、priority `0x60477740`、task exit `0x60479894`；开放任务前还会检查信号量 create/delete/wait/signal 服务。离线检查会逐字节比对登记的 13 个任务、flag 与信号量入口序言，基准包括 FXP V01-10 源码和两个 R14 DISPLAY 基线。第一阶段上下文保留 event flags，但不向应用公开。[A/B]
+v3 上下文不公开 ROM 原始入口。原厂 NORTi 地址留在运行时适配器中，按只读签名检查；检查不通过时不会调用。经核对的服务覆盖全部 13 个任务、信号量与事件标志入口（`cre_tsk`/`sta_tsk`/`dly_tsk`/`chg_pri`/`ext_tsk`、`cre_sem`/`del_sem`/`twai_sem`/`sig_sem`、`cre_flg`/`clr_flg`/`set_flg`/`twai_flg`）。[A/B]
 
 ## 任务和资源返回屏障
 
-`app_main` 返回时，运行时会向每个登记任务请求协作停止，并为每个任务最多等待 5 秒；随后关闭全部 v3 文件句柄、释放内存租约 token 并归还旋钮独占权。本阶段没有经验证的 NORTi 强制杀任务操作。若任务仍活动或文件无法安全关闭，运行时调用现有原厂 shutdown 路径；只要任务仍可能引用代码、栈或租赁内存，就不会复用这些资源。4 个休眠内核 TCB 仍由平台持有，并可供后续应用复用；包装器让出一次、到达 NORTi 任务退出后才替换其回调和栈引用。信号量、event flag 与音频句柄仍保留在契约中，在创建/删除和所有权路径实现前不公开。若 v3 代码占有前台时平台强制 BACK 宽限期耗尽，FSX 会重启，而不会绕过任务 join 屏障。[A/I]
+`app_main` 返回时，运行时会向每个登记任务请求协作停止，并为每个任务最多等待 5 秒；等待任务全部退出后，依次清理所有应用持有的信号量（`del_sem`）与事件标志（`clr_flg(id, 0)`）、停止受控发射/频谱/CW/SWR、复位 `back_mode` 与 `key_passthrough`、卸载补充字库、关闭全部 v3 文件与目录句柄、释放内存租约 token 并归还旋钮独占权。本阶段没有经验证的 NORTi 强制杀任务操作。若任务仍活动或文件无法安全关闭，运行时调用现有原厂 shutdown 路径；只要任务仍可能引用代码、栈或租赁内存，就不会复用这些资源。4 个休眠内核 TCB 及 4 个事件标志对象由平台持有，并可供后续应用复用。若 v3 代码占有前台时平台强制 BACK 宽限期（200 tick / 2.0 s）耗尽，FSX 会重启，而不会绕过任务 join 屏障。[A/I]
 
 ## 应用本地迁移桥
 
@@ -108,7 +112,7 @@ v3 上下文不公开 ROM 原始入口。原厂 NORTi 地址留在运行时适�
 
 ## 已停用的 v1 与 v2 容器
 
-扫描器依据 magic 分派，不会只看数字格式/版本字段：FXV3 使用 `FXV3`、格式 2、ABI `0x0300`。FSX v1（`FXA1`）和 BD8DIN FXP V2（`FXP2`、格式 3、ABI `0x0200`）均已停用，不会执行。SD 卡上遇到 `FXP2` 文件时，桌面安全跳过并显示“FXP V2 应用已不支持，请升级到 v3”/“FXP V2 is no longer supported; upgrade to v3”。FXP V2 插件迁移到 FXV3 的说明见 [`docs/MIGRATE-FXP-V2-TO-V3.md`](MIGRATE-FXP-V2-TO-V3.md)。[A]
+扫描器依据 magic 分派，不会只看数字格式/版本字段：FXV3 使用 `FXV3`、格式 2、ABI `0x0301`。FSX v1（`FXA1`）和 BD8DIN FXP V2（`FXP2`、格式 3、ABI `0x0200`）均已停用，不会执行。SD 卡上遇到 `FXP2` 文件时，桌面安全跳过并显示“FXP V2 应用已不支持，请升级到 v3”/“FXP V2 is no longer supported; upgrade to v3”。FXP V2 插件迁移到 FXV3 的说明见 [`docs/MIGRATE-FXP-V2-TO-V3.md`](MIGRATE-FXP-V2-TO-V3.md)。[A]
 
 ## 证据与限制
 

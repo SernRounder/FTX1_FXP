@@ -204,7 +204,7 @@ static void probe_copy_table(uint8_t *dst, const uint8_t *src, uint32_t size)
         dst[i] = src[i];
 }
 #ifdef PROBE_OFFLINE_TEST
-static char g_csv_log_fallback[192u * 1024u];
+static char g_csv_log_fallback[160u * 1024u];
 static char *g_csv_log_buffer = g_csv_log_fallback;
 static uint32_t g_csv_log_capacity = sizeof(g_csv_log_fallback);
 #else
@@ -261,7 +261,24 @@ static inline uint32_t u32_div(uint32_t num, uint32_t den)
 }
 
 /* The flat FXA link intentionally has no C runtime; provide the ARM EABI
- * integer helpers used by ordinary / and % expressions in this diagnostic. */
+ * integer and memory helpers used by ordinary expressions in this diagnostic. */
+void __aeabi_memclr(void *dst, uint32_t n)
+{
+    volatile uint8_t *p = (volatile uint8_t *)dst;
+    for (uint32_t i = 0u; i < n; ++i)
+        p[i] = 0u;
+}
+
+void __aeabi_memclr4(void *dst, uint32_t n)
+{
+    __aeabi_memclr(dst, n);
+}
+
+void __aeabi_memclr8(void *dst, uint32_t n)
+{
+    __aeabi_memclr(dst, n);
+}
+
 uint32_t __aeabi_uidiv(uint32_t num, uint32_t den)
 {
     return u32_div(num, den);

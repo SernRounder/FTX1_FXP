@@ -51,7 +51,8 @@ MIC_C4_TEXT = 0xFFF7C600
 MIC_C4_HOOK = 0xFFF7C810
 MIC_C4_PREIMAGE_LENGTH = 618  # 525 B 文本 + 3 B 间隙 + 90 B 钩子
 MIC_C4_PREIMAGE_SHA256 = "0e6fd38cef325c472dc40ea6c571a84ef47e8c56d609e20bcc5e540e02d59135"
-FXP_C2_PREIMAGE_SHA256 = "900f50a7996245188af92082c00b6d8eadc3f8acb82a063afc3939f00a12a2bf"
+FXP_C2_HOLE_PREIMAGE_SHA256 = "802c9a560c4e6db8fd78e2494aebc9f49ff3975bd769017745dd215503f400e2"
+FXP_C4_HOLE_PREIMAGE_SHA256 = "99bfe153daa75bfc31dd7df3d2d3e99965cb716be4b677e8253b6a3f134c9e29"
 OLD_C2_BRANCH = (0xFFF68EE1, bytes.fromhex("05793501"))
 
 sys.path.insert(0, str(FXP_ROOT))
@@ -188,7 +189,8 @@ def verify_vendor_sources() -> dict:
         for local in files:
             relative = local.relative_to(ROOT).as_posix()
             row = expected.get(relative)
-            if row is None or sha256(local.read_bytes()) != row["sha256"]:
+            raw = local.read_bytes()
+            if row is None or (sha256(raw) != row["sha256"] and sha256(raw.replace(b"\r\n", b"\n")) != row["sha256"]):
                 raise ValueError(f"发布输入校验失败：{relative}")
         summary[label] = {
             "commit": inventory["provenance"][commit_key],
@@ -320,7 +322,7 @@ def assemble_mic_hook(toolchain: Path, work_dir: Path, env: dict[str, str], log_
     generated.write_text(text, encoding="utf-8")
     run_logged(
         "assemble-mic-c4-hook",
-        [str(toolchain / "rx-elf-as"), str(generated), "-o", str(obj)],
+        [str(build_fxp_main.rx_tool(toolchain, "as")), str(generated), "-o", str(obj)],
         env,
         log_dir,
     )
@@ -342,7 +344,7 @@ def assemble_mic_hook(toolchain: Path, work_dir: Path, env: dict[str, str], log_
     raw_hook = work_dir / "mic_pkey_hook_c4.bin"
     raw_hook.write_bytes(hook)
     disasm = subprocess.run(
-        [str(toolchain / "rx-elf-objdump"), "-D", "-b", "binary", "-m", "rx", "-EL",
+        [str(build_fxp_main.rx_tool(toolchain, "objdump")), "-D", "-b", "binary", "-m", "rx", "-EL",
          f"--adjust-vma={MIC_C4_HOOK:#x}", str(raw_hook)],
         cwd=ROOT, env=env, text=True, capture_output=True, check=True,
     )
@@ -393,23 +395,39 @@ def audit_write_windows(final_raw: bytes, spans: list[tuple[int, int]], toolchai
     merged = merge_spans(spans)
     for index, (start, end) in enumerate(merged, 1):
         output = audit_dir / f"{label}-write-{index:04d}-{start:08x}-{end - 1:08x}.objdump.txt"
-        objdump_window(toolchain / "rx-elf-objdump", env, flat_path, base, start, end, output)
+        objdump_window(build_fxp_main.rx_tool(toolchain, "objdump"), env, flat_path, base, start, end, output)
     return len(merged)
 
 
 def apply_fxp_layer(raw: bytes, payload: bytes, c2_payload: bytes,
-                    edits: dict[int, tuple[bytes, bytes]]) -> tuple[bytes, list[tuple[int, int]]]:
+                    edits: dict[int, tuple[bytes, bytes]],
+                    c4_payload: bytes = b"") -> tuple[bytes, list[tuple[int, int]]]:
     if not payload or build_fxp_main.MAIN_CODE + len(payload) > build_fxp_main.MAIN_APP_LIMIT:
         raise ValueError("FXP MAIN 段超过 MAIN 应用上界")
     if not c2_payload or build_fxp_main.C2_CODE + len(c2_payload) > build_fxp_main.C2_LIMIT:
         raise ValueError("FXP C2 段超过 C2 上界")
+    c4_budget = build_fxp_main.C4_LIMIT - build_fxp_main.C4_CODE
+    if c4_payload and len(c4_payload) > c4_budget:
+        raise ValueError("FXP C4 段超过 C4 上界")
     if len(payload) > 574 or len(c2_payload) > 1477:
         raise ValueError("FXP MAIN/C2 容量与锁定布局不符")
+    mic_c4_end_used = MIC_C4_TEXT + MIC_C4_PREIMAGE_LENGTH
+    if c4_payload:
+        if build_fxp_main.C4_CODE < mic_c4_end_used:
+            raise ValueError(
+                f"FXP C4 起点 {build_fxp_main.C4_CODE:#x} 与 MIC C4 ({MIC_C4_TEXT:#x}..{mic_c4_end_used:#x}) 重叠"
+            )
+        if build_fxp_main.C4_LIMIT > MIC_C4_END:
+            raise ValueError(f"FXP C4 上界 {build_fxp_main.C4_LIMIT:#x} 超出 C4 死代码区 {MIC_C4_END:#x}")
 
     base, flat, _ = unpack_main(raw)
-    old_c2 = flat_slice(base, flat, build_fxp_main.C2_CODE, len(c2_payload))
-    if sha256(old_c2) != FXP_C2_PREIMAGE_SHA256:
-        raise ValueError(f"FXP C2 写入前旧字节哈希不符：{sha256(old_c2)}")
+    old_c2_hole = flat_slice(base, flat, build_fxp_main.C2_CODE, build_fxp_main.C2_LIMIT - build_fxp_main.C2_CODE)
+    if sha256(old_c2_hole) != FXP_C2_HOLE_PREIMAGE_SHA256:
+        raise ValueError(f"FXP C2 写入前旧字节哈希不符：{sha256(old_c2_hole)}")
+    if c4_payload:
+        old_c4_hole = flat_slice(base, flat, build_fxp_main.C4_CODE, c4_budget)
+        if sha256(old_c4_hole) != FXP_C4_HOLE_PREIMAGE_SHA256:
+            raise ValueError(f"FXP C4 写入前旧字节哈希不符：{sha256(old_c4_hole)}")
     old_branch = flat_slice(base, flat, OLD_C2_BRANCH[0], len(OLD_C2_BRANCH[1]))
     if old_branch != OLD_C2_BRANCH[1]:
         raise ValueError(f"C2 旧分支源原字节不符：{old_branch.hex()}")
@@ -422,8 +440,11 @@ def apply_fxp_layer(raw: bytes, payload: bytes, c2_payload: bytes,
     }
     c2_start = build_fxp_main.C2_CODE
     c2_end = c2_start + len(c2_payload)
+    c4_start = build_fxp_main.C4_CODE
+    c4_end = c4_start + len(c4_payload)
     seen_edits: set[int] = set()
     seen_c2: set[int] = set()
+    seen_c4: set[int] = set()
     rebuilt = []
     for kind, address, data, valid in records:
         updated = bytearray(data)
@@ -444,6 +465,14 @@ def apply_fxp_layer(raw: bytes, payload: bytes, c2_payload: bytes,
                     raise ValueError(f"FXP 固定钩子与 C2 载荷重叠：{location:#x}")
                 updated[location - address] = c2_payload[location - c2_start]
                 seen_c2.add(location)
+            if c4_payload:
+                c4_ov_start = max(address, c4_start)
+                c4_ov_end = min(address + len(data), c4_end)
+                for location in range(c4_ov_start, c4_ov_end):
+                    if location in edits_by_byte or location in seen_c2:
+                        raise ValueError(f"FXP 固定钩子/C2 与 C4 载荷重叠：{location:#x}")
+                    updated[location - address] = c4_payload[location - c4_start]
+                    seen_c4.add(location)
             if address < build_fxp_main.MAIN_CODE + len(payload) and address + len(data) > build_fxp_main.MAIN_CODE:
                 raise ValueError("FXP MAIN 载荷与现有 S3 记录重叠")
         rebuilt.append((kind, address, bytes(updated), valid))
@@ -452,6 +481,8 @@ def apply_fxp_layer(raw: bytes, payload: bytes, c2_payload: bytes,
         raise ValueError(f"FXP 钩子地址不在现有 S3 中：{missing[0]:#x}")
     if seen_c2 != set(range(c2_start, c2_end)):
         raise ValueError(f"FXP C2 S3 覆盖不全：{len(seen_c2)} / {len(c2_payload)} B")
+    if c4_payload and seen_c4 != set(range(c4_start, c4_end)):
+        raise ValueError(f"FXP C4 S3 覆盖不全：{len(seen_c4)} / {len(c4_payload)} B")
 
     insert_at = next(i for i, record in enumerate(rebuilt) if record[1] == 0xFFFFFF00)
     if insert_at == 0:
@@ -471,6 +502,8 @@ def apply_fxp_layer(raw: bytes, payload: bytes, c2_payload: bytes,
         (build_fxp_main.MAIN_CODE, len(payload)),
         (build_fxp_main.C2_CODE, len(c2_payload)),
     ])
+    if c4_payload:
+        declared.append((build_fxp_main.C4_CODE, len(c4_payload)))
     return output, declared
 
 
@@ -489,12 +522,12 @@ def objdump_window(tool: Path, env: dict[str, str], flat_path: Path, base: int,
 
 
 def audit_objdump(final_raw: bytes, spans: list[tuple[int, int]], toolchain: Path,
-                  env: dict[str, str], audit_dir: Path) -> tuple[Path, dict]:
+                  env: dict[str, str], audit_dir: Path, c2_size: int) -> tuple[Path, dict]:
     base, flat, _ = unpack_main(final_raw)
     audit_dir.mkdir(parents=True, exist_ok=True)
     flat_path = audit_dir / "FTX-1_MAIN_V0113.flat.bin"
     flat_path.write_bytes(flat)
-    disassembler = toolchain / "rx-elf-objdump"
+    disassembler = build_fxp_main.rx_tool(toolchain, "objdump")
 
     # 逐个已登记的写入跨度运行 RX 反汇编；合并仅限彼此重叠/相邻的跨度。
     merged_count = audit_write_windows(final_raw, spans, toolchain, env, audit_dir, "final")
@@ -516,7 +549,7 @@ def audit_objdump(final_raw: bytes, spans: list[tuple[int, int]], toolchain: Pat
 
     _, final_flat, _ = unpack_main(final_raw)
     branch_bytes = flat_slice(base, flat, OLD_C2_BRANCH[0], len(OLD_C2_BRANCH[1]))
-    c2_end = build_fxp_main.C2_CODE + 1428
+    c2_end = build_fxp_main.C2_CODE + c2_size
     if not build_fxp_main.C2_CODE <= OLD_C2_BRANCH[0] < c2_end:
         raise ValueError("旧 C2 跳转源不在 FXP C2 载荷内")
     result = {
@@ -567,7 +600,7 @@ def write_report(path: Path, data: dict) -> None:
             "",
             f"- MIC 文本表写入 `0x{MIC_C4_TEXT:08X}–0x{MIC_C4_TEXT + 524:08X}`（525 B）；P 键钩子写入 `0x{MIC_C4_HOOK:08X}–0x{MIC_C4_HOOK + 89:08X}`（90 B）；目标写入前 SHA-256 为 `{MIC_C4_PREIMAGE_SHA256}`。[A]",
             f"- C4 候选范围 `0x{MIC_C4_START:08X}–0x{MIC_C4_END - 1:08X}`。最终 RX 反汇编中的 MIC 表引用：`{data['objdump']['mic_table_reference']}`；P 键入口调用：`{data['objdump']['mic_hook_reference']}`。[A]",
-            f"- FXP 主段 {data['fxp']['main_size']} / 574 B，C2 段 {data['fxp']['c2_size']} / 1,477 B；70/71 项按钮表位于 `0x{data['fxp']['button_table_address']:08X}`，与 MIC C4 区域不重叠。[A]",
+            f"- FXP 主段 {data['fxp']['main_size']} / 574 B，C2 段 {data['fxp']['c2_size']} / 1,477 B，C4 段 {data['fxp']['c4_size']} / {build_fxp_main.C4_LIMIT - build_fxp_main.C4_CODE:,} B（`0x{build_fxp_main.C4_CODE:08X}–0x{build_fxp_main.C4_CODE + data['fxp']['c4_size'] - 1:08X}`）；70/71 项按钮表位于 `0x{data['fxp']['button_table_address']:08X}`，与 MIC C4 区域不重叠。[A]",
             f"- 最终与官方输入的净差异等于登记写入的有效并集，共 `{data['changed_union_bytes']:,}` B；RX objdump 覆盖 `{data['objdump']['per_write_windows']}` 个合并写入窗口。SFL 解码/重打包往返、CRC、大小及 S3 校验均通过。[A]",
             "",
             "## 实机待验证项目",
@@ -682,7 +715,7 @@ def compose(args: argparse.Namespace) -> dict:
     toolchain = args.rx_toolchain.resolve()
     # 保留 venv/bin/python 的入口路径；resolve() 会绕过 venv site-packages。
     recipe_python = args.recipe_python.absolute()
-    if not (toolchain / "rx-elf-gcc").is_file() or not (toolchain / "rx-elf-objdump").is_file():
+    if not build_fxp_main.rx_tool(toolchain, "gcc").is_file() or not build_fxp_main.rx_tool(toolchain, "objdump").is_file():
         raise FileNotFoundError(f"GNU-RX 13.2.0 工具不完整：{toolchain}")
     if not recipe_python.is_file():
         raise FileNotFoundError(f"配方 Python 不存在：{recipe_python}")
@@ -878,7 +911,7 @@ def compose(args: argparse.Namespace) -> dict:
 
     # 发布分支：FXP 先叠在已含非 MIC 配方的镜像上，不重复应用 SQ9PD。
     fxp_work = build_dir / "fxp-main"
-    payload, c2_payload, edits = build_fxp_main.compile_fxp_main(toolchain, fxp_work)
+    payload, c2_payload, c4_payload, edits = build_fxp_main.compile_fxp_main(toolchain, fxp_work)
     elf_path = fxp_work / "fxp_main.elf"
     if not elf_path.is_file():
         raise ValueError("FXP MAIN 编译未生成 ELF")
@@ -898,7 +931,7 @@ def compose(args: argparse.Namespace) -> dict:
     btn_table_end = btn_table_address + btn_table_count
     if not (btn_table_end <= MIC_C4_START or btn_table_address >= MIC_C4_END):
         raise ValueError("FXP 70/71 按钮表与 MIC C4 死代码区间重叠")
-    fxp_output, fxp_spans = apply_fxp_layer(current, payload, c2_payload, edits)
+    fxp_output, fxp_spans = apply_fxp_layer(current, payload, c2_payload, edits, c4_payload=c4_payload)
     fxp_path = save_sfl(tmp_root / "06-fxp" / "FTX-1_MAIN_V0113.SFL", fxp_output)
     add_layer("FXP MAIN（不重复 SQ9PD）", current, fxp_output, fxp_spans)
     current = fxp_output
@@ -955,7 +988,7 @@ def compose(args: argparse.Namespace) -> dict:
     final_info = main_info(final_raw)
     if len(final_raw) != final_info["size"]:
         raise ValueError("最终 SFL 头大小字段与文件长度不同")
-    if len(payload) > 574 or len(c2_payload) > 1477:
+    if len(payload) > 574 or len(c2_payload) > 1477 or len(c4_payload) > (build_fxp_main.C4_LIMIT - build_fxp_main.C4_CODE):
         raise ValueError("FXP 段越过登记容量")
 
     final_base, final_flat, _ = unpack_main(final_raw)
@@ -979,7 +1012,7 @@ def compose(args: argparse.Namespace) -> dict:
         for start, end in layer["write_ranges"]
     ]
     disassembly, objdump_data = audit_objdump(
-        final_raw, all_declared_spans, toolchain, env, audit_dir
+        final_raw, all_declared_spans, toolchain, env, audit_dir, len(c2_payload)
     )
     del disassembly
 
@@ -1006,6 +1039,9 @@ def compose(args: argparse.Namespace) -> dict:
         "reverted_ranges": ranges_from_addresses(reverted_addresses),
         "objdump": objdump_data,
         "fxp": {"main_size": len(payload), "c2_size": len(c2_payload),
+                "c4_size": len(c4_payload),
+                "c4_start": f"{build_fxp_main.C4_CODE:#010x}",
+                "c4_limit": f"{build_fxp_main.C4_LIMIT:#010x}",
                 "button_table_address": btn_table_address,
                 "button_table_count": btn_table_count,
                 "button_table_sha256": sha256(btn_table_bytes),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import struct
 import subprocess
 import sys
@@ -22,6 +23,9 @@ import fsx_v3_pack  # noqa: E402
 
 
 def run(args: list[str]) -> None:
+    resolved = shutil.which(args[0])
+    if resolved:
+        args = [resolved, *args[1:]]
     subprocess.run(args, check=True)
 
 

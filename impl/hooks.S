@@ -294,8 +294,8 @@ fsx_entry:
  * - When fsx_active == 0: execute exact original `push {r3, r4, r5, lr}` and jump to 0x60414EB4.
  * - When fsx_active != 0:
  *     1) Atomically add signed delta to fsx_enc_accum[type] for all types 0..4.
- *     2) Forward FSX_ENC_MAIN_DIAL (0) and FSX_ENC_SUB_DIAL (1) to stock E1 path
- *        unless claimed via fsx_enc_claim_mask (bit 1<<type). Types 2..4 stay suppressed.
+ *     2) Forward MAIN_DIAL (0), SUB_DIAL (1), and MAIN_DSP / AF VOL (4) to stock E1 path
+ *        unless claimed via fsx_enc_claim_mask (bit 1<<type). SUB_DSP (2) and FUNC (3) stay suppressed.
  */
 .global fsx_enc_hook
 .type fsx_enc_hook,%function
@@ -307,32 +307,136 @@ fsx_enc_hook:
     push {r3, r4, r5, lr}
     ldr pc, =0x60414EB4
 1:
+    push {r0-r4}
     ldrb r1, [r0]
     cmp r1, #5
-    bxhs lr
+    bhs 3f
     ldrsb r2, [r0, #1]
     ldr r3, =fsx_enc_accum
     add r3, r3, r1, lsl #2
-    push {r0, r4}
-2:
-    ldrex r12, [r3]
+    mrs r4, cpsr
+    cpsid i
+    ldr r12, [r3]
     add r12, r12, r2
-    strex r4, r12, [r3]
-    cmp r4, #0
-    bne 2b
-    dmb ish
-    pop {r0, r4}
+    str r12, [r3]
+    msr cpsr_c, r4
     cmp r1, #2
-    bxhs lr
+    beq 2f
+    cmp r1, #3
+    beq 2f
     ldr r2, =fsx_enc_claim_mask
     ldr r2, [r2]
     mov r3, #1
     lsl r3, r3, r1
     tst r2, r3
-    bxne lr
+    bne 2f
+    pop {r0-r4}
     push {r3, r4, r5, lr}
     ldr pc, =0x60414EB4
+2:
+    mov r3, #0
+    strb r3, [r0, #1]
+3:
+    pop {r0-r4}
+    bx lr
 .size fsx_enc_hook, .-fsx_enc_hook
+
+/*
+ * Stock DISPLAY V0110 UART TX / ACK race & encoder semaphore leak fixes:
+ *
+ * 1) fsx_proto_claim_hook @ 0x604146B4 (replaces `ldrb r1, [r5, #5]` in STOCK_PROTO_SEND inner):
+ *    Atomically claims [0x607C02BD] = 1 and resets [0x607C02BF] = 0 BEFORE the 20 KB retry-buffer
+ *    memset and UART TX enqueue, eliminating both concurrent entry from Priority 5 encoder tasks
+ *    and the fast-ACK race where 0x06 ACK arrives before stock's post-TX store at 0x604147E4.
+ */
+.global fsx_proto_claim_hook
+.type fsx_proto_claim_hook,%function
+fsx_proto_claim_hook:
+    mov r7, #1
+    mrs r12, cpsr
+    cpsid i
+    ldrb r1, [r5, #5]               /* [0x607C02BD] */
+    cmp r1, #0
+    strbeq r7, [r5, #5]             /* Atomically claim UART TX busy */
+    strbeq r8, [r5, #7]             /* Atomically reset retry count (r8 == 0) */
+    msr cpsr_c, r12
+    cmp r1, #0
+    ldreq pc, =0x60414770           /* Claimed -> immediate TX path */
+    ldr pc, =0x604146C4             /* Already busy -> pending buffer path */
+.size fsx_proto_claim_hook, .-fsx_proto_claim_hook
+
+/*
+ * 2) fsx_proto_tx_commit_hook @ 0x604147E0 (replaces `bl 0x604C1A1C` in STOCK_PROTO_SEND inner):
+ *    Enqueues UART TX via 0x604C1A1C, skips stock's post-TX `[r5,#5]=1` store at 0x604147E4
+ *    (which would re-latch busy=1 if 0x06 ACK already arrived), and starts the ACK timeout alarm
+ *    only if [0x607C02BD] is still non-zero.
+ */
+.global fsx_proto_tx_commit_hook
+.type fsx_proto_tx_commit_hook,%function
+fsx_proto_tx_commit_hook:
+    dmb ish
+    ldr r12, =0x604C1A1C
+    blx r12
+    ldrb r12, [r5, #5]
+    cmp r12, #0
+    ldrne r0, [r5, #0x2C]
+    pop {r4, r5, r6, r7, r8, r9, r10, lr}
+    ldrne pc, =0x6047A748           /* sta_alm(almid) */
+    bx lr
+.size fsx_proto_tx_commit_hook, .-fsx_proto_tx_commit_hook
+
+/*
+ * 3) fsx_enc_claim_hook @ 0x60414D50 (replaces `ldrb r0, [r6, #5]` in STOCK_ENC_SEND):
+ *    Atomically claims [0x607C02BD] = 1 and resets [0x607C02BF] = 0 before building E1.
+ */
+.global fsx_enc_claim_hook
+.type fsx_enc_claim_hook,%function
+fsx_enc_claim_hook:
+    mrs r12, cpsr
+    cpsid i
+    ldrb r0, [r6, #5]               /* [0x607C02BD] */
+    cmp r0, #0
+    strbeq r7, [r6, #5]             /* Atomically claim UART TX busy (r7 == 1) */
+    strbeq r0, [r6, #7]             /* Atomically reset retry count (r0 == 0 when eq) */
+    msr cpsr_c, r12
+    cmp r0, #0
+    ldreq pc, =0x60414DB0           /* Claimed -> immediate E1 TX path */
+    ldr pc, =0x60414D5C             /* Busy -> pending encoder coalescing */
+.size fsx_enc_claim_hook, .-fsx_enc_claim_hook
+
+/*
+ * 4) fsx_enc_tx_commit_hook @ 0x60414E54 (replaces `bl 0x604C1A1C` in STOCK_ENC_SEND):
+ *    Enqueues E1 via 0x604C1A1C, skips stock's redundant post-TX `[r6,#5]=1` store at 0x60414E58,
+ *    and arms the ACK timeout alarm only if [0x607C02BD] is still non-zero.
+ */
+.global fsx_enc_tx_commit_hook
+.type fsx_enc_tx_commit_hook,%function
+fsx_enc_tx_commit_hook:
+    dmb ish
+    ldr r12, =0x604C1A1C
+    blx r12
+    ldrb r12, [r6, #5]
+    cmp r12, #0
+    ldrne r0, [r6, #0x2C]
+    pop {r4, r5, r6, r7, r8, r9, r10, lr}
+    ldrne pc, =0x6047A748           /* sta_alm(almid) */
+    bx lr
+.size fsx_enc_tx_commit_hook, .-fsx_enc_tx_commit_hook
+
+/*
+ * 5) fsx_enc_drain_sem_fix @ 0x60415360 (replaces `add sp, sp, #8` in 0x604152F4 error return):
+ *    Releases encoder pending semaphore [0x607C02DC] before returning so encoder tasks can never
+ *    deadlock permanently if [0x607C02BE] has no valid bit in 0..4.
+ */
+.global fsx_enc_drain_sem_fix
+.type fsx_enc_drain_sem_fix,%function
+fsx_enc_drain_sem_fix:
+    ldr r0, [r6, #0x24]             /* [0x607C02DC] encoder pending semaphore */
+    ldr r12, =0x6047A4C8            /* sig_sem(semid) */
+    blx r12
+    add sp, sp, #8
+    pop {r4, r5, r6, pc}
+.size fsx_enc_drain_sem_fix, .-fsx_enc_drain_sem_fix
 
 /*
  * FUNC cursor update skip hook at 0x6041086C (A32, replaces `bl 0x604440D4`):
@@ -356,13 +460,12 @@ fsx_func_cursor_hook:
 .global fsx_enc_exchange_zero
 .type fsx_enc_exchange_zero,%function
 fsx_enc_exchange_zero:
+    mrs r3, cpsr
+    cpsid i
+    ldr r1, [r0]
     mov r2, #0
-1:
-    ldrex r1, [r0]
-    strex r3, r2, [r0]
-    cmp r3, #0
-    bne 1b
-    dmb ish
+    str r2, [r0]
+    msr cpsr_c, r3
     mov r0, r1
     bx lr
 .size fsx_enc_exchange_zero, .-fsx_enc_exchange_zero
@@ -426,7 +529,9 @@ fsx_dma_tx_done:
 
 /*
  * V3-1 MAIN UART readback hook at 0x604C9D00 (A32, replaces `bl 0x604C965C`, word 0xEBFFFE55):
- *   r1 = packet pointer, r2 = length; preserves all regs/lr and tail-jumps to 0x604C965C.
+ *   r1 = packet pointer, r2 = length.
+ *   If fsx_on_uart_packet() returns non-zero (consumed 0x43 CAT RPC response),
+ *   return directly to caller without invoking stock 0x604C965C.
  */
 .global fsx_uart_readback
 .type fsx_uart_readback,%function
@@ -436,9 +541,124 @@ fsx_uart_readback:
     mov r1, r2
     ldr r12, =fsx_on_uart_packet
     blx r12
+    cmp r0, #0
     pop {r0-r5, r12, lr}
+    bxne lr
     ldr pc, =0x604C965C
 .size fsx_uart_readback, .-fsx_uart_readback
+
+/*
+ * V3.0.1 RSPI2 RF Scope capture tap at 0x6044500C (A32, replaces `bl 0x60461394`, word 0xEB0070E0):
+ *   r0 = raw RSPI2 scope frame pointer (25 B header + 800 spectrum bins).
+ * - When fsx_scope_enabled == 0: fast tail-jump directly to stock 0x60461394.
+ * - Otherwise: call stock 0x60461394 first, then invoke soft-float fsx_scope_capture(frame).
+ */
+.global fsx_scope_hook
+.type fsx_scope_hook,%function
+fsx_scope_hook:
+    ldr r12, =fsx_scope_enabled
+    ldr r12, [r12]
+    cmp r12, #0
+    ldreq pc, =0x60461394
+    push {r0, r4, r12, lr}
+    ldr r12, =0x60461394
+    blx r12
+    mov r4, r0
+    ldr r0, [sp]
+    ldr r12, =fsx_scope_capture
+    blx r12
+    mov r0, r4
+    pop {r1, r4, r12, pc}
+.size fsx_scope_hook, .-fsx_scope_hook
+
+/*
+ * V3.0.1 NORTi 3-point per-task VFPv3-D32/NEON context switch hooks
+ * (zero stack usage; IRQs disabled).
+ *   0x604BF700: replaces `strb r1, [r0]` (0xE5C01000), resumes at 0x604BF704
+ *   0x604BF880: replaces `ldrb r0, [r0]` (0xE5D00000), resumes at 0x604BF884
+ *   0x604BF9B4: replaces `strb r4, [r0]` (0xE5C04000), resumes at 0x604BF9B8
+ * Preserves r0, r1, r3, r4, sp across all 3 switch sites; clobbers r2, r5, r6, r7, r12, lr.
+ */
+.fpu neon
+.global fsx_vfp_irq_sw
+.type fsx_vfp_irq_sw,%function
+fsx_vfp_irq_sw:
+    strb r1, [r0]
+    mov r2, r1
+    ldr lr, =0x604BF704
+    b fsx_vfp_switch_common
+.size fsx_vfp_irq_sw, .-fsx_vfp_irq_sw
+
+.global fsx_vfp_svc_sw
+.type fsx_vfp_svc_sw,%function
+fsx_vfp_svc_sw:
+    ldrb r0, [r0]
+    mov r2, r0
+    ldr lr, =0x604BF884
+    b fsx_vfp_switch_common
+.size fsx_vfp_svc_sw, .-fsx_vfp_svc_sw
+
+.global fsx_vfp_ext_sw
+.type fsx_vfp_ext_sw,%function
+fsx_vfp_ext_sw:
+    strb r4, [r0]
+    mov r2, r4
+    ldr lr, =0x604BF9B8
+    b fsx_vfp_switch_common
+.size fsx_vfp_ext_sw, .-fsx_vfp_ext_sw
+
+.type fsx_vfp_switch_common,%function
+fsx_vfp_switch_common:
+    ldr r5, =fsx_vfp_state
+    ldr r6, [r5, #0]                /* magic */
+    ldr r7, =0x56465032             /* "VFP2" */
+    cmp r6, r7
+    bxne lr
+    ldr r6, [r5, #4]                /* active_cnt */
+    cmp r6, #0
+    bxeq lr
+    and r2, r2, #0xFF
+    add r12, r5, #0x20
+    ldrb r6, [r12, r2]              /* s_new = tid_to_slot[new_tid] */
+    cmp r6, #6
+    bxhs lr                         /* Stock non-VFP task: keep current owner intact */
+    ldr r7, [r5, #8]                /* owner_tid */
+    cmp r7, r2
+    bxeq lr                         /* Same VFP task resuming: zero save/restore */
+
+    mrc p15, 0, r12, c1, c0, 2
+    orr r12, r12, #0x00F00000
+    mcr p15, 0, r12, c1, c0, 2
+    isb
+    mov r12, #0x40000000
+    vmsr fpexc, r12
+
+    cmp r7, #0
+    beq 1f
+    and r7, r7, #0xFF
+    add r12, r5, #0x20
+    ldrb r7, [r12, r7]              /* s_old = tid_to_slot[owner_tid] */
+    cmp r7, #6
+    bhs 1f
+    add r12, r5, #0x120
+    add r12, r12, r7, lsl #8
+    add r12, r12, r7, lsl #4        /* &slots[s_old] */
+    vmrs r7, fpscr
+    str r7, [r12], #8
+    vstmia r12!, {d0-d15}
+    vstmia r12!, {d16-d31}
+1:
+    add r12, r5, #0x120
+    add r12, r12, r6, lsl #8
+    add r12, r12, r6, lsl #4        /* &slots[s_new] */
+    ldr r7, [r12], #8
+    vldmia r12!, {d0-d15}
+    vldmia r12!, {d16-d31}
+    vmsr fpscr, r7
+    str r2, [r5, #8]                /* owner_tid = new_tid */
+    bx lr
+.size fsx_vfp_switch_common, .-fsx_vfp_switch_common
+.fpu softvfp
 .ltorg
 
 /*
