@@ -34,7 +34,7 @@
 
 1. `v3.1.2` 分支同时保留 v3.1.0 与 BD8DIN v3.0.1/feat/v3.0.2 两边的提交历史。
 2. 切换前的 `main`（FXP v2）另存为 `v2` 分支（与已有 `v2.0` 标签不重名）。
-3. `main` 已快进到 `v3.1.2`。旧分支 `v3.0.1`、`v3.1.0`、`feat/v3.0.2` 全部保留。
+3. `main` 已快进到 `v3.1.2`；2026-12-08 v3.1.3a 通过实机测试后，`main` 再快进到 `v3.1.3`。旧分支 `v3.0.1`、`v3.1.0`、`feat/v3.0.2` 全部保留。
 
 ## 需要与 FSX 维护方协调
 
@@ -81,7 +81,7 @@ The switch was completed on 2026-12-07:
 
 1. Branch `v3.1.2` preserves both the v3.1.0 and BD8DIN v3.0.1/feat/v3.0.2 commit histories.
 2. The pre-switch FXP v2 `main` is saved on branch `v2` (no collision with the existing `v2.0` tag).
-3. `main` has been fast-forwarded to `v3.1.2`. Older branches `v3.0.1`, `v3.1.0`, and `feat/v3.0.2` are all kept.
+3. `main` has been fast-forwarded to `v3.1.2`; on 2026-12-08, after v3.1.3a passed real-device testing, `main` was fast-forwarded to `v3.1.3`. Older branches `v3.0.1`, `v3.1.0`, and `feat/v3.0.2` are all kept.
 
 ### Items to coordinate with FSX maintainers
 

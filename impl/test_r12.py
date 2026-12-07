@@ -20,7 +20,8 @@ from test_fsx_r9 import (  # noqa: E402
     FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR, FB_BYTES,
     FSX_ELF, FSX_STACK_TOP, GR1_SHADOW_PTR, GR2_SHADOW_PTR, Elf32,
     PNG_DIR, ROOT_SITE, SD_APP, SENTINEL_RET, SNAPSHOT, STOCK_RTC_GET, cached_file_bytes,
-    R9Machine, save_rgb565_png,
+    R9Machine, SWAP_HEADER_FLAGS_VALID, SWAP_HEADER_MASK_SHIFT, SWAP_HEADER_MODE_LEAN,
+    save_rgb565_png,
 )
 from v3_test_support import install_norti_stubs
 
@@ -484,10 +485,22 @@ class FsxR12Tests(unittest.TestCase):
         swap = m.vfs["SWAP.BIN"]
         magic, version, rcnt, _tot = struct.unpack_from("<4I", swap, 0)
         self.assertEqual((magic, version, rcnt), (0x50575346, 2, 8))
+        entry_id = struct.unpack_from("<I", swap, 48)[0]
+        region_mask = ((entry_id >> SWAP_HEADER_MASK_SHIFT) & 0xFF
+                       if entry_id & SWAP_HEADER_FLAGS_VALID else 0xFF)
+        cold_ext_size = m.read_u32(m.syms["cold_expected_ext_size"])
+        b2_probe_before = bytes(m.mu.mem_read(0x609682C0, 256))
         for i in range(rcnt):
+            if (region_mask & (1 << i)) == 0:
+                continue
             addr, size, off, _crc = struct.unpack_from("<4I", swap, 56 + i * 16)
             saved_regions.append((addr, size, swap[off : off + size]))
-            if addr != B1_START:
+            if addr == A_TAIL_START:
+                # Keep the staged cold extension executable until restore reaches
+                # the A-tail slot; dirty and later verify the rest of that region.
+                self.assertLess(cold_ext_size, size)
+                m.mu.mem_write(addr + cold_ext_size, b"\x5A" * (size - cold_ext_size))
+            elif addr != B1_START:
                 m.mu.mem_write(addr, b"\x5A" * size)
 
         # Resume desktop: long-press BACK discarded, then short-press BACK restores SWAP -> radio
@@ -556,6 +569,12 @@ class FsxR12Tests(unittest.TestCase):
         self.assertEqual(m.read_u32(m.syms["fsx_capture_pending"]), 0)
         for addr, size, expected in saved_regions:
             self.assertEqual(bytes(m.mu.mem_read(addr, size)), expected, f"SWAP region {addr:#x} mismatch")
+        self.assertEqual(bytes(m.mu.mem_read(0x609682C0, 256)), b2_probe_before,
+                         "B2 waterfall history must remain unchanged across BACK.")
+        if entry_id & SWAP_HEADER_MODE_LEAN:
+            for addr in (FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR):
+                self.assertEqual(bytes(m.mu.mem_read(addr, FB_BYTES)), b"\x00" * FB_BYTES,
+                                 f"Lean BACK return must clear framebuffer {addr:#x}.")
 
     def test_06_r12_2_2_20_forced_back_roundtrips_constant_pool_and_stack(self) -> None:
         m = R9Machine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=True)

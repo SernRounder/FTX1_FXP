@@ -67,10 +67,13 @@ COLD_CODE_START = 0x6052C670
 COLD_REGION_END = 0x6052F14A
 COLD_CODE_MIN_FREE = 512
 COLD_META_OFFSET = 256
-COLD_PAYLOAD_OFFSET = 4096
+COLD_PAYLOAD_OFFSET = 2048
 COLD_META_MAGIC = 0x31444346  # "FCD1"
-COLD_META_VERSION = 1
+COLD_META_VERSION = 2
 SWAP_DATA_OFFSET = 0x4000
+SWAP_A_TAIL_FILE_OFFSET = SWAP_DATA_OFFSET + 0x60000 + 0xC0000 + 3 * 0xBB800
+A_TAIL_START = 0x609EBE30
+A_TAIL_CANARY = 0x609FFFF0
 
 SENDER_SITE = 0x604128B0
 ROOT_SITE = 0x60443AE8
@@ -529,6 +532,9 @@ def verify_soft_float_elf(elf_path: Path) -> None:
 
 def compile_fsx_r9(v3_module_crc: int, font_service_offset: int,
                    shell_service_offset: int) -> Path:
+    swap_lean = os.environ.get("FSX_SWAP_LEAN", "1")
+    if swap_lean not in ("0", "1"):
+        raise ValueError("FSX_SWAP_LEAN must be 0 or 1")
     TMP.mkdir(parents=True, exist_ok=True)
     hooks = TMP / "hooks.o"
     vfp = TMP / "vfp.o"
@@ -551,6 +557,7 @@ def compile_fsx_r9(v3_module_crc: int, font_service_offset: int,
     ]
     run(*common_c_flags,
         "-DFSX_DLY_TSK=0x604797C8", f"-DFSX_LANG={lang_value}",
+        f"-DFSX_SWAP_LEAN={swap_lean}",
         f"-DFSX_V3_MODULE_FILE_CRC=0x{v3_module_crc:08X}u",
         f"-DFSX_V3_FONT_SERVICE_OFFSET=0x{font_service_offset:08X}u",
         f"-DFSX_V3_SHELL_SERVICE_OFFSET=0x{shell_service_offset:08X}u",
@@ -823,6 +830,7 @@ def main() -> None:
     symbols = elf.symbols()
     code_addr, code = elf.section(".stub_payload")
     second_code_addr, second_code = elf.section(".second_payload")
+    ext_code_addr, ext_code = elf.section(".second_ext_payload")
     max_sz = MAX_CODE_END - TAIL[0]
     assert code_addr == TAIL[0] and code_addr + len(code) <= MAX_CODE_END, (
         f"FSX-R9 code/data {code_addr:#x}+{len(code):#x} exceeds {MAX_CODE_END:#x}"
@@ -833,16 +841,24 @@ def main() -> None:
     assert second_code_addr == COLD_CODE_START and cold_code_free >= COLD_CODE_MIN_FREE, (
         f"FSX cold code leaves only {cold_code_free} B; {COLD_CODE_MIN_FREE} B required"
     )
-    assert len(second_code) <= SWAP_DATA_OFFSET - COLD_PAYLOAD_OFFSET
+    assert ext_code_addr == A_TAIL_START and ext_code_addr + len(ext_code) <= A_TAIL_CANARY, (
+        f"Temporary animation code {ext_code_addr:#x}+{len(ext_code):#x} overlaps A-tail guard"
+    )
+    cold_payload_size = len(second_code) + len(ext_code)
+    assert cold_payload_size <= SWAP_DATA_OFFSET - COLD_PAYLOAD_OFFSET
     print(f"FSX-v3 .stub_payload: {len(code)} / {max_sz} B, free={max_sz - len(code)} B")
-    print(f"FSX-v3 cold code: {len(second_code)} / {cold_code_capacity} B, free={cold_code_free} B")
+    print(f"FSX-v3 cold code: {len(second_code)} / {cold_code_capacity} B, free={cold_code_free} B; "
+          f"A-tail extension={len(ext_code)} B; SWAP payload={cold_payload_size} B")
 
     # Keep the linked cold code in SWAP.BIN's reserved pre-region area. The SFL
     # keeps the original image bytes at COLD_REGION_START..COLD_REGION_END.
     cold_crc32 = zlib.crc32(second_code) & 0xFFFFFFFF
+    cold_ext_crc32 = zlib.crc32(ext_code) & 0xFFFFFFFF
     code_image = bytearray(code)
     for name, value in (("cold_expected_size", len(second_code)),
-                        ("cold_expected_crc", cold_crc32)):
+                        ("cold_expected_crc", cold_crc32),
+                        ("cold_expected_ext_size", len(ext_code)),
+                        ("cold_expected_ext_crc", cold_ext_crc32)):
         address = symbols[name] & ~1
         offset = address - code_addr
         assert code_addr <= address and offset + 4 <= len(code_image), (
@@ -854,9 +870,12 @@ def main() -> None:
         struct.pack_into("<I", code_image, offset, value)
     code = bytes(code_image)
     swap_blob = bytearray(swap_dst.read_bytes())
-    meta = struct.pack("<4I", COLD_META_MAGIC, COLD_META_VERSION, len(second_code), cold_crc32)
+    meta = struct.pack("<6I", COLD_META_MAGIC, COLD_META_VERSION, len(second_code),
+                       cold_crc32, len(ext_code), cold_ext_crc32)
     swap_blob[COLD_META_OFFSET:COLD_META_OFFSET + len(meta)] = meta
     swap_blob[COLD_PAYLOAD_OFFSET:COLD_PAYLOAD_OFFSET + len(second_code)] = second_code
+    swap_blob[COLD_PAYLOAD_OFFSET + len(second_code):
+              COLD_PAYLOAD_OFFSET + cold_payload_size] = ext_code
     swap_dst.write_bytes(swap_blob)
     shutil.copy2(swap_dst, fixture_dir / "SWAP.BIN")
     sd_items["SWAP.BIN"].update({
@@ -868,6 +887,10 @@ def main() -> None:
             "payload_offset": COLD_PAYLOAD_OFFSET,
             "size": len(second_code),
             "crc32": f"0x{cold_crc32:08X}",
+            "ext_address": f"0x{ext_code_addr:08X}",
+            "ext_size": len(ext_code),
+            "ext_crc32": f"0x{cold_ext_crc32:08X}",
+            "total_payload_size": cold_payload_size,
         },
     })
     print(f"Stored cold code in SWAP.BIN: {len(second_code)} B (CRC32={cold_crc32:08X})")
@@ -1046,7 +1069,7 @@ def main() -> None:
     out_sfl.write_bytes(result_sfl)
     sfl_hash = sha256(result_sfl)
     build_date = resolve_build_date()
-    variant = f"FSX-v3-{BUILD_LANG.upper()}"
+    variant = f"FSX-v3.1.3a-{BUILD_LANG.upper()}"
     build_id_path = SD_UI / "BUILD.ID"
     build_id = f"{sfl_hash}\n{variant} {build_date}\n".encode("ascii")
     build_id_path.write_bytes(build_id)
@@ -1067,6 +1090,8 @@ def main() -> None:
         "second_code_capacity": cold_code_capacity,
         "second_code_free_bytes": cold_code_free,
         "second_code_min_free_bytes": COLD_CODE_MIN_FREE,
+        "second_code_ext_size": len(ext_code),
+        "second_code_total_payload_size": cold_payload_size,
         "cold_code": {
             "image_region": {"start": f"0x{COLD_REGION_START:08X}",
                               "end_exclusive": f"0x{COLD_REGION_END:08X}",
@@ -1079,6 +1104,10 @@ def main() -> None:
             "swap_payload_offset": COLD_PAYLOAD_OFFSET,
             "swap_payload_size": len(second_code),
             "swap_payload_crc32": f"0x{cold_crc32:08X}",
+            "swap_ext_payload_size": len(ext_code),
+            "swap_ext_payload_crc32": f"0x{cold_ext_crc32:08X}",
+            "swap_total_payload_size": cold_payload_size,
+            "ext_runtime_address": f"0x{ext_code_addr:08X}",
         },
         "output": {
             "sfl": str(out_sfl),
@@ -1095,7 +1124,7 @@ def main() -> None:
         "exact_diff_vs_v2_dev": diff_ranges,
         "font_atlas": fxf_meta,
         "v3": {
-            "platform_version": "0x00030102",
+            "platform_version": "0x00030103",
             "abi_version": "0x0301",
             "runtime_module": runtime_meta,
             "demo_app": demo3_meta,

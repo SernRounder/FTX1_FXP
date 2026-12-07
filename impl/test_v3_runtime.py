@@ -415,10 +415,13 @@ class V3RuntimeTests(unittest.TestCase):
     def test_loader_rejects_module_file_crc_mismatch(self) -> None:
         machine = R9Machine()
         swap = machine.vfs["SWAP.BIN"]
-        magic, version, size, crc = struct.unpack_from("<4I", swap, 0x100)
-        cold = swap[0x1000:0x1000 + size]
-        self.assertEqual((magic, version, len(cold)), (0x31444346, 1, size))
+        magic, version, size, crc, ext_size, ext_crc = struct.unpack_from("<6I", swap, 0x100)
+        cold = swap[0x800:0x800 + size]
+        ext = swap[0x800 + size:0x800 + size + ext_size]
+        self.assertEqual((magic, version, len(cold)), (0x31444346, 2, size))
         self.assertEqual(zlib.crc32(cold) & 0xFFFFFFFF, crc)
+        self.assertEqual(zlib.crc32(ext) & 0xFFFFFFFF, ext_crc)
+        self.assertLessEqual(0x800 + size + ext_size, 0x4000)
         machine.mu.mem_write(0x6052C670, cold)
         good = bytearray(self.module)
         machine.vfs_ui["FSX.ftx1sys"] = bytes(good)
@@ -434,7 +437,7 @@ class V3RuntimeTests(unittest.TestCase):
         ), 0)
 
     def test_min_platform_v301_package_accepted_on_v312_platform(self) -> None:
-        """Packages built with older min_platform values run on the 0x00030102 platform."""
+        """Packages built with older min_platform values run on the 0x00030103 platform."""
         tmp = ROOT / "tmp" / "v3-runtime"
         tmp.mkdir(parents=True, exist_ok=True)
         source = tmp / "compat_v301.c"
@@ -445,8 +448,8 @@ class V3RuntimeTests(unittest.TestCase):
             '#include "fsx_v3_api.h"\n'
             'int app_main(const fsx_v3_ctx *k) {\n'
             '  if (k->abi_version != 0x0301u) return -1;\n'
-            '  if (k->platform_version != 0x00030102u) return -2;\n'
-            '  if (k->sys.platform_version() != 0x00030102u) return -3;\n'
+            '  if (k->platform_version != 0x00030103u) return -2;\n'
+            '  if (k->sys.platform_version() != 0x00030103u) return -3;\n'
             '  return 31;\n'
             '}\n', encoding="ascii")
         subprocess.run([
@@ -472,7 +475,7 @@ class V3RuntimeTests(unittest.TestCase):
         )
         for min_ver, expected_rc in ((0x00030000, 31), (0x00030001, 31),
                                      (0x00030100, 31), (0x00030101, 31),
-                                     (0x00030102, 31), (0x00030103, 0xFFFFFFFF)):
+                                     (0x00030103, 31), (0x00030104, 0xFFFFFFFF)):
             mu, _state = self._machine(code, bss, entry | int(thumb), with_rom=True)
             hdr = bytearray(mu.mem_read(HEADER_ADDR, pack.APP_HEADER_BYTES))
             struct.pack_into("<I", hdr, 24, min_ver)

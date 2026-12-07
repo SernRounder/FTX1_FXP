@@ -44,9 +44,11 @@ def main() -> None:
     assert "FSX.LOG" not in m.vfs_ui, "Legacy UI\\FSX.LOG must not be written!"
     assert "FSX.LOG" in m.vfs, "Unified I:\\FTX-1\\APP\\FSX.LOG missing!"
     lines = m.vfs["FSX.LOG"].decode("utf-8").splitlines()
-    assert len(lines) == 2, f"Expected rotate + PNG log (2 lines), got {len(lines)}: {lines}"
+    assert len(lines) == 3, f"Expected rotate + entry timing + PNG log (3 lines), got {len(lines)}: {lines}"
     assert "[INFO][I_LOG_ROTATE][CORE] - | prev_size=65540" in lines[0], lines[0]
-    assert "[INFO][I_PNG_CFG][CAP] CAPTURE.CFG | CAPTURE.CFG PNG option ignored; BMP capture only" in lines[1], lines[1]
+    assert "[INFO][I_SWAP_TIMING][SWAP] enter | " in lines[1], lines[1]
+    assert "swap_mode=full" in lines[1] or "swap_mode=lean" in lines[1], lines[1]
+    assert "[INFO][I_PNG_CFG][CAP] CAPTURE.CFG | CAPTURE.CFG PNG option ignored; BMP capture only" in lines[2], lines[2]
     for ln in lines:
         assert LINE_RE.match(ln), f"Format regex failed: {ln!r}"
 
@@ -64,11 +66,11 @@ def main() -> None:
     m.max_delays = 100_000
     m.call_thumb(m.mod_syms["launch_plugin_with_anim"], 0, count=1_000_000_000)
     lines2 = m.vfs["FSX.LOG"].decode("utf-8").splitlines()
-    assert len(lines2) == 3, f"Expected 3 lines, got {lines2}"
-    assert "[WARN][E_APP_HDR][SHELL] BADCRC.FXA | BADCRC.FXA: v3 CRC mismatch" in lines2[2], lines2[2]
-    assert LINE_RE.match(lines2[2]), f"Format regex failed: {lines2[2]!r}"
+    assert len(lines2) == 4, f"Expected 4 lines including platform timing, got {lines2}"
+    assert "[WARN][E_APP_HDR][SHELL] BADCRC.FXA | BADCRC.FXA: v3 CRC mismatch" in lines2[3], lines2[3]
+    assert LINE_RE.match(lines2[3]), f"Format regex failed: {lines2[3]!r}"
 
-    print("PASS verify_04_fsx_log_unified: 3 lines verified in I:\\FTX-1\\APP\\FSX.LOG with rotation & regex")
+    print("PASS verify_04_fsx_log_unified: 4 lines verified in I:\\FTX-1\\APP\\FSX.LOG with timing, rotation & regex")
 
 
 if __name__ == "__main__":

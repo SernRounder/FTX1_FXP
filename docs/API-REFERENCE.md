@@ -1,6 +1,6 @@
-# FSX v3.1.2 API 参考（由 `apps/fsx_v3_api.h` 生成）
+# FSX v3.1.3 API 参考（由 `apps/fsx_v3_api.h` 生成）
 
-本页逐项解析 `apps/fsx_v3_api.h`（ABI `0x0301`，当前平台 `0x00030102`，兼容 `min_platform >= 0x00030001`）中的函数指针。函数签名与参数来自头文件；返回语义、能力和实现提示依据 `impl/fsx_v3_module.c` 归纳。未由源码确定的线程安全或时间上限明确标为未保证/待实测。
+本页逐项解析 `apps/fsx_v3_api.h`（ABI `0x0301`，当前平台 `0x00030103`，兼容 `min_platform >= 0x00030001`）中的函数指针。函数签名与参数来自头文件；返回语义、能力和实现提示依据 `impl/fsx_v3_module.c` 归纳。未由源码确定的线程安全或时间上限明确标为未保证/待实测。
 
 ## 全局错误码
 
@@ -1304,6 +1304,6 @@ v3.0.1 新增 RSPI2 800-bin 频谱采集环（4 槽，位于 AD 保留区），�
 
 ## ABI 说明
 
-头文件声明 ABI `0x0301`、平台版本 `0x00030102`（v3.1.2，兼容 `min_platform` 不高于 `0x00030102` 且 ABI 为 `0x0301` 的包），采用原地修订的子表布局并全部末尾保留 `reserved[]` 槽位（`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`）。旧 `0x0300` 应用须使用 `0x0301` 头文件重新编译。应用入口应核验 `abi_version`、`struct_size`、`platform_version` 与所需能力后再调用。
+头文件声明 ABI `0x0301`、平台版本 `0x00030103`（v3.1.3，兼容 `min_platform` 不高于 `0x00030103` 且 ABI 为 `0x0301` 的包），采用原地修订的子表布局并全部末尾保留 `reserved[]` 槽位（`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`）。旧 `0x0300` 应用须使用 `0x0301` 头文件重新编译。应用入口应核验 `abi_version`、`struct_size`、`platform_version` 与所需能力后再调用。
 
 **Evidence:** `apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_TX_API_VERSION/FSX_V3_PLATFORM_VERSION`, `fsx_v3_ctx`, static ABI assertions; [A].

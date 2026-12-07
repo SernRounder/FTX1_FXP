@@ -33,5 +33,17 @@ SECTIONS
     ASSERT((__fsx_second_end - __fsx_second_start) <= 0x2ADA,
            "Cold code exceeds the SWAP.BIN reserved payload or original image window")
 
+    . = 0x609EBE30;
+    __fsx_second_ext_start = .;
+    .second_ext_payload : {
+        KEEP(*(.second_code_ext))
+        KEEP(*(.second_code_ext.*))
+        KEEP(*(.second_rodata_ext))
+        KEEP(*(.second_rodata_ext.*))
+    }
+    __fsx_second_ext_end = .;
+    ASSERT(__fsx_second_ext_end <= 0x609FFFF0,
+           "FSX temporary extension overlaps the A-tail guard")
+
     /DISCARD/ : { *(.comment) *(.note*) *(.eh_frame*) *(.ARM.extab*) *(.ARM.exidx*) *(.ARM.attributes) }
 }

@@ -20,6 +20,15 @@ from v3_test_support import install_v3_rom_stubs  # noqa: E402
 APP_LOAD_ADDR = 0x607E8B40
 
 
+def _assert_no_hang_log(machine: R9Machine, label: str) -> None:
+    lines = machine.vfs.get("FSX.LOG", b"").decode("utf-8", errors="replace").splitlines()
+    assert lines and all("I_SWAP_TIMING" in line for line in lines), (
+        f"{label} must produce only the required platform timing records: {lines}"
+    )
+    log = "\n".join(lines)
+    assert "E_HANG_BACK" not in log, f"{label} must not log E_HANG_BACK"
+
+
 def _register_desktop_slot0(machine: R9Machine, filename: str, pkg: bytes) -> None:
     for k in list(machine.vfs):
         if k.upper().endswith(".FXA") or k.upper().endswith(".FTX1APP"):
@@ -94,7 +103,7 @@ def main() -> None:
     assert state1["long_sent"], "Healthy test did not inject LONG_PRESS"
     assert not m1.shutdown_called, "Healthy app BACK LONG_PRESS must not reboot when heartbeat advances!"
     assert m1.read_u32(m1.syms["fsx"] + 0x124) == 0, "Healthy app did not return to desktop on BACK"
-    assert "FSX.LOG" not in m1.vfs, "Healthy app LONG_PRESS must NOT write E_HANG_BACK to FSX.LOG!"
+    _assert_no_hang_log(m1, "Healthy app LONG_PRESS")
 
     # 1b. HANDLES_BACK apps receive PRESS/RELEASE but never receive LONG_PRESS.  Drain
     #     again after exit_requested so a queued LONG_PRESS cannot be hidden.
@@ -155,7 +164,7 @@ def main() -> None:
     assert mh.read_u32(0x609FA900) == 0, "LONG_PRESS must not be delivered to a HANDLES_BACK app"
     assert mh.read_u32(0x609FA904) == 2, "HANDLES_BACK app must receive both BACK PRESS events"
     assert mh.read_u32(0x609FA908) == 1, "HANDLES_BACK app must receive BACK RELEASE"
-    assert "FSX.LOG" not in mh.vfs, "Healthy HANDLES_BACK app must not write E_HANG_BACK"
+    _assert_no_hang_log(mh, "Healthy HANDLES_BACK app")
 
     # 2. Soft-hang app (delay_ticks(1) loop ignoring exit_requested): wait 2 seconds.
     soft_pkg = _build_inline_v3_pkg(
@@ -197,7 +206,7 @@ def main() -> None:
     assert 195 <= state2["ticks"] - 12 <= 205, (
         f"Expected ~200-tick BACK grace period, got {state2['ticks'] - 12}"
     )
-    assert "FSX.LOG" not in m2.vfs, "Soft-hang grace expiry must NOT log E_HANG_BACK!"
+    _assert_no_hang_log(m2, "Soft-hang grace expiry")
 
     # 3. Non-delay loop (present + sd_fwrite only): progress proves it is healthy.
     nodelay_pkg = _build_inline_v3_pkg(
@@ -257,7 +266,7 @@ def main() -> None:
         f"back_pending={m3.read_u32(m3.syms['fsx_back_pending'])}, state={state3}"
     )
     assert m3.read_u32(m3.syms["fsx"] + 0x124) == 0, "Healthy no-delay app did not return to desktop"
-    assert "FSX.LOG" not in m3.vfs, "Healthy no-delay exit must NOT log E_HANG_BACK!"
+    _assert_no_hang_log(m3, "Healthy no-delay exit")
 
     print(
         f"PASS verify_03_back_hang_3s: healthy_ticks={state1['ticks']} (clean return), "

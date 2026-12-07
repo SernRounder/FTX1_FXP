@@ -1,6 +1,6 @@
 # FSX v3 测试与验证指南
 
-本文档说明 FSX v3.1.2 仓库的离线测试分层、依赖环境、可移植环境变量、完整流水线与单项测试运行方式、变异检查机制，以及新增测试的规范。
+本文档说明 FSX v3.1.3 仓库的离线测试分层、依赖环境、可移植环境变量、完整流水线与单项测试运行方式、变异检查机制，以及新增测试的规范。
 
 ---
 
@@ -13,6 +13,8 @@
 | **platform** | `impl/run_tests.py platform`、`impl/contract_checks/*.py`、`impl/mutation_checks.py` | 固件构建、空间与 ABI 边界、23 处补丁点与双向反汇编解码、前 `0x2B40` 字节不变、SWAP/B1/FB2/AD 内存隔离、BACK 分级退出与停发、2 并发文件与统一 FAT 语义（`stat`/`rename`/`remove`/`rmdir`/`mkdir`）、路径归一/格式/长度检查与 UI 写入回归、退出字体/图标恢复、RTOS 同步与唤醒、ROM 签名安全降级、TX 状态机与 30 s 租约钳位、故障变异 | 触及固件、启动、SWAP、安全隔离或发射路径时的必过门槛 |
 | **apps** | `impl/run_tests.py apps`、`apps/test_probe_unicorn.py`、`apps/ft8/test_ft8_v3_host.py` | 内置应用（DEMO/DEMO3/CUBE3D/FREQHUD/SYSINFO/AUDIOCAP/DMRDIAG/TOUCHCAL/VFPBENCH）、`PROBE`、实机测试应用（含 `RATEPROBE` 文件写入与实时基准）及第三方/移植应用容器与离线仿真 | 应用层与 UI 改动回归 |
 | **实机（HIL）** | 实机刷写与面板/按键/RF 测试 | 真实电台 LCD 时序、触摸校准、音频 DMA 真实采样率、UART E8/F8 物理波特率与链路握手、RSPI2 频谱流、发射链路与看门狗恢复 | 离线仿真不能替代的实机确认项 |
+
+v3.1.3 平台门槛还须覆盖 lean SWAP 的 B0/B1 保存、五块帧缓冲清零、B2 不变、首帧回绘后开层、签名不匹配 full 回退、分区 CRC 合成与 B0/B1 交还前复核、分区内顺序 I/O、动画坏帧边界及进入/退出计时。`FSX_SWAP_LEAN=0` 必须单独构建并运行完整 SWAP 回归。发布流水线需要显式提供官方 DISPLAY、中文与英文 DISPLAY 基线、字体和工具链；缺少任一项或出现 `SKIP` 都不是通过。[A]
 
 另外还提供两个快捷子集：
 - `smoke`（`impl/run_tests.py smoke`）：18 项关键冒烟用例与静态审计（`impl/audit_r9.py`）。
@@ -114,7 +116,7 @@ bash -c 'ulimit -v 16000000; python3 impl/contract_checks/b2a/verify_b2a.py'
 3. 运行对应的目标测试用例，并**断言该用例必然失败且输出匹配的错误信息**。只有故障成功注入且被目标测试抓到，`MUTATION_RESULT` 的 `caught` 才为 `true`。
 
 主要新增测试与变异条目：
-- `test_min_platform_v301_package_accepted_on_v312_platform`（`platform`）：验证 `min_platform=0x00030001`（及 `0x00030000`）旧应用包在 `0x00030102` 平台无需重编译即可通过装载与运行。
+- `test_min_platform_v301_package_accepted_on_v312_platform`（`platform`）：验证 `min_platform=0x00030001`（及 `0x00030000`）旧应用包在 `0x00030103` 平台无需重编译即可通过装载与运行。
 - `test_v31_v31test_files_page_sequence_and_normalization`（`platform`）：完整重演 `V31TEST` 文件页操作顺序与大小写/分隔符规范化、跨目录移动及空目录删除。
 - `test_v31_exit_without_close_recovers_font_and_icons`（`platform`）+ `w2d-exit-resource-recovery` 变异：验证遗留打开文件及未缓存字形读取后退出可正常回收句柄并恢复桌面字库与图标。
 - `test_contract_A2_path_normalization_and_ui_write`（`platform`）：验证 UI 文件可写、SWAP 可读及超长路径仍被拒绝；平台不拦截系统路径写入。

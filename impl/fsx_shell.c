@@ -856,31 +856,32 @@ static uint32_t choose_v3_language(const fsx_v3_app_header_t *header,
     return 1u;
 }
 
-static uint32_t scan_v3_plugin_metadata(void *fp, const char *filename,
+static uint32_t scan_v3_plugin_metadata(const fsx_v3_app_header_t *header,
+                                        uint32_t file_size, const char *filename,
                                         plugin_entry_t *entry)
 {
-    fsx_v3_app_header_t header;
     const char *reason = "v3 app header";
     char display_name[32];
     uint32_t selected_lang = FSX_LANG_EN;
-    if (!entry || !read_v3_app_header(fp, &header, &reason)) {
+    if (!entry || !header ||
+        !validate_v3_app_header(header, file_size, &reason)) {
         set_reject_reason(filename, reason);
         return 0u;
     }
-    choose_v3_language(&header, display_name, &selected_lang);
+    choose_v3_language(header, display_name, &selected_lang);
     for (uint32_t i = 0u; i < sizeof(*entry); ++i)
         ((uint8_t *)entry)[i] = 0u;
     sh_copy_cstr(entry->filename, filename, sizeof(entry->filename));
     sh_copy_cstr(entry->display_name, display_name, sizeof(entry->display_name));
-    entry->code_size = header.code_size;
-    entry->bss_size = header.bss_size;
-    entry->icon_size = header.icon_size;
-    entry->icon_offset = header.icon_offset;
-    entry->language_bitmap = header.language_bitmap;
+    entry->code_size = header->code_size;
+    entry->bss_size = header->bss_size;
+    entry->icon_size = header->icon_size;
+    entry->icon_offset = header->icon_offset;
+    entry->language_bitmap = header->language_bitmap;
     entry->selected_lang = selected_lang;
     entry->version = FSX_V3_ABI_VERSION;
-    entry->flags = (uint16_t)header.flags;
-    entry->has_icon = (uint8_t)(header.icon_size != 0u);
+    entry->flags = (uint16_t)header->flags;
+    entry->has_icon = (uint8_t)(header->icon_size != 0u);
     entry->valid = 1u;
     return 1u;
 }
@@ -980,30 +981,45 @@ void scan_sd_plugins(void)
         if (!fp)
             continue;
 
-        char file_magic[4];
-        uint32_t magic_got = CALL(uint32_t (*)(void *, uint32_t, uint32_t, void *), FAT_FREAD)(
-            file_magic, 1u, sizeof(file_magic), fp);
-        (void)CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, 0);
-        if (magic_got != sizeof(file_magic)) {
+        fsx_v3_app_header_t header;
+        uint32_t header_got = CALL(uint32_t (*)(void *, uint32_t, uint32_t, void *), FAT_FREAD)(
+            &header, 1u, sizeof(header), fp);
+        if (header_got < 4u) {
             (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
             set_reject_reason(filename, ui_text(FSX_UI_FILE_HEADER_SHORT));
             continue;
         }
-        if (sh_bytes_equal4(file_magic, "FXV3")) {
+        if (sh_bytes_equal4(header.magic, "FXV3")) {
             plugin_entry_t candidate;
-            uint32_t accepted = scan_v3_plugin_metadata(fp, filename, &candidate);
+            uint32_t file_size = 0u;
+            uint32_t accepted = 0u;
+            uint32_t file_size_ready = 0u;
+            if (header_got == sizeof(header)) {
+                if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, 2) == 0) {
+                    int32_t measured = CALL(int32_t (*)(void *), FAT_FTELL)(fp);
+                    if (measured >= 0) {
+                        file_size_ready = 1u;
+                        file_size = (uint32_t)measured;
+                        accepted = scan_v3_plugin_metadata(&header, file_size, filename, &candidate);
+                    }
+                }
+            }
+            if (header_got == sizeof(header) && file_size_ready == 0u)
+                set_reject_reason(filename, "FXV3 file size");
+            if (accepted == 0u && header_got != sizeof(header))
+                set_reject_reason(filename, ui_text(FSX_UI_FILE_HEADER_SHORT));
             (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
             if (accepted != 0u)
                 insert_sorted_plugin(&candidate, &count, &ignored);
             continue;
         }
-        if (sh_bytes_equal4(file_magic, "FXP2")) {
+        if (sh_bytes_equal4(header.magic, "FXP2")) {
             (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
             set_reject_reason(filename, ui_text(FSX_UI_V2_UNSUPPORTED));
             continue;
         }
         (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
-        if (sh_bytes_equal4(file_magic, "FXA1"))
+        if (sh_bytes_equal4(header.magic, "FXA1"))
             set_reject_reason(filename, ui_text(FSX_UI_V1_UNSUPPORTED));
         else
             set_reject_reason(filename, ui_text(FSX_UI_ERR_MAGIC));
@@ -2119,7 +2135,7 @@ void draw_about_screen(uint32_t page)
                 uint32_t used = n;
                 if (line_no == 1u) {
                     append_char(line, &used, ' ');
-                    append_text(line, &used, "FSX v3.1.2");
+                    append_text(line, &used, "FSX v3.1.3a");
                 } else if (line_no == 2u) {
                     append_char(line, &used, ' ');
                     append_text(line, &used, FSX_BUILD_DATE);

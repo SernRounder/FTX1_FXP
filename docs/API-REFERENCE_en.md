@@ -1,6 +1,6 @@
-# FSX v3.1.2 API Reference (generated from `apps/fsx_v3_api.h`)
+# FSX v3.1.3 API Reference (generated from `apps/fsx_v3_api.h`)
 
-This page documents each function pointer in `apps/fsx_v3_api.h` (ABI `0x0301`, platform `0x00030102`, compatible with `min_platform >= 0x00030001`). Signatures and parameter names come from the header; return semantics, capability gates, and implementation notes are derived from `impl/fsx_v3_module.c`. Thread safety and timing bounds not established by source are marked unspecified/unmeasured.
+This page documents each function pointer in `apps/fsx_v3_api.h` (ABI `0x0301`, platform `0x00030103`, compatible with `min_platform >= 0x00030001`). Signatures and parameter names come from the header; return semantics, capability gates, and implementation notes are derived from `impl/fsx_v3_module.c`. Thread safety and timing bounds not established by source are marked unspecified/unmeasured.
 
 ## Global error codes
 
@@ -1304,6 +1304,6 @@ v3.0.1 adds a 4-slot 800-bin RSPI2 spectrum capture ring (`FSX_V3_CAP_SCOPE`) in
 
 ## ABI notes
 
-The header declares ABI `0x0301` and platform version `0x00030102` (v3.1.2, compatible with ABI `0x0301` packages whose `min_platform` is at most `0x00030102`), using in-place table slots with trailing `reserved[]` arrays (`offsetof(fsx_v3_ctx, sys) == 556`, `offsetof(fsx_v3_ctx, scope) == 784`). Legacy `0x0300` apps must be recompiled against the `0x0301` header. Check `abi_version`, `struct_size`, `platform_version`, and `capabilities` before calling.
+The header declares ABI `0x0301` and platform version `0x00030103` (v3.1.3, compatible with ABI `0x0301` packages whose `min_platform` is at most `0x00030103`), using in-place table slots with trailing `reserved[]` arrays (`offsetof(fsx_v3_ctx, sys) == 556`, `offsetof(fsx_v3_ctx, scope) == 784`). Legacy `0x0300` apps must be recompiled against the `0x0301` header. Check `abi_version`, `struct_size`, `platform_version`, and `capabilities` before calling.
 
 **Evidence:** `apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_TX_API_VERSION/FSX_V3_PLATFORM_VERSION`, `fsx_v3_ctx`, static ABI assertions; [A].

@@ -57,10 +57,12 @@ COLD_CODE_START = 0x6052C670
 COLD_REGION_END = 0x6052F14A
 COLD_CODE_MIN_FREE = 512
 COLD_META_OFFSET = 256
-COLD_PAYLOAD_OFFSET = 4096
+COLD_PAYLOAD_OFFSET = 2048
 COLD_META_MAGIC = 0x31444346
-COLD_META_VERSION = 1
+COLD_META_VERSION = 2
 SWAP_DATA_OFFSET = 0x4000
+A_TAIL_START = 0x609EBE30
+A_TAIL_CANARY = 0x609FFFF0
 
 def run_sig_scan(cand: Path, manifest: Path, elf: Path, base: Path, out: Path,
                  plugin_source: Path | None = None) -> tuple[int, dict]:
@@ -331,14 +333,30 @@ def cold_code_image_audit(disp_sfl: Path, elf_path: Path, manifest_path: Path) -
 
     swap_path = SD_APP / "SWAP.BIN"
     swap = swap_path.read_bytes()
-    magic, version, size, crc = struct.unpack_from("<4I", swap, COLD_META_OFFSET)
+    magic, version, size, crc, ext_size, ext_crc = struct.unpack_from(
+        "<6I", swap, COLD_META_OFFSET)
     assert magic == COLD_META_MAGIC and version == COLD_META_VERSION
     assert 0 < size <= SWAP_DATA_OFFSET - COLD_PAYLOAD_OFFSET
-    assert COLD_PAYLOAD_OFFSET + size <= SWAP_DATA_OFFSET
+    assert 0 < ext_size <= SWAP_DATA_OFFSET - COLD_PAYLOAD_OFFSET - size
+    assert COLD_PAYLOAD_OFFSET + size + ext_size <= SWAP_DATA_OFFSET
     cold = swap[COLD_PAYLOAD_OFFSET:COLD_PAYLOAD_OFFSET + size]
+    ext = swap[COLD_PAYLOAD_OFFSET + size:COLD_PAYLOAD_OFFSET + size + ext_size]
     assert zlib.crc32(cold) & 0xFFFFFFFF == crc, "SWAP.BIN cold-code CRC32 mismatch"
+    assert zlib.crc32(ext) & 0xFFFFFFFF == ext_crc, "SWAP.BIN extension CRC32 mismatch"
     elf_cold = Elf32(elf_path).section(".second_payload")[1]
     assert cold == elf_cold, "SWAP.BIN cold code differs from the linked .second_payload"
+    elf_ext_addr, elf_ext = Elf32(elf_path).section(".second_ext_payload")
+    assert elf_ext_addr == A_TAIL_START and elf_ext == ext, (
+        "SWAP.BIN extension differs from the linked A-tail runtime payload"
+    )
+    assert elf_ext_addr + ext_size <= A_TAIL_CANARY, "A-tail extension overlaps its canary"
+    manifest_cold = manifest["cold_code"]
+    assert (manifest_cold["sfl_expected_size"] == size and
+            manifest_cold["sfl_expected_crc32"] == f"0x{crc:08X}" and
+            manifest_cold["swap_payload_size"] == size and
+            manifest_cold["swap_payload_crc32"] == f"0x{crc:08X}" and
+            manifest_cold["swap_ext_payload_size"] == ext_size and
+            manifest_cold["swap_ext_payload_crc32"] == f"0x{ext_crc:08X}")
     cold_capacity = COLD_REGION_END - COLD_CODE_START
     cold_free = cold_capacity - size
     assert cold_free >= COLD_CODE_MIN_FREE, (
@@ -357,6 +375,10 @@ def cold_code_image_audit(disp_sfl: Path, elf_path: Path, manifest_path: Path) -
         "cold_code_min_free_bytes": COLD_CODE_MIN_FREE,
         "cold_code_crc32": f"0x{crc:08X}",
         "cold_code_matches_elf": True,
+        "cold_extension_size": ext_size,
+        "cold_extension_crc32": f"0x{ext_crc:08X}",
+        "cold_extension_matches_elf": True,
+        "cold_payload_total_size": size + ext_size,
         "swap_data_offset": SWAP_DATA_OFFSET,
     }
 

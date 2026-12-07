@@ -69,6 +69,11 @@ fsx_root_sleep_return_hook:
     push {r0-r3, r12, lr}
     mrs r12, cpsr
     push {r12}
+    /* Poll the lean-SWAP redraw handoff from stock TID 64 context. */
+    sub sp, sp, #4
+    ldr r12, =fsx_root_redraw_progress
+    blx r12
+    add sp, sp, #4
     ldr r12, =fsx_key_state
     ldr r12, [r12]
     cmp r12, #3

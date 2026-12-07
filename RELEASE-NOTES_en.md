@@ -1,4 +1,22 @@
-# Release Notes: FSX v3.1.2
+# Release Notes: FSX v3.1.3a
+
+v3.1.3a keeps the DISPLAY platform version to `0x00030103` while keeping ABI `0x0301`. Lean SWAP still saves B0 and B1 in full, omits five framebuffers and the A tail, validates B0/B1 before handoff, disables VDC layers, clears all five framebuffers, and re-enables the layers after the stock UI redraws its first frame. A ROM-signature or screen-state mismatch, or a build with `FSX_SWAP_LEAN=0`, uses the original full eight-region SWAP. The 192 B header, region-table offsets, and fixed preallocation size remain unchanged; mode and mask use reserved high bits of `entry_id`. Timing logs now cover SWAP, animation, module/cold loading, and first-frame redraw. Real-device HIL remains pending; `main` will fast-forward only after HIL passes.
+
+## v3.1.3a urgent fixes
+
+- After the cold-code CRC passes, `load_cold_code()` now cleans D-cache, invalidates I-cache and branch prediction, and executes DSB/ISB before its first cold-code call. The extension, module, app, and clear-on-exit execution paths were audited for write, sync, then execute ordering.
+- The A-tail pool now begins at the 64-byte-aligned end of the cold extension, so app allocations cannot overlap live SWAP or exit-animation code.
+- R9Machine enables an executable-cache consistency model by default for first fetches from cold code, extension, module, and app regions, with ordering and I-cache mutations.
+
+## v3.1.3 changes
+
+- Lean SWAP keeps the same header, eight-entry region table, and fixed file offsets. It saves B0/B1, skips five framebuffers and the A tail, rechecks B0/B1 before returning to stock, and lets stock redraw the display while B2 spectrum/waterfall history stays intact.
+- High `entry_id` bits record mode and region mask. Unflagged v3.1.2 headers remain full-mode compatible; ROM-signature or screen-mode failure selects full SWAP.
+- Logs include SWAP read/write, CRC, seek, animation validation/playback, module/cold load, and first-frame redraw timings. Animation validation checks bounds and streams CRC without decoding each frame.
+- FXV3 scanning reads each app header once. The platform version is v3.1.3; ABI `0x0301` and operation-table offsets are unchanged.
+- Offline simulation and builds do not replace real-device HIL. Fast-forward `main` after HIL passes.
+
+# Historical release notes: FSX v3.1.2
 
 v3.1.2 merges FSX v3.1.0 with **BD8DIN v3.0.2**, including upstream firmware, RTOS, UART, SUB DIAL desktop, FT8/FT4/JS8, and CW Skimmer updates. The platform is `FSX_V3_PLATFORM_VERSION = 0x00030102` (`FSX v3.1.2`); the application and module **ABI remains `0x0301`**, and the default minimum compatible platform remains `0x00030001`. The first `0x2B40` DISPLAY bytes remain unchanged, with all 23 patch sites retained.
 

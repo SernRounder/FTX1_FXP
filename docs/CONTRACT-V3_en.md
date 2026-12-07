@@ -1,7 +1,7 @@
 # FSX v3 Platform Contract (CONTRACT-V3)
 
-- **Platform version:** `FSX_V3_PLATFORM_VERSION = 0x00030102` (FSX v3.1.2, ABI `0x0301`).
-- **Applicable baseline:** FSX v3.1.2 release sources (platform source, application SDK headers, and registered tests).
+- **Platform version:** `FSX_V3_PLATFORM_VERSION = 0x00030103` (FSX v3.1.3, ABI `0x0301`).
+- **Applicable baseline:** FSX v3.1.3 release sources (platform source, application SDK headers, and registered tests).
 - **Evidence levels:** `[A]` is directly established by source, headers, static assertions, or build manifests; `[B]` is corroborated by source and platform simulation tests; `[I]` is an inference from code boundaries or an item not yet confirmed on hardware.
 - **Status meanings:** **Implemented** means the current baseline contains an implementation for the stated guarantee; **Partially implemented** means this document identifies a boundary or execution gap; **Not implemented** means the interface or feature is currently unavailable. A platform simulation test passing does not constitute hardware validation.
 - **General app requirements:** Apps must check compatibility using `abi_version`, `platform_version`, capability bits, and each interface table's `struct_size` / `version`. They must not depend on memory layouts marked as implementation details or pass invalid pointers to platform interfaces.
@@ -121,7 +121,7 @@
 
 ### P2: FXV3 header and capability gating
 
-- The header is a 272 B little-endian structure, format version 2, ABI `0x0301`. The fixed-load flag is required, and the minimum platform version must not exceed `0x00030102` (packages targeting earlier floors such as `0x00030001` or `0x00030000` remain compatible). The platform validates header CRC, flags, address, capabilities, language fields, reserved fields, and related offsets; an invalid package does not enter `app_main()`. [A]
+- The header is a 272 B little-endian structure, format version 2, ABI `0x0301`. The fixed-load flag is required, and the minimum platform version must not exceed `0x00030103` (packages targeting earlier floors such as `0x00030001` or `0x00030000` remain compatible). The platform validates header CRC, flags, address, capabilities, language fields, reserved fields, and related offsets; an invalid package does not enter `app_main()`. [A]
 - Header metadata is used first for scanning; the full compatibility check occurs at app load. The current loader first stages code in B0, after which the runtime module rejects invalid packages. Thus, rejection before execution is guaranteed; rejection before copying is not. [A]
 - **Status: Implemented** (execution is gated; preflight before copying to B0 is not guaranteed). Evidence: format constants in `impl/fsx_v3_format.h`; `v3_app_header_valid()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_v3.V3FormatTests.test_bad_magic_and_header_crc_rejected`; `test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`; `test_v3.V3FormatTests.test_fixed_load_flag_is_required`. [B]
@@ -225,7 +225,7 @@
 ### A7: `dsp` interface
 
 - The DSP table remains reserved for compatibility, with `version` 0 and null reserved pointers. The platform does not declare `FSX_V3_CAP_DSP`; there are no callable DSP services. [A]
-- Apps may call DSP only when both the capability bit and table version indicate it is available. Do not use reserved slots in v3.1.2.
+- Apps may call DSP only when both the capability bit and table version indicate it is available. Do not use reserved slots in v3.1.3.
 - **Status: Implemented** (the contract goal is to report that DSP is unavailable). Evidence: `fsx_v3_dsp_api_t` in `apps/fsx_v3_api.h`; `populate_context()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`. [B]
 
@@ -279,7 +279,9 @@
 
 ### F4: SWAP missing, corrupted, or checksum failure
 
-- SWAP save/restore checks the header, region metadata, and CRCs for each region. On a restore-check failure, the platform does not continue with partially restored memory; it calls the stock reboot path. Invalid SWAP makes inactive framebuffer pools unavailable. [A]
+- SWAP keeps its fixed file size, 192 B header, and eight-entry region table; high `entry_id` bits record mode and the saved-region mask. Lean saves all of B0/B1 and omits FB0–FB4 and A-tail. Unflagged v3.1.2 headers mean full mode; compile-time or runtime signature/page mismatch also selects full. [A]
+- Save computes one CRC per saved region and combines them with `crc32_combine`; restore reads and verifies each region in order, then rechecks B0/B1 before handoff. On any restore-check failure, the platform does not continue with partially restored memory; it calls the stock reboot path. Lean return disables VDC layers and clears all five framebuffers; the layers reopen after the stock root completes its first frame, or after a bounded timeout with a timeout log. [A]
+- Entry and exit PMCCNTR timing are written as structured `FSX.LOG` lines only at SWAP-safe points. Invalid SWAP makes inactive framebuffer pools unavailable. [A]
 - **Status: Implemented.** Evidence: `swap_restore_on_temp()` / `swap_restore_reboot_fallback()` and SWAP region CRC checks in `impl/fsx.c`.
 - **Verification:** `test_fsx_r9.FSXR9FullTests.test_55_t7_1_swap_roundtrip_entry0_0x60443ae8`; `test_fsx_r9.FSXR9FullTests.test_57_t7_1_swap_fault_fallbacks`; `test_fsx_r9.FSXR9FullTests.test_65_r13c_bad_cold_code_crc_fails_closed_as_missing_swap`. [B]
 
@@ -330,9 +332,9 @@
 
 ### V1: Platform version
 
-- The platform version is `0x00030102`, FSX v3.1.2. Packages with ABI `0x0301` and `min_platform_version` at or below `0x00030102` (including `0x00030001` and `0x00030000`) are accepted without recompilation; packages with `min_platform_version` above `0x00030102` are incompatible and rejected. [A]
+- The platform version is `0x00030103`, FSX v3.1.3. Packages with ABI `0x0301` and `min_platform_version` at or below `0x00030103` (including `0x00030001` and `0x00030000`) are accepted without recompilation; packages with `min_platform_version` above `0x00030103` are incompatible and rejected. [A]
 - **Status: Implemented.** Evidence: `impl/fsx_v3_format.h`, `FSX_V3_PLATFORM_VERSION` in `apps/fsx_v3_api.h`, and `v3_app_header_valid()` in `impl/fsx_v3_module.c`.
-- **Verification:** `impl/contract_checks/verify_06_version_v20.py` (the script name is retained, and its asserted value is `0x00030102`); `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v312_platform`. [B]
+- **Verification:** `impl/contract_checks/verify_06_version_v20.py` (the script name is retained, and its asserted value is `0x00030103`); `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v312_platform`. [B]
 
 ### V2: ABI and structure layout
 
@@ -343,7 +345,7 @@
 
 ### V3: Contract revision rules
 
-- This contract defines guarantees for FSX v3.1.2. Without an ABI change, revisions must not tighten existing app obligations or revoke existing guarantees. An incompatible change requires an ABI upgrade, and the package-header check must reject incompatible apps. [A/I]
+- This contract defines guarantees for FSX v3.1.3. Without an ABI change, revisions must not tighten existing app obligations or revoke existing guarantees. An incompatible change requires an ABI upgrade, and the package-header check must reject incompatible apps. [A/I]
 - Apps should use platform version, ABI, and capability bits to determine available features; they must not infer compatibility from build date or unpublished memory characteristics.
 - **Status: Implemented** (compatibility gates are implemented; governance is handled in release review). Evidence: `v3_app_header_valid()` / `fsx_v3_module_entry()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`; `impl/contract_checks/verify_06_version_v20.py`. [B]
@@ -364,7 +366,7 @@
 
 ---
 
-## 9 | Known limitations in v3.1.2 and follow-up work
+## 9 | Known limitations in v3.1.3 and follow-up work
 
 - **Controlled transmit and CAT RPC interfaces:** capability bits and the `tx` table version are gated by the MAIN E8/F8 handshake. The platform sends a heartbeat every 400 ms and automatically renews according to `max_lease_ms`; generic `tx.start()` defaults 0 to 30,000 ms and clamps nonzero values to the 30,000 ms hard cap. `radio.cat_rpc()` (blocking only `PB`) forwards directly to stock `stock_cat_dispatch()` without filtering configuration/EEPROM-writing commands such as `EX`. BACK sets the pending-exit state; unified stop cleanup runs when the app returns, and an app that does not return within the BACK grace period enters the forced-reboot fallback. On-radio link behavior remains to be verified. See `docs/TX-API_en.md` for calls. [A/I]
 - **No MMU isolation:** the platform does not switch to isolated app page tables. Runtime protection for X2/X3 relies on audits and cannot constrain arbitrary native code. [A]

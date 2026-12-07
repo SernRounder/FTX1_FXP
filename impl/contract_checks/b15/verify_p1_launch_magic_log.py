@@ -21,7 +21,8 @@ def main() -> None:
         summary_zh="P1魔数日志测试", summary_en="P1 magic log test",
     )
 
-    # 1. Scan phase: unknown magic, FXA1, FXP2 must be rejected silently (no FSX.LOG)
+    # 1. Scan phase: unknown magic, FXA1, FXP2 are rejected without a package
+    # rejection record. Platform-entry timing is now required in FSX.LOG.
     m = R9Machine(skip_splash=True)
     m.vfs["BADMAG.ftx1app"] = b"BAD!" + b"\x00" * 300
     m.vfs["OLDV1.ftx1app"] = b"FXA1" + b"\x00" * 300
@@ -30,7 +31,9 @@ def main() -> None:
     fsx_base = m.syms["fsx"]
     assert m.read_u32(fsx_base + 0x5C) == 0, "Invalid packages must not enter plugin list"
     assert m.read_u32(fsx_base + 0x60) == 3, "Scanner must count 3 rejected packages"
-    assert "FSX.LOG" not in m.vfs, "Scanner phase must NOT write FSX.LOG"
+    scan_log = m.vfs.get("FSX.LOG", b"").decode("utf-8", errors="replace")
+    assert scan_log.count("I_SWAP_TIMING") == 1, "Platform entry timing must be logged once"
+    assert "E_APP_HDR" not in scan_log, "Scanner rejection must not create a package warning"
 
     # 2. Launch phase: valid package scanned into slot 0, then replaced with BAD!, FXA1, FXP2 before tap
     for fname, bad_bytes in (

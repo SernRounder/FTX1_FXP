@@ -124,6 +124,8 @@ VDC5_CHANGE_READ = 0x60416C98
 VDC5_LAYER_ENABLE = 0x60416CF8
 VDC5_LAYER_DISABLE = 0x60416D3C
 VDC5_COLOR_KEY = 0x60417050
+STOCK_REDRAW_ENTRY = 0x6044374C
+STOCK_PAGE_REFRESH = 0x604410D0
 STOCK_SHUTDOWN_EXEC = 0x6041445C
 STOCK_POWEROFF_EXEC = 0x60414468
 STOCK_ROOT_TARGET = 0x604B0BAC
@@ -159,6 +161,8 @@ CACHE_INV_ICACHE = 0x60402EFC
 FAT_MOUNT_FLAGS = 0x607C0078
 SNAPSHOT = 0x608AE9E0
 RADIO_INIT_BUF = 0x60935BB4
+RADIO_INIT_READY_ADDR = 0x607C07B4
+RADIO_INIT_PAGE_SIZE = 0x313
 UI_SCREEN_GUARD = 0x60939942
 B0_START = 0x607E8B40
 B0_SIZE = 0x000C0000
@@ -178,8 +182,12 @@ COLD_REGION_START = 0x6052C66A
 COLD_CODE_ADDR = 0x6052C670
 COLD_REGION_END = 0x6052F14A
 COLD_META_OFFSET = 256
-COLD_PAYLOAD_OFFSET = 4096
+COLD_PAYLOAD_OFFSET = 2048
 COLD_META_MAGIC = 0x31444346
+COLD_META_VERSION = 2
+SWAP_HEADER_MODE_LEAN = 0x40000000
+SWAP_HEADER_FLAGS_VALID = 0x80000000
+SWAP_HEADER_MASK_SHIFT = 16
 B2_START = 0x609682C0
 B2_END = 0x609682C0 + 531251
 
@@ -215,12 +223,20 @@ def verified_cold_code_from_swap(machine, swap_blob: bytes) -> bytes:
     """Validate the SWAP cold-code payload against the SFL-bound constants."""
     if len(swap_blob) < COLD_PAYLOAD_OFFSET:
         raise AssertionError("Cold-code SWAP fixture is truncated before its payload")
-    magic, version, size, crc = struct.unpack_from("<4I", swap_blob, COLD_META_OFFSET)
+    magic, version, size, crc, ext_size, ext_crc = struct.unpack_from(
+        "<6I", swap_blob, COLD_META_OFFSET)
     expected_size = machine.read_u32(machine.syms["cold_expected_size"])
     expected_crc = machine.read_u32(machine.syms["cold_expected_crc"])
+    expected_ext_size = machine.read_u32(machine.syms["cold_expected_ext_size"])
+    expected_ext_crc = machine.read_u32(machine.syms["cold_expected_ext_crc"])
     code = swap_blob[COLD_PAYLOAD_OFFSET:COLD_PAYLOAD_OFFSET + size]
-    if (magic != COLD_META_MAGIC or version != 1 or size != expected_size or crc != expected_crc
-            or len(code) != size or zlib.crc32(code) & 0xFFFFFFFF != crc):
+    ext_start = COLD_PAYLOAD_OFFSET + size
+    ext_code = swap_blob[ext_start:ext_start + ext_size]
+    if (magic != COLD_META_MAGIC or version != COLD_META_VERSION or size != expected_size
+            or crc != expected_crc or ext_size != expected_ext_size or ext_crc != expected_ext_crc
+            or len(code) != size or zlib.crc32(code) & 0xFFFFFFFF != crc
+            or len(ext_code) != ext_size or zlib.crc32(ext_code) & 0xFFFFFFFF != ext_crc
+            or ext_start + ext_size > SWAP_DATA_OFFSET):
         raise AssertionError("Cold-code SWAP fixture does not match the SFL-bound image")
     return code
 
@@ -229,15 +245,22 @@ def seed_verified_cold_code_for_isolated_api_test(machine, swap_blob: bytes) -> 
     """Provide direct API tests the verified post-loader image they call."""
     code = verified_cold_code_from_swap(machine, swap_blob)
     machine.mu.mem_write(COLD_CODE_ADDR, code)
+    _magic, _version, size, _crc, ext_size, _ext_crc = struct.unpack_from(
+        "<6I", swap_blob, COLD_META_OFFSET)
+    machine.mu.mem_write(A_TAIL_START,
+                         swap_blob[COLD_PAYLOAD_OFFSET + size:
+                                   COLD_PAYLOAD_OFFSET + size + ext_size])
     return code
 
 
 def plugin_launch_dcache_clean_calls(machine) -> list[tuple[int, int]]:
-    """Exclude cold-code and resident-module cleans from plugin-launch evidence."""
+    """Exclude platform cold-code, cold extension, and module cleans from launch evidence."""
+    cold_ext_size = machine.read_u32(machine.syms["cold_expected_ext_size"])
     return [
         (addr, size) for addr, size in machine.dcache_clean_calls
         if ((addr + size <= COLD_REGION_START or addr >= COLD_REGION_END) and
-            (addr + size <= 0x60904780 or addr >= 0x6091C780))
+            (addr + size <= 0x60904780 or addr >= 0x6091C780) and
+            (addr + size <= A_TAIL_START or addr >= A_TAIL_START + cold_ext_size))
     ]
 
 
@@ -389,6 +412,19 @@ class R9Machine:
         self.dcache_clean_calls: list[tuple[int, int]] = []
         self.dcache_inv_calls: list[tuple[int, int]] = []
         self.icache_inv_calls: list[tuple[int, int]] = []
+        self.cache_exec_records: list[dict[str, object]] = []
+        self.cache_exec_fetches: list[dict[str, object]] = []
+        self.cache_model_violation: str | None = None
+        self.cache_branch_predictor_invalidations = 0
+        ext_start = int(self.syms.get("__fsx_second_ext_start", A_TAIL_START)) & ~1
+        ext_end = int(self.syms.get("__fsx_second_ext_end", A_TAIL_START)) & ~1
+        self.cache_exec_regions = {
+            "cold_code": (COLD_CODE_ADDR, COLD_REGION_END),
+            "cold_extension": (ext_start, ext_end),
+            "v3_module": (0x60904780, 0x6091C780),
+            "v3_app": (B0_START, B0_START + B0_SIZE),
+        }
+        self._cache_region_hooks: dict[str, int] = {}
         self.touch_cal_calls: list[tuple[int, int]] = []
         self.e1_build_calls: list[tuple[int, int]] = []
         self.nor_erase_write_calls: list[int] = []
@@ -441,15 +477,19 @@ class R9Machine:
         self.fflush_calls: list[int] = []
         self.fwrite_calls: list[tuple[int, int, int, str, int]] = []
         self.fread_calls: list[tuple[int, int, int, int, str]] = []
+        self.fseek_calls: list[tuple[str, int, int, int, int]] = []
         self.open_modes: list[tuple[str, str]] = []
         self.wup_tsk_rc = 0
         self.fail_fwrite_after: int | None = None
+        self.fail_fwrite_path_after: tuple[str, int] | None = None
         self.fwrite_count = 0
+        self.fwrite_count_by_path: dict[str, int] = {}
         self.fflush_rc = 0
         self.fclose_rc = 0
         self.fwrite_oob_attempted = False
         self.fail_swap_save_open = False
         self.root_target_full_regs: dict[str, int] = {}
+        self.stock_page_refresh_calls: list[tuple[int, int, int, int, bytes]] = []
         self.rtc_bcd = bytes([0x26, 0x11, 0x28, 0x05, 0x01, 0x30, 0x00])
         self.rtc_get_calls = 0
 
@@ -458,10 +498,16 @@ class R9Machine:
         self.vector_writes: list[int] = []
         self.poweroff_called = False
         self.mu.hook_add(UC_HOOK_MEM_WRITE, self._on_write, begin=0x60400000, end=0x6040003F)
+        for region_name in ("cold_code", "cold_extension"):
+            start, end = self.cache_exec_regions[region_name]
+            if end > start:
+                self.mu.hook_add(UC_HOOK_MEM_WRITE, self._cache_model_guest_write,
+                                 begin=start, end=end - 1, user_data=region_name)
         hook_addrs = [
             SENTINEL_RET, SENDER_CONT, WUP_TSK, VDC5_CHANGE_READ, VDC5_LAYER_ENABLE,
             VDC5_LAYER_DISABLE, VDC5_COLOR_KEY, TOUCH_GET, TOUCH_CAL, DLY_TSK,
             STOCK_SHUTDOWN_EXEC, STOCK_POWEROFF_EXEC, STOCK_ROOT_TARGET, STOCK_TOUCH_SEND,
+            STOCK_PAGE_REFRESH,
             STOCK_TIME_US, STOCK_RTC_GET, CACHE_CLEAN_DCACHE, CACHE_INV_DCACHE, CACHE_INV_ICACHE,
             FAT_OPENDIR, FAT_READDIR, FAT_CLOSEDIR, FAT_MKDIR, FAT_RENAME, FAT_MOVE, FAT_REMOVE,
             FAT_FOPEN, FAT_FREAD, FAT_FWRITE,
@@ -506,6 +552,143 @@ class R9Machine:
 
     def _on_write(self, uc, access, address, size, value, user_data) -> None:
         self.vector_writes.append(address)
+
+    def _cache_model_guest_write(self, _uc, _access, address, size, value, region_name) -> None:
+        # The host-side FAT stub records file reads separately. This hook covers
+        # CPU stores that can modify resident cold/extension instructions.
+        if region_name == "cold_code" and (value & 0xFF) == 0xFF:
+            expect_exec = False  # clear_cold_code() fills the slot with 0xFF.
+        else:
+            expect_exec = True
+        self._cache_model_record_exec_write(
+            region_name, address, size, "guest-store", expect_exec=expect_exec)
+
+    def _cache_model_record_exec_write(self, region_name: str, address: int, size: int,
+                                       source: str, *, expect_exec: bool = True) -> None:
+        if size <= 0 or region_name not in self.cache_exec_regions:
+            return
+        region_start, region_end = self.cache_exec_regions[region_name]
+        start = max(address, region_start)
+        end = min(address + size, region_end)
+        if end <= start:
+            return
+        # A later write replaces the bytes in its interval, regardless of
+        # which file or guest store produced the older record. Retain only
+        # unaffected fragments so rejected/overwritten payloads cannot cause
+        # a stale cache hazard on a subsequent valid load at the same address.
+        remaining = []
+        for row in self.cache_exec_records:
+            if row["region"] != region_name:
+                remaining.append(row)
+                continue
+            old_start = int(row["start"])
+            old_end = int(row["end"])
+            if end <= old_start or start >= old_end:
+                remaining.append(row)
+                continue
+            if old_start < start:
+                left = dict(row)
+                left["end"] = start
+                remaining.append(left)
+            if end < old_end:
+                right = dict(row)
+                right["start"] = end
+                remaining.append(right)
+        self.cache_exec_records[:] = remaining
+        self.cache_exec_records.append({
+            "region": region_name, "start": start, "end": end,
+            "source": source, "expect_exec": expect_exec,
+            "dcache_clean": False, "icache_invalidated": False,
+            "first_fetch": False,
+        })
+        if region_name not in self._cache_region_hooks:
+            hook_start, hook_end = self.cache_exec_regions[region_name]
+            callback = lambda uc, pc, sz, ud, region=region_name: \
+                self._cache_model_instruction_fetch(uc, region, pc, sz)
+            self._cache_region_hooks[region_name] = self.mu.hook_add(
+                UC_HOOK_CODE, callback, begin=hook_start, end=hook_end - 1)
+
+    def _cache_model_fat_read(self, destination: int, size: int, filename: str) -> None:
+        upper = filename.replace("\\", "/").upper()
+        if size <= 0:
+            return
+        if destination == COLD_CODE_ADDR and upper.endswith("SWAP.BIN"):
+            self._cache_model_record_exec_write("cold_code", destination, size,
+                                                "SWAP.BIN:cold")
+        elif destination == A_TAIL_START and upper.endswith("SWAP.BIN"):
+            self._cache_model_record_exec_write("cold_extension", destination, size,
+                                                "SWAP.BIN:extension")
+        elif destination == 0x60904780 and upper.endswith("FSX.FTX1SYS"):
+            self._cache_model_record_exec_write("v3_module", destination, size,
+                                                "FSX.ftx1sys")
+        elif destination == B0_START and upper.endswith((".FTX1APP", ".FXA")):
+            self._cache_model_record_exec_write("v3_app", destination, size,
+                                                filename)
+
+    def _cache_model_dcache_clean(self, address: int, size: int) -> None:
+        end = address + size
+        for row in self.cache_exec_records:
+            if (not row["icache_invalidated"] and size > 0 and
+                    address <= int(row["start"]) and end >= int(row["end"])):
+                row["dcache_clean"] = True
+
+    def _cache_model_icache_invalidate(self, address: int, size: int) -> None:
+        global_invalidate = address == 0 and size == 0
+        end = address + size
+        if global_invalidate:
+            self.cache_branch_predictor_invalidations += 1
+        for row in self.cache_exec_records:
+            covered = (global_invalidate or
+                       (size > 0 and address <= int(row["start"]) and end >= int(row["end"])))
+            if covered and row["dcache_clean"]:
+                row["icache_invalidated"] = True
+        for region_name, hook in list(self._cache_region_hooks.items()):
+            fetch_pending = any(
+                row["region"] == region_name and row["expect_exec"] and
+                not row["first_fetch"]
+                for row in self.cache_exec_records
+            )
+            # Keep hooks for coherent payloads until the first instruction fetch,
+            # so the model verifies the write -> clean -> invalidate -> execute order.
+            if not fetch_pending:
+                self.mu.hook_del(hook)
+                del self._cache_region_hooks[region_name]
+
+    def _cache_model_instruction_fetch(self, uc, region_name: str,
+                                       address: int, _size: int) -> None:
+        matching = [row for row in self.cache_exec_records
+                    if row["region"] == region_name and row["expect_exec"] and
+                    int(row["start"]) <= address < int(row["end"])]
+        if not matching:
+            return
+        unsafe = next((row for row in matching
+                       if not row["dcache_clean"] or not row["icache_invalidated"]), None)
+        if unsafe is not None:
+            self.cache_model_violation = (
+                "I-cache execution hazard: first fetch from dirty executable bytes "
+                f"region={region_name} source={unsafe['source']} "
+                f"range=0x{int(unsafe['start']):08X}-0x{int(unsafe['end']):08X} "
+                f"pc=0x{address:08X} dcache_clean={bool(unsafe['dcache_clean'])} "
+                f"icache_invalidated={bool(unsafe['icache_invalidated'])}"
+            )
+            uc.emu_stop()
+            return
+        for row in matching:
+            if not row["first_fetch"]:
+                row["first_fetch"] = True
+                self.cache_exec_fetches.append({
+                    "region": region_name, "source": row["source"],
+                    "start": int(row["start"]), "end": int(row["end"]),
+                    "pc": address, "dcache_clean": True,
+                    "icache_invalidated": True,
+                })
+        hook = self._cache_region_hooks.pop(region_name, None)
+        if hook is not None:
+            self.mu.hook_del(hook)
+
+    def _cache_model_raise_if_unsafe(self) -> None:
+        if self.cache_model_violation:
+            raise AssertionError(self.cache_model_violation)
 
     @staticmethod
     def _fat_path_valid(path: str) -> bool:
@@ -633,6 +816,15 @@ class R9Machine:
                 self.on_vdc_event_cb(self, "color_key", layer, enabled)
             self._ret(0)
             return
+        if address == STOCK_PAGE_REFRESH:
+            self.stock_page_refresh_calls.append((
+                uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1),
+                uc.reg_read(UC_ARM_REG_R2), uc.reg_read(UC_ARM_REG_R3),
+                b"".join(bytes(uc.mem_read(addr, 4)) for addr in
+                         (FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR)),
+            ))
+            self._ret(0)
+            return
         if address == TOUCH_GET:
             out_ptr = uc.reg_read(UC_ARM_REG_R0)
             t, x, y = self.touch_queue.pop(0) if self.touch_queue else (0, 0, 0)
@@ -710,7 +902,10 @@ class R9Machine:
             self._ret(self.rtc_bcd[4] & ~0x40)
             return
         if address == CACHE_CLEAN_DCACHE:
-            self.dcache_clean_calls.append((uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1)))
+            clean_addr = uc.reg_read(UC_ARM_REG_R0)
+            clean_size = uc.reg_read(UC_ARM_REG_R1)
+            self.dcache_clean_calls.append((clean_addr, clean_size))
+            self._cache_model_dcache_clean(clean_addr, clean_size)
             self._ret(0)
             return
         if address == CACHE_INV_DCACHE:
@@ -718,7 +913,10 @@ class R9Machine:
             self._ret(0)
             return
         if address == CACHE_INV_ICACHE:
-            self.icache_inv_calls.append((uc.reg_read(UC_ARM_REG_R0), uc.reg_read(UC_ARM_REG_R1)))
+            inv_addr = uc.reg_read(UC_ARM_REG_R0)
+            inv_size = uc.reg_read(UC_ARM_REG_R1)
+            self.icache_inv_calls.append((inv_addr, inv_size))
+            self._cache_model_icache_invalidate(inv_addr, inv_size)
             uc.ctl_flush_tb()
             self._ret(0)
             return
@@ -1085,6 +1283,7 @@ class R9Machine:
             chunk = bytes(data[pos : pos + want])
             if chunk:
                 uc.mem_write(dst, chunk)
+                self._cache_model_fat_read(dst, len(chunk), _key)
             npos = pos + len(chunk)
             entry[3] = npos
             uc.mem_write(fd + 0x28, struct.pack("<I", npos))
@@ -1110,7 +1309,15 @@ class R9Machine:
             total = sz * nmemb
             self.fwrite_count += 1
             self.fwrite_calls.append((fd, pos, total, mode, sp))
-            if self.fail_fwrite_after is not None and self.fwrite_count > self.fail_fwrite_after:
+            fail_write = (self.fail_fwrite_after is not None and
+                          self.fwrite_count > self.fail_fwrite_after)
+            if self.fail_fwrite_path_after is not None:
+                target, after = self.fail_fwrite_path_after
+                path_key = _key.upper()
+                self.fwrite_count_by_path[path_key] = self.fwrite_count_by_path.get(path_key, 0) + 1
+                fail_write = (path_key.endswith(target.upper()) and
+                              self.fwrite_count_by_path[path_key] > after)
+            if fail_write:
                 short_nmemb = nmemb // 2 if nmemb > 1 else 0
                 self._ret(short_nmemb)
                 return
@@ -1148,6 +1355,7 @@ class R9Machine:
             if npos < 0 or npos > len(data):
                 self._ret(-1)
                 return
+            self.fseek_calls.append((entry[1].upper(), off, whence, pos, npos))
             entry[3] = npos
             uc.mem_write(fd + 0x28, struct.pack("<I", npos))
             self._ret(0)
@@ -1197,6 +1405,7 @@ class R9Machine:
             for idx, v in enumerate(args[4:]):
                 self.mu.mem_write(sp + idx * 4, struct.pack("<I", v & 0xFFFFFFFF))
         self.mu.emu_start(sym_addr, SENTINEL_RET, count=count)
+        self._cache_model_raise_if_unsafe()
         pc = self.mu.reg_read(UC_ARM_REG_PC)
         if pc != SENTINEL_RET:
             raise AssertionError(f"call_thumb({sym_addr:#x}) stopped at {pc:#x} != SENTINEL_RET")
@@ -1266,6 +1475,7 @@ class R9Machine:
         finally:
             if root_return_hook is not None:
                 self.mu.hook_del(root_return_hook)
+        self._cache_model_raise_if_unsafe()
         tracker = getattr(self, "_norti_sem_tracker", None)
         if tracker is not None and tracker.deadlock_error is not None:
             raise tracker.deadlock_error
@@ -2232,6 +2442,9 @@ class FSXR9FullTests(unittest.TestCase):
         m = R9Machine(skip_splash=True)
         # This legacy power-off case models a cold SWAP-save failure. The default
         # R13c machine now carries the valid SWAP.BIN needed by the cold loader.
+        # Keep the modeled stock page eligible for lean SWAP so this test reaches
+        # the power path with a failed save rather than the full-mode pre-save guard.
+        m.mu.mem_write(RADIO_INIT_READY_ADDR + 0x18, b"\x01")
         m.fail_swap_save_open = True
         m.run_from_root_hook(max_ticks=8)
         self.assertEqual(m.read_u32(m.syms["fsx_active"]), 1)
@@ -2704,6 +2917,7 @@ class FSXR9FullTests(unittest.TestCase):
         m = R9Machine(skip_splash=True)
         # Keep cold-code loading valid, but model a failed SWAP save so the
         # direct stock-poweroff fallback is the path under test.
+        m.mu.mem_write(RADIO_INIT_READY_ADDR + 0x18, b"\x01")
         m.fail_swap_save_open = True
         m.run_from_root_hook(max_ticks=8)
         self.assertEqual(m.read_u32(m.syms["fsx_active"]), 1)
@@ -2741,6 +2955,7 @@ class FSXR9FullTests(unittest.TestCase):
         m = R9Machine(skip_splash=True)
         # The valid read-only cold payload still enters FSX; only the startup
         # snapshot save fails, which selects the direct shutdown fallback.
+        m.mu.mem_write(RADIO_INIT_READY_ADDR + 0x18, b"\x01")
         m.fail_swap_save_open = True
         m.run_from_root_hook(max_ticks=8)
         self.assertEqual(m.read_u32(m.syms["fsx_active"]), 1)
@@ -3037,6 +3252,10 @@ class FSXR9FullTests(unittest.TestCase):
             1 if (mrestore.mu.reg_read(UC_ARM_REG_CPSR) & 0x20) else 0)
         mrestore.mu.emu_start(restore_pc, SENTINEL_RET, count=900_000_000)
         mrestore.mu.hook_del(h_return)
+        # The root-return hook stops before the stock TID 64 hook runs. Model
+        # the first completed stock frame that releases the cold-code mapping
+        # while the write watch is still active.
+        mrestore.call_thumb(mrestore.syms["fsx_root_redraw_progress"], count=500_000)
         for hrestore in hrestore_list:
             mrestore.mu.hook_del(hrestore)
         self.assertTrue(any(event[0] == "read" and event[1] == "SWAP.BIN"
@@ -3080,8 +3299,31 @@ class FSXR9FullTests(unittest.TestCase):
             self.assertEqual(hits, [], f"Forbidden writes in {label}: {hits[:5]}")
 
     def test_55_t7_1_swap_roundtrip_entry0_0x60443ae8(self) -> None:
+        self._run_swap_roundtrip()
+
+    def test_92_w6b_bad_stock_rom_signatures_force_full_swap(self) -> None:
+        self._run_swap_roundtrip("rom-signature-mismatch")
+
+    def test_93_w6b_overlay_screen_forces_full_swap(self) -> None:
+        self._run_swap_roundtrip("overlay-screen")
+
+    def _run_swap_roundtrip(self, compatibility_case: str | None = None) -> None:
         m = R9Machine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=True)
         m.enable_pmccntr_io_model()
+        lean_build = os.environ.get("FSX_SWAP_LEAN", "1") == "1"
+        if lean_build:
+            # Give the runtime compatibility probe a supported stock page fixture.
+            m.mu.mem_write(SNAPSHOT, b"\x20")
+            m.mu.mem_write(RADIO_INIT_READY_ADDR + 0x18, b"\x01")
+        if compatibility_case == "rom-signature-mismatch":
+            for addr in (STOCK_REDRAW_ENTRY, STOCK_PAGE_REFRESH):
+                signature = bytes(m.mu.mem_read(addr, 12))
+                m.mu.mem_write(addr, bytes((signature[0] ^ 0xFF,)) + signature[1:])
+        elif compatibility_case == "overlay-screen":
+            m.mu.mem_write(SNAPSHOT, b"\x43")
+        elif compatibility_case is not None:
+            raise ValueError(f"unknown SWAP compatibility probe: {compatibility_case}")
+        expect_lean = lean_build and compatibility_case is None
         fallback_state: list[tuple[object, ...]] = []
         swap_ctx_addr = m.syms["swap_ctx"]
 
@@ -3167,23 +3409,58 @@ class FSXR9FullTests(unittest.TestCase):
         m.max_delays = 600  # SWAP chunks are interleaved with each animation frame delay.
         m.mu.emu_start(ROOT_SITE, 0, count=3_000_000_000)
         self.assertEqual(len(first_splash_data_bytes), 1, "SPLASH entry was not observed.")
+        if compatibility_case is not None:
+            probe_hdr = m.vfs["SWAP.BIN"][:192]
+            probe_entry_id = struct.unpack_from("<I", probe_hdr, 48)[0]
+            probe_mask = ((probe_entry_id >> SWAP_HEADER_MASK_SHIFT) & 0xFF
+                          if probe_entry_id & 0x80000000 else 0xFF)
+            self.assertEqual(
+                (bool(probe_entry_id & SWAP_HEADER_MODE_LEAN), probe_mask),
+                (False, 0xFF),
+                "ROM signature mismatch or overlay screen must select full SWAP and save all regions.",
+            )
+            if lean_build:
+                probe_log = m.vfs.get("FSX.LOG", b"").decode("utf-8", errors="replace")
+                self.assertIn("swap_mode=full fallback=compat", probe_log,
+                              "Compatibility fallback must be recorded in the SWAP timing log.")
         self.assertLessEqual(first_splash_data_bytes[0], 2_000_000,
                              "SWAP data synchronously written before first SPLASH frame exceeded 2 MB.")
-        cold_magic, cold_ver, cold_size, cold_crc = struct.unpack_from(
-            "<4I", orig_swap_bytes, COLD_META_OFFSET)
-        self.assertEqual((cold_magic, cold_ver), (COLD_META_MAGIC, 1))
+        cold_magic, cold_ver, cold_size, cold_crc, cold_ext_size, cold_ext_crc = struct.unpack_from(
+            "<6I", orig_swap_bytes, COLD_META_OFFSET)
+        self.assertEqual((cold_magic, cold_ver), (COLD_META_MAGIC, COLD_META_VERSION))
         cold_payload = orig_swap_bytes[COLD_PAYLOAD_OFFSET:COLD_PAYLOAD_OFFSET + cold_size]
+        cold_ext = orig_swap_bytes[COLD_PAYLOAD_OFFSET + cold_size:
+                                    COLD_PAYLOAD_OFFSET + cold_size + cold_ext_size]
         self.assertEqual(zlib.crc32(cold_payload) & 0xFFFFFFFF, cold_crc)
+        self.assertEqual(zlib.crc32(cold_ext) & 0xFFFFFFFF, cold_ext_crc)
         self.assertEqual(bytes(m.mu.mem_read(COLD_CODE_ADDR, cold_size)), cold_payload,
                          "Cold code must be loaded and CRC-checked before animation playback.")
+        self.assertEqual(bytes(m.mu.mem_read(A_TAIL_START, cold_ext_size)), cold_ext,
+                         "Temporary A-tail extension must be loaded and CRC-checked before playback.")
 
         # Verify fixed-size SWAP save semantics, all regions, and write locations.
         self.assertFalse(m.fwrite_oob_attempted)
         swap_opens = [(p, md) for p, md in m.open_modes if p.endswith("SWAP.BIN")]
-        self.assertEqual(swap_opens, [("I:\\FTX-1\\APP\\SWAP.BIN", "rb"),
-                                      ("I:\\FTX-1\\APP\\SWAP.BIN", "r+b")])
-        self.assertEqual(len(m.fflush_calls), 1)
-        self.assertEqual(m.fflush_calls[0], FAT_VOL_PTR, "FAT_FFLUSH must receive VOL* (*(void**)fp)!")
+        expected_swap_modes = (["rb", "rb", "r+b"] if expect_lean
+                               else ["rb", "r+b", "rb", "r+b"])
+        self.assertEqual(swap_opens, [("I:\\FTX-1\\APP\\SWAP.BIN", mode)
+                                      for mode in expected_swap_modes],
+                         f"SWAP open sequence must follow compatibility mode {compatibility_case!r}.")
+        expected_flushes = 2 if expect_lean else 3
+        self.assertEqual(len(m.fflush_calls), expected_flushes,
+                         "Tail backup (full only), SWAP finalization and timing log flush at safe points.")
+        self.assertTrue(all(vol == FAT_VOL_PTR for vol in m.fflush_calls),
+                        "FAT_FFLUSH must receive VOL* (*(void**)fp)!")
+        self.assertIn("FSX.LOG", m.vfs)
+        entry_timing = [line for line in m.vfs["FSX.LOG"].decode("utf-8", errors="replace").splitlines()
+                        if "I_SWAP_TIMING" in line]
+        self.assertEqual(len(entry_timing), 1)
+        expected_log_mode = "swap_mode=lean" if expect_lean else "swap_mode=full"
+        for field in ("swap_save_ms=", "swap_restore_ms=", "sd_read_ms=", "sd_write_ms=",
+                      "crc_ms=", "seek_count=", "read_bytes=", "write_bytes=",
+                      "anim_validate_ms=", "anim_play_ms=", "module_load_ms=", "cold_load_ms=",
+                      "exit_redraw_ms=", expected_log_mode):
+            self.assertIn(field, entry_timing[0])
         self.assertEqual(len(m.vfs["SWAP.BIN"]), len(orig_swap_bytes))
 
         # B1 is saved on the private temporary stack outside the SWAP regions.
@@ -3198,9 +3475,23 @@ class FSXR9FullTests(unittest.TestCase):
         other_writes = [(pos, tot, sp) for _fd, pos, tot, md, sp in m.fwrite_calls
                         if md == "r+b" and pos >= SWAP_DATA_OFFSET + B1_SIZE]
         self.assertGreater(len(other_writes), 0)
+        a_tail_backup_start = SWAP_DATA_OFFSET + B1_SIZE + B0_SIZE + FB_BYTES * 3
+        # Keep the exact expected stack depth while deriving its address from
+        # the linked map; absolute SP values shift when the preceding image
+        # layout changes.
+        restore_stack_top = restore_stack_end & ~7
+        expected_tail_depth = 0x78 if compatibility_case is not None else 0xE8
         for pos, tot, sp in other_writes:
-            self.assertTrue(FSX_STACK_BOTTOM < sp <= FSX_STACK_TOP,
-                            f"Non-B1 save at {pos} used bad SP {sp:#x} (expected B1 stack)")
+            if a_tail_backup_start <= pos < a_tail_backup_start + A_TAIL_SWAP_SIZE:
+                self.assertTrue(restore_stack_start <= sp <= restore_stack_end,
+                                f"A-tail pre-save at {pos} used bad SP {sp:#x}, "
+                                "outside the map-defined restore stack.")
+                self.assertEqual(sp, restore_stack_top - expected_tail_depth,
+                                 f"A-tail pre-save at {pos} must preserve its exact "
+                                 "resident startup stack depth.")
+            else:
+                self.assertTrue(FSX_STACK_BOTTOM < sp <= FSX_STACK_TOP,
+                                f"Non-B1 save at {pos} used bad SP {sp:#x} (expected B1 stack)")
 
         # Capture the single-layer GR2 desktop; RGB565 pure black is valid in R13.
         front = m.flip_calls[-1][3]
@@ -3230,10 +3521,24 @@ class FSXR9FullTests(unittest.TestCase):
             )
         data_crc, hdr_crc = struct.unpack_from("<2I", hdr_raw, 184)
         self.assertEqual(hdr_crc, zlib.crc32(hdr_raw[:188]) & 0xFFFFFFFF)
-        self.assertEqual(data_crc, zlib.crc32(m.vfs["SWAP.BIN"][SWAP_DATA_OFFSET:SWAP_MIN_FILE_BYTES]) & 0xFFFFFFFF)
+        entry_id = struct.unpack_from("<I", hdr_raw, 48)[0]
+        region_mask = ((entry_id >> SWAP_HEADER_MASK_SHIFT) & 0xFF
+                       if entry_id & 0x80000000 else 0xFF)
+        lean_mode = bool(entry_id & SWAP_HEADER_MODE_LEAN)
+        self.assertEqual(region_mask, 0x03 if lean_mode else 0xFF)
+        saved_bytes = b"".join(
+            m.vfs["SWAP.BIN"][offset:offset + size]
+            for i, (offset, size) in enumerate(swap_file_ranges)
+            if region_mask & (1 << i)
+        )
+        self.assertEqual(data_crc, zlib.crc32(saved_bytes) & 0xFFFFFFFF)
 
         swap_writes = [event for event in m.io_events if event[0] == "write" and event[1] == "SWAP.BIN"]
-        self.assertGreaterEqual(len(swap_writes), 82)  # 80 data chunks plus invalid/final headers
+        if lean_mode:
+            self.assertGreaterEqual(len(swap_writes), 38,
+                                    "Lean SWAP must write both required RAM regions and both headers.")
+        else:
+            self.assertGreaterEqual(len(swap_writes), 82)  # historical full-mode minimum
         self.assertEqual(struct.unpack_from("<I", m.vfs["SWAP.BIN"])[0], 0x50575346,
                          "The SWAP header must be finalized before plugin mode begins.")
 
@@ -3245,10 +3550,15 @@ class FSXR9FullTests(unittest.TestCase):
         m.mu.mem_write(FB2_ADDR, b"\x34\x56" * (FB_BYTES // 2))
         m.mu.mem_write(FB0_ADDR, b"\x56\x78" * (FB_BYTES // 2))
         m.mu.mem_write(FB3_ADDR, b"\x9A\xBC" * (FB_BYTES // 2))
-        m.mu.mem_write(A_TAIL_START, b"\xFE\xED" * (A_TAIL_SWAP_SIZE // 2))
+        # Do not overwrite A-tail while the temporary cold-code extension runs there.
         m.write_u32(GR2_SHADOW_PTR, FB3_ADDR)
         m.write_u32(GR1_FLM2, FB4_ADDR)
         m.write_u32(GR2_FLM2, FB3_ADDR)
+
+        if expect_lean:
+            # Lean restore must hand a blank radio-init page to the stock root before its first frame.
+            m.mu.mem_write(RADIO_INIT_BUF, bytes((0xC7,)) * RADIO_INIT_PAGE_SIZE)
+            m.mu.mem_write(RADIO_INIT_READY_ADDR + 5, b"\x00")
 
         # Tap [返回电台] at (470, 24) and wait for return to STOCK_ROOT_TARGET -> 0x60443AEC
         m.fread_calls.clear()
@@ -3276,6 +3586,12 @@ class FSXR9FullTests(unittest.TestCase):
 
         self.assertFalse(m.shutdown_called,
                          f"SWAP restore fallback diagnostics={fallback_state}")
+        if lean_mode:
+            self.assertEqual(bytes(m.mu.mem_read(RADIO_INIT_BUF, RADIO_INIT_PAGE_SIZE)),
+                             b"\x00" * RADIO_INIT_PAGE_SIZE,
+                             "Lean exit must clear RADIO_INIT_BUF before the first stock frame.")
+            self.assertEqual(m.mu.mem_read(RADIO_INIT_READY_ADDR + 5, 1), b"\x01",
+                             "Lean exit must set the radio-init ready flag before the first stock frame.")
 
         sync_restore_indices = (1, 7)  # B0 plus the fixed EXIT animation target
         sync_restore_bytes = sum(
@@ -3284,7 +3600,7 @@ class FSXR9FullTests(unittest.TestCase):
             any(start <= pos < start + size for start, size in
                    (swap_file_ranges[i] for i in sync_restore_indices))
         )
-        self.assertEqual(sync_restore_bytes, B0_SIZE + FB_BYTES)
+        self.assertEqual(sync_restore_bytes, B0_SIZE + (0 if lean_mode else FB_BYTES))
         self.assertLessEqual(sync_restore_bytes, 1_560_000,
                              "Post-animation synchronous restore exceeded the R12-sized target.")
 
@@ -3293,6 +3609,12 @@ class FSXR9FullTests(unittest.TestCase):
                                 f"EXIT animation did not play. opens={m.open_modes[-8:]}")
         self.assertEqual(m.root_original_calls, 1)
         self.assertEqual(m.mu.reg_read(UC_ARM_REG_PC), 0x60443AEC)
+        if lean_mode:
+            self.assertEqual(
+                m.vdc_layer_calls[-3:],
+                [("disable", 3, 0), ("disable", 4, 0), ("disable", 5, 0)],
+                "Lean mode must close all radio layers before returning.",
+            )
 
         # Verify SP during B1 restore is inside the dedicated map-defined stack.
         b1_reads = [(pos, tot, sp) for _fd, pos, tot, sp, file_key in m.fread_calls
@@ -3307,12 +3629,19 @@ class FSXR9FullTests(unittest.TestCase):
         # Verify byte-exact restoration of all 8 SWAP regions, shadows, FLM2, and CPU context.
         self.assertEqual(bytes(m.mu.mem_read(B0_START, B0_SIZE)), p_b0)
         self.assertEqual(bytes(m.mu.mem_read(B1_START, B1_SIZE)), p_b1)
-        self.assertEqual(bytes(m.mu.mem_read(FB1_ADDR, FB_BYTES)), p_fb1)
-        self.assertEqual(bytes(m.mu.mem_read(FB4_ADDR, FB_BYTES)), p_fb4)
-        self.assertEqual(bytes(m.mu.mem_read(FB2_ADDR, FB_BYTES)), p_fb2)
-        self.assertEqual(bytes(m.mu.mem_read(FB0_ADDR, FB_BYTES)), p_gr2_f)
-        self.assertEqual(bytes(m.mu.mem_read(FB3_ADDR, FB_BYTES)), p_gr2_b)
-        self.assertEqual(bytes(m.mu.mem_read(A_TAIL_START, A_TAIL_SWAP_SIZE)), p_tail)
+        if lean_mode:
+            for addr in (FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR):
+                self.assertEqual(bytes(m.mu.mem_read(addr, FB_BYTES)), b"\x00" * FB_BYTES,
+                                 f"Lean return must clear transient framebuffer {addr:#x}.")
+            self.assertEqual(bytes(m.mu.mem_read(A_TAIL_START, cold_ext_size)), cold_ext,
+                             "Lean mode leaves the temporary extension staged until cold cleanup.")
+        else:
+            self.assertEqual(bytes(m.mu.mem_read(FB1_ADDR, FB_BYTES)), p_fb1)
+            self.assertEqual(bytes(m.mu.mem_read(FB4_ADDR, FB_BYTES)), p_fb4)
+            self.assertEqual(bytes(m.mu.mem_read(FB2_ADDR, FB_BYTES)), p_fb2)
+            self.assertEqual(bytes(m.mu.mem_read(FB0_ADDR, FB_BYTES)), p_gr2_f)
+            self.assertEqual(bytes(m.mu.mem_read(FB3_ADDR, FB_BYTES)), p_gr2_b)
+            self.assertEqual(bytes(m.mu.mem_read(A_TAIL_START, A_TAIL_SWAP_SIZE)), p_tail)
 
         # Verify active root caller stack [root_sp, 0x606E4028) and deep unused stack [0x606E0028, root_sp-64)
         # remain untouched (entry push + exit fast_copy32 prologue only touch the 32 B scratch below root_sp)
@@ -3325,9 +3654,6 @@ class FSXR9FullTests(unittest.TestCase):
         self.assertEqual(m.read_u32(GR2_FLM2), FB0_ADDR)
         self.assertEqual(m.read_u32(m.syms["fsx_active"]), 0)
         self.assertEqual(m.read_u32(m.syms["fsx_key_state"]), 0)
-        self.assertEqual(bytes(m.mu.mem_read(COLD_REGION_START, COLD_REGION_END - COLD_REGION_START)),
-                         b"\xFF" * (COLD_REGION_END - COLD_REGION_START),
-                         "Normal radio return must erase and cache-clean the full cold-code image region.")
 
         # Verify root registers r0..r11, sp, lr=0x60443AEC, and CPSR_f=0x90000000 at 0x604B0BAC call site
         fr = m.root_target_full_regs
@@ -3337,6 +3663,96 @@ class FSXR9FullTests(unittest.TestCase):
         self.assertEqual(fr["sp"], root_sp)
         self.assertEqual(fr["lr"], 0x60443AEC)
         self.assertEqual(fr["cpsr"] & 0xF0000000, 0x90000000)
+
+        # Model one completed stock TID 64 frame by entering its sleep-return
+        # hook, where the frame-progress callback releases the radio layers.
+        frame_layer_start = len(m.vdc_layer_calls)
+        h_frame_return = m.mu.hook_add(
+            UC_HOOK_CODE, lambda uc, _a, _s, _d: uc.emu_stop(),
+            begin=STOCK_ROOT_SLEEP_TARGET, end=STOCK_ROOT_SLEEP_TARGET)
+        # Model one 40 ms stock frame in the virtual PMCCNTR before the
+        # sleep-return hook reports that the page redraw has completed.
+        m.pmccntr_virtual_cycles = (m.pmccntr_virtual_cycles + 40 * 5879) & 0xFFFFFFFF
+        m.mu.reg_write(UC_ARM_REG_SP, root_sp)
+        m.mu.reg_write(UC_ARM_REG_CPSR, 0x1F)
+        m.mu.emu_start(ROOT_SLEEP_RETURN, SENTINEL_RET, count=3_000_000_000)
+        m.mu.hook_del(h_frame_return)
+        self.assertEqual(m.mu.reg_read(UC_ARM_REG_PC), STOCK_ROOT_SLEEP_TARGET,
+                         "The stock root must finish one frame before the VDC layers reopen.")
+        if lean_mode:
+            self.assertEqual(
+                m.vdc_layer_calls[frame_layer_start:frame_layer_start + 3],
+                [("enable", 3, 2), ("enable", 4, 3), ("enable", 5, 3)],
+                "The redraw callback must re-enable all radio layers after the completed stock frame.",
+            )
+        else:
+            self.assertEqual(
+                m.vdc_layer_calls[frame_layer_start - 3:frame_layer_start],
+                [("enable", 3, 2), ("enable", 4, 3), ("enable", 5, 3)],
+                "Full mode must have restored all radio layers before returning to the root.",
+            )
+        self.assertEqual(bytes(m.mu.mem_read(COLD_REGION_START, COLD_REGION_END - COLD_REGION_START)),
+                         b"\xFF" * (COLD_REGION_END - COLD_REGION_START),
+                         "Normal radio return must erase and cache-clean the full cold-code image region.")
+        exit_timing = [line for line in m.vfs["FSX.LOG"].decode("utf-8", errors="replace").splitlines()
+                       if "I_SWAP_TIMING" in line]
+        self.assertEqual(len(exit_timing), 2, "Entry and post-redraw exit timing must both be logged.")
+        self.assertIn("exit_redraw_ms=", exit_timing[-1])
+
+        def timing_value(field: str) -> int:
+            token = next(part for part in exit_timing[-1].split() if part.startswith(field + "="))
+            return int(token.split("=", 1)[1])
+
+        for field in ("swap_save_ms", "swap_restore_ms", "sd_read_ms", "sd_write_ms",
+                      "crc_ms", "anim_validate_ms", "anim_play_ms", "module_load_ms",
+                      "cold_load_ms", "exit_redraw_ms", "read_bytes", "write_bytes"):
+            self.assertGreaterEqual(timing_value(field), 0,
+                                    f"{field} must be a non-negative PMCCNTR-derived value.")
+        self.assertGreater(timing_value("swap_save_ms"), 0)
+        self.assertGreater(timing_value("swap_restore_ms"), 0)
+        self.assertGreater(timing_value("sd_read_ms"), 0)
+        self.assertGreater(timing_value("sd_write_ms"), 0)
+        self.assertEqual(timing_value("exit_redraw_ms"), 40,
+                         "The simulated first stock frame must contribute 40 ms to redraw timing.")
+        swap_ctx = m.syms["swap_ctx"]
+        swap_read_bytes = m.read_u32(swap_ctx + 292)
+        swap_write_bytes = m.read_u32(swap_ctx + 296)
+        expected_data_bytes = B1_SIZE + B0_SIZE if lean_mode else SWAP_TOTAL_DATA
+        self.assertEqual(swap_read_bytes, expected_data_bytes + 192,
+                         "SWAP read bytes must equal the selected saved regions plus one header.")
+        self.assertEqual(swap_write_bytes, expected_data_bytes + (384 if lean_mode else 388),
+                         "SWAP write bytes must include selected data and the exact invalid/final headers.")
+        self.assertEqual(timing_value("read_bytes"), swap_read_bytes)
+        self.assertEqual(timing_value("write_bytes"), swap_write_bytes)
+        if lean_mode:
+            data_seek_offsets = [off for key, off, whence, _old, _new in m.fseek_calls
+                                 if key == "SWAP.BIN" and whence == 0 and
+                                 SWAP_DATA_OFFSET <= off < SWAP_DATA_OFFSET + SWAP_TOTAL_DATA]
+            self.assertEqual(sorted(data_seek_offsets), sorted((
+                SWAP_DATA_OFFSET, SWAP_DATA_OFFSET, SWAP_DATA_OFFSET + 0x57000,
+                SWAP_DATA_OFFSET + B1_SIZE, SWAP_DATA_OFFSET + B1_SIZE,
+            )), "Lean save/restore must seek once per sequential region pass, not once per chunk.")
+        else:
+            for idx in (2, 3, 4, 6):
+                region_offset, region_size = swap_file_ranges[idx]
+                region_end = region_offset + region_size
+                region_seek_count = sum(
+                    1 for key, off, whence, _old, _new in m.fseek_calls
+                    if key == "SWAP.BIN" and whence == 0 and region_offset <= off < region_end
+                )
+                self.assertEqual(
+                    region_seek_count, 2,
+                    f"Full async SWAP region {idx} must seek once for save and once for restore, not once per chunk.",
+                )
+        print(
+            "[v3.1.3 simulated SWAP] "
+            f"mode={'lean' if lean_mode else 'full'} "
+            f"read_bytes={swap_read_bytes} write_bytes={swap_write_bytes} "
+            f"seek_count={m.read_u32(swap_ctx + 240)} "
+            f"sd_read_cycles={m.read_u32(swap_ctx + 220)} "
+            f"sd_write_cycles={m.read_u32(swap_ctx + 228)} "
+            f"crc_cycles={m.read_u32(swap_ctx + 232)} "
+            f"entry={entry_timing[0]} exit={exit_timing[-1]}", flush=True)
 
         # 3) Verify second FSX re-entry after returning to radio!
         m.fflush_calls.clear()
@@ -3348,7 +3764,245 @@ class FSXR9FullTests(unittest.TestCase):
         m.mu.reg_write(UC_ARM_REG_SP, root_sp)
         m.mu.emu_start(ROOT_SITE, 0, count=900_000_000)
         self.assertEqual(m.read_u32(m.syms["fsx_active"]), 1)
-        self.assertEqual(len(m.fflush_calls), 1)
+        self.assertEqual(len(m.fflush_calls), expected_flushes,
+                         "Re-entry flush count must include its selected SWAP mode and timing log.")
+
+    def test_90_v313_unsupported_page_and_timeout_refresh_before_layer_enable(self) -> None:
+        def prepare(opcode: int, redraw_start: int) -> tuple[R9Machine, int]:
+            machine = R9Machine(skip_splash=True)
+            machine.enable_pmccntr_io_model()
+            self._seed_verified_cold_code_for_isolated_api_test(machine)
+            ctx = machine.syms["swap_ctx"]
+            machine.write_u32(ctx + 48, 0xC0030000)  # valid flags, lean mode, B1+B0 mask
+            machine.write_u32(ctx + 320, redraw_start)
+            machine.write_u32(ctx + 324, 0)
+            machine.write_u32(ctx + 328, 1)
+            machine.write_u32(ctx + 332, 0)
+            machine.mu.mem_write(SNAPSHOT, bytes((opcode,)))
+            machine.mu.mem_write(RADIO_INIT_READY_ADDR + 0x18, b"\x01")
+            for addr in (FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR):
+                machine.mu.mem_write(addr, b"\x00" * FB_BYTES)
+            return machine, ctx
+
+        for label, opcode, redraw_start, expected_timeout in (
+            ("unsupported-page", 0x43, 0, 0),
+            ("redraw-timeout", 0x20, 0xFFFFFFFF - 7_000_000, 1),
+        ):
+            with self.subTest(label=label):
+                m, ctx = prepare(opcode, redraw_start)
+                m.call_thumb(m.syms["fsx_root_redraw_progress"], count=500_000)
+                self.assertEqual(len(m.stock_page_refresh_calls), 1,
+                                 "Unsupported stock screen and redraw timeout must force one full page refresh.")
+                args = m.stock_page_refresh_calls[0]
+                self.assertEqual(args[:4], (SNAPSHOT, RADIO_INIT_BUF, 1,
+                                            m.mu.mem_read(UI_SCREEN_GUARD + 5, 1)[0]))
+                self.assertEqual(args[4], b"\x00" * (5 * 4),
+                                 "Stock page refresh must start only after all framebuffer heads were cleared.")
+                self.assertEqual(m.read_u32(ctx + 328), 1,
+                                 "Layers must remain disabled until the redraw stage completes.")
+                m.call_thumb(m.syms["fsx_root_redraw_progress"], count=500_000)
+                self.assertEqual(m.read_u32(ctx + 328), 0)
+                self.assertEqual(m.read_u32(ctx + 332), expected_timeout)
+                self.assertEqual(len(m.stock_page_refresh_calls), 1,
+                                 "Stock page refresh must run exactly once before the layers reopen.")
+                self.assertEqual(m.vdc_layer_calls,
+                                 [("enable", 3, 2), ("enable", 4, 3), ("enable", 5, 3)],
+                                 "All radio layers must reopen after the page refresh or timeout.")
+                self.assertIn("FSX.LOG", m.vfs)
+                log = m.vfs["FSX.LOG"].decode("utf-8", errors="replace")
+                self.assertIn("I_SWAP_TIMING", log)
+                if expected_timeout:
+                    self.assertIn("redraw=timeout", log)
+
+    def test_91_v313_crc32_combine_matches_stream_crc(self) -> None:
+        m = R9Machine(skip_splash=True)
+        self._seed_verified_cold_code_for_isolated_api_test(m)
+        prefix = b"FTX-1 DISPLAY FSX v3.1.3 prefix\r\n"
+        suffix = bytes(range(256)) * 17 + b"region boundary"
+        combined = m.call_thumb(
+            m.syms["crc32_combine"], zlib.crc32(prefix) & 0xFFFFFFFF,
+            zlib.crc32(suffix) & 0xFFFFFFFF, len(suffix), count=1_000_000,
+        )
+        self.assertEqual(combined, zlib.crc32(prefix + suffix) & 0xFFFFFFFF,
+                         "crc32_combine must equal the CRC of the streamed concatenated regions.")
+
+    def test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit(self) -> None:
+        m = R9Machine(skip_splash=True)
+        self._seed_verified_cold_code_for_isolated_api_test(m)
+        ext_size = m.read_u32(m.syms["cold_expected_ext_size"])
+        ext_end = A_TAIL_START + ext_size
+        pool_start_expected = (ext_end + 63) & ~63
+        self.assertGreater(ext_size, 0)
+        self.assertLessEqual(pool_start_expected, A_TAIL_CANARY_ADDR)
+
+        m.call_thumb(m.syms["pool_reset"])
+        tail_seg = m.syms["pool_segs"] + 16
+        pool_base, pool_size, _used, active = struct.unpack(
+            "<4I", bytes(m.mu.mem_read(tail_seg, 16)))
+        self.assertEqual(active, 1)
+        self.assertGreaterEqual(
+            pool_base, pool_start_expected,
+            "A-tail pool must start at or beyond the 64-byte-aligned cold extension end.")
+        self.assertEqual(pool_base, pool_start_expected,
+                         "A-tail pool must begin at the aligned cold extension boundary.")
+        self.assertEqual(pool_size, A_TAIL_CANARY_ADDR - pool_start_expected)
+
+        regions_out = 0x607E2000
+        m.mu.mem_write(regions_out, b"\x00" * (8 * 12))
+        region_count = m.call_thumb(m.syms["api_mem_regions"], regions_out, 8)
+        regions = [struct.unpack("<3I", bytes(m.mu.mem_read(regions_out + i * 12, 12)))
+                   for i in range(region_count)]
+        overlaps = [(base, base + size) for base, size, _flags in regions
+                    if base < ext_end and base + size > A_TAIL_START]
+        self.assertEqual(overlaps, [],
+                         f"mem_regions must keep the staged extension out of app leases: {regions!r}")
+        self.assertIn((pool_start_expected, pool_size),
+                      [(base, size) for base, size, _flags in regions])
+
+        b1_base = m.read_u32(m.syms["pool_segs"])
+        b1_size = m.read_u32(m.syms["pool_segs"] + 4)
+        self.assertEqual(m.call_thumb(m.syms["api_pool_alloc"], b1_size, 4), b1_base)
+        tail_ptr = m.call_thumb(m.syms["api_pool_alloc"], pool_size, 64)
+        self.assertEqual(tail_ptr, pool_start_expected,
+                         "pool_alloc must return only the safe A-tail range after B1 is used.")
+        ext_before = bytes(m.mu.mem_read(A_TAIL_START, ext_size))
+        ext_crc_before = zlib.crc32(ext_before) & 0xFFFFFFFF
+        canary_before = bytes(m.mu.mem_read(A_TAIL_CANARY_ADDR, 16))
+        m.mu.mem_write(tail_ptr, b"\x5A" * pool_size)
+        self.assertEqual(bytes(m.mu.mem_read(A_TAIL_START, ext_size)), ext_before,
+                         "Filling the whole A-tail pool must not overwrite cold extension bytes.")
+        self.assertEqual(zlib.crc32(bytes(m.mu.mem_read(A_TAIL_START, ext_size))) & 0xFFFFFFFF,
+                         ext_crc_before,
+                         "Cold extension CRC must survive a full A-tail pool allocation.")
+        self.assertEqual(bytes(m.mu.mem_read(A_TAIL_CANARY_ADDR, 16)), canary_before,
+                         "A-tail pool capacity must stop before the pool canary.")
+
+        package_source = r'''#include <stdint.h>
+#include "fsx_v3_api.h"
+
+int app_main(const fsx_v3_ctx *k) {
+    if (!k || !k->mem.regions || !k->mem.lease || !k->mem.release ||
+        !k->mem.pool_alloc || !k->sys.exit_requested || !k->time.delay_ticks ||
+        !k->gfx.canvas_acquire || !k->gfx.fill_rect || !k->gfx.present)
+        return -1;
+    fsx_v3_mem_region_t regions[16];
+    fsx_v3_mem_lease_t lease;
+    uint32_t count = k->mem.regions(regions, 16u);
+    uint32_t tail_index = 0xFFFFFFFFu;
+    for (uint32_t i = 0u; i < count && i < 16u; ++i) {
+        if (regions[i].base >= 0x609EBE30u && regions[i].base < 0x60A00000u) {
+            tail_index = i;
+            break;
+        }
+    }
+    if (tail_index == 0xFFFFFFFFu ||
+        k->mem.lease(tail_index, regions[tail_index].size, 64u, &lease) != FSX_V3_OK)
+        return -2;
+    volatile uint8_t *leased = (volatile uint8_t *)lease.base;
+    for (uint32_t i = 0u; i < lease.size; ++i) leased[i] = 0xA5u;
+    if (k->mem.release(lease.token) != FSX_V3_OK) return -3;
+
+    const uint32_t chunks[] = {4096u, 256u, 16u};
+    for (uint32_t c = 0u; c < 3u; ++c) {
+        void *p;
+        while ((p = k->mem.pool_alloc(chunks[c], 16u)) != 0) {
+            volatile uint8_t *dst = (volatile uint8_t *)p;
+            for (uint32_t i = 0u; i < chunks[c]; ++i) dst[i] = 0x5Au;
+        }
+    }
+    uint32_t canvas = (uint32_t)(uintptr_t)k->gfx.canvas_acquire();
+    if (!canvas) return -4;
+    k->gfx.fill_rect(canvas, 0u, 0u, 800u, 480u, 0x0841u);
+    if (k->gfx.present(0u, 480u) != FSX_V3_OK) return -5;
+    while (!k->sys.exit_requested()) k->time.delay_ticks(1u);
+    return FSX_V3_OK;
+}
+'''
+        task_tmp = Path(os.environ["FSX_TASK_TMPDIR"])
+        package = build_inline_v3_pkg(
+            task_tmp / "w6c-a-tail-app", "w6c_a_tail_app", package_source,
+            name_zh="A尾段边界", name_en="A-tail Boundary",
+            summary_zh="租约和池耗尽回归", summary_en="Lease and pool exhaustion regression")
+        from v3_test_support import run_r9_desktop_lifecycle
+        app_machine = R9Machine(skip_splash=True)
+        app_machine.mu.mem_write(SNAPSHOT, b"\x20")
+        app_machine.mu.mem_write(RADIO_INIT_READY_ADDR + 0x18, b"\x01")
+        app_machine.vfs_ui["EXIT.ftx1off"] = (SD_APP / "UI" / "EXIT.ftx1off").read_bytes()
+        swap_blob = app_machine.vfs["SWAP.BIN"]
+        cold_meta = struct.unpack_from("<6I", swap_blob, COLD_META_OFFSET)
+        cold_size, cold_ext_size, cold_ext_crc = cold_meta[2], cold_meta[4], cold_meta[5]
+        cold_ext = swap_blob[COLD_PAYLOAD_OFFSET + cold_size:
+                             COLD_PAYLOAD_OFFSET + cold_size + cold_ext_size]
+        self.assertEqual(zlib.crc32(cold_ext) & 0xFFFFFFFF, cold_ext_crc)
+        platform_return = {"app_seen": False, "requested": False}
+
+        def return_to_radio_after_app(mach: R9Machine, _tick: int) -> None:
+            active = bool(mach.read_u32(mach.syms["fsx"] + 0x124))
+            if active:
+                platform_return["app_seen"] = True
+            elif platform_return["app_seen"] and not platform_return["requested"]:
+                tail_bytes = bytes(mach.mu.mem_read(A_TAIL_START, cold_ext_size))
+                platform_return["tail_crc_after_app"] = zlib.crc32(tail_bytes) & 0xFFFFFFFF
+                tail_seg_addr = mach.syms["pool_segs"] + 16
+                platform_return["tail_pool"] = struct.unpack(
+                    "<4I", bytes(mach.mu.mem_read(tail_seg_addr, 16)))
+                mach.touch_queue.extend([(2, 470, 24), (1, 0, 0), (0, 0, 0)])
+                platform_return["requested"] = True
+
+        try:
+            app_state = run_r9_desktop_lifecycle(
+                app_machine, package, "W6CPOOL.FTX1APP", back_after_ticks=4,
+                on_delay_extra=return_to_radio_after_app)
+        except UcError as exc:
+            ext_now = bytes(app_machine.mu.mem_read(A_TAIL_START, cold_ext_size))
+            tail_seg_addr = app_machine.syms["pool_segs"] + 16
+            tail_pool_now = struct.unpack("<4I", bytes(app_machine.mu.mem_read(tail_seg_addr, 16)))
+            raise AssertionError(
+                f"Pool exhaustion exit emulator fault: {exc}; "
+                f"PC={app_machine.mu.reg_read(UC_ARM_REG_PC):#x}, "
+                f"LR={app_machine.mu.reg_read(UC_ARM_REG_LR):#x}, "
+                f"tail_crc={zlib.crc32(ext_now) & 0xFFFFFFFF:#x}/{cold_ext_crc:#x}, "
+                f"tail_pool={tail_pool_now}, transition={platform_return}") from exc
+        self.assertTrue(app_state["started"],
+                        f"Pool exhaustion probe did not start from the desktop: {app_state}, "
+                        f"opens={app_machine.open_modes[-12:]}, "
+                        f"log={app_machine.vfs.get('FSX.LOG', b'')[-512:]!r}")
+        self.assertGreater(app_state["present_flips"], 0,
+                           "Pool exhaustion probe must present before returning to the desktop.")
+        self.assertTrue(app_state["returned"], "Pool exhaustion probe did not return to the desktop.")
+        self.assertTrue(platform_return["app_seen"], "Pool exhaustion probe never became the active app.")
+        self.assertTrue(platform_return["requested"], "Return-to-radio was not requested after the app returned.")
+        self.assertEqual(platform_return.get("tail_crc_after_app"), cold_ext_crc,
+                         "The app must not change the cold extension before SWAP restore begins.")
+        entry_id = struct.unpack_from("<I", app_machine.vfs["SWAP.BIN"], 48)[0]
+        mask = (entry_id >> SWAP_HEADER_MASK_SHIFT) & 0xFF
+        self.assertEqual((bool(entry_id & SWAP_HEADER_MODE_LEAN), mask), (True, 0x03),
+                         "This exit exercise must use lean SWAP with B1+B0 only.")
+        self.assertEqual(bytes(app_machine.mu.mem_read(A_TAIL_START, cold_ext_size)), cold_ext,
+                         "Cold extension bytes must remain intact after app lease/pool exhaustion.")
+        self.assertEqual(zlib.crc32(bytes(app_machine.mu.mem_read(A_TAIL_START, cold_ext_size))) & 0xFFFFFFFF,
+                         cold_ext_crc,
+                         "Cold extension CRC must be unchanged after the app returns.")
+        exit_opens = sum(path.endswith("EXIT.ftx1off") for path, _mode in app_machine.open_modes)
+        self.assertGreaterEqual(
+            exit_opens, 1,
+            "Pool exhaustion must still execute the exit animation path. "
+            f"state={app_state}, opens={app_machine.open_modes[-12:]}, "
+            f"reject={bytes(app_machine.mu.mem_read(app_machine.syms['fsx'] + 0x160, 64))!r}, "
+            f"log={app_machine.vfs.get('FSX.LOG', b'')[-512:]!r}")
+        self.assertEqual(app_machine.root_original_calls, 1,
+                         "The platform must complete SWAP restore and return to the stock root.")
+        self.assertEqual(app_machine.open_files_without_system_font(), {})
+        cache_fetch_regions = {row["region"] for row in app_machine.cache_exec_fetches}
+        self.assertEqual(
+            cache_fetch_regions,
+            {"cold_code", "cold_extension", "v3_module", "v3_app"},
+            f"The cache model must observe synced cold, extension, module and app first fetches: "
+            f"writes={app_machine.cache_exec_records!r}, fetches={app_machine.cache_exec_fetches!r}",
+        )
+        self.assertIsNone(app_machine.cache_model_violation)
+        self.assertGreaterEqual(app_machine.cache_branch_predictor_invalidations, 4,
+                                "Executable loads must invalidate I-cache and branch prediction.")
 
     def test_56_t7_1_swap_roundtrip_entry1_0x60443b14(self) -> None:
         m = R9Machine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=True)
@@ -3398,7 +4052,7 @@ class FSXR9FullTests(unittest.TestCase):
 
         # Dirty RAM, tap (470, 24), wait until landing on 0x60443B18
         m.mu.mem_write(B0_START, b"\x99" * B0_SIZE)
-        m.mu.mem_write(A_TAIL_START, b"\x77" * A_TAIL_SWAP_SIZE)
+        # A-tail is executing the staged extension until restore has returned.
         m.fread_calls.clear()
         m.touch_queue = [(2, 470, 24), (1, 0, 0), (0, 0, 0)]
         restore_delay_start = 0  # delay_count is reset to zero immediately below.
@@ -3435,11 +4089,18 @@ class FSXR9FullTests(unittest.TestCase):
         self.assertEqual(m.mu.reg_read(UC_ARM_REG_CPSR) & 0xF0000000, 0x60000000)
         self.assertEqual(bytes(m.mu.mem_read(B0_START, B0_SIZE)), p_b0)
         self.assertEqual(bytes(m.mu.mem_read(B1_START, B1_SIZE)), p_b1)
-        self.assertEqual(bytes(m.mu.mem_read(FB4_ADDR, FB_BYTES)), p_gr1_f)
-        self.assertEqual(bytes(m.mu.mem_read(FB1_ADDR, FB_BYTES)), p_gr1_b)
-        self.assertEqual(bytes(m.mu.mem_read(FB0_ADDR, FB_BYTES)), p_gr2_f)
-        self.assertEqual(bytes(m.mu.mem_read(FB3_ADDR, FB_BYTES)), p_gr2_b)
-        self.assertEqual(bytes(m.mu.mem_read(A_TAIL_START, A_TAIL_SWAP_SIZE)), p_tail)
+        swap_entry_id = struct.unpack_from("<I", m.vfs["SWAP.BIN"], 48)[0]
+        lean_mode = bool(swap_entry_id & SWAP_HEADER_MODE_LEAN)
+        if lean_mode:
+            for addr in (FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR):
+                self.assertEqual(bytes(m.mu.mem_read(addr, FB_BYTES)), b"\x00" * FB_BYTES,
+                                 f"Lean return must clear transient framebuffer {addr:#x}.")
+        else:
+            self.assertEqual(bytes(m.mu.mem_read(FB4_ADDR, FB_BYTES)), p_gr1_f)
+            self.assertEqual(bytes(m.mu.mem_read(FB1_ADDR, FB_BYTES)), p_gr1_b)
+            self.assertEqual(bytes(m.mu.mem_read(FB0_ADDR, FB_BYTES)), p_gr2_f)
+            self.assertEqual(bytes(m.mu.mem_read(FB3_ADDR, FB_BYTES)), p_gr2_b)
+            self.assertEqual(bytes(m.mu.mem_read(A_TAIL_START, A_TAIL_SWAP_SIZE)), p_tail)
 
     def test_57_t7_1_swap_fault_fallbacks(self) -> None:
         # Part A: Save failure cases must set swap_ready=0, ignore (470, 24), keep [退出(重启)]
@@ -3455,6 +4116,10 @@ class FSXR9FullTests(unittest.TestCase):
         for label, setup in save_faults:
             m = R9Machine(skip_splash=True)
             setup(m)
+            if label not in ("sd_unmounted", "undersized_swap"):
+                # These cases exercise the save-failure UI on a compatible stock
+                # main page. Unsupported pages require a full pre-save of A-tail.
+                m.mu.mem_write(RADIO_INIT_READY_ADDR + 0x18, b"\x01")
             if label in ("sd_unmounted", "undersized_swap"):
                 # R13c requires a readable, correctly sized SWAP cold payload
                 # before entry. These fixtures must return to stock root.
@@ -3487,13 +4152,22 @@ class FSXR9FullTests(unittest.TestCase):
             ba[ofs] ^= 0xFF
             return bytes(ba)
 
+        swap_entry_id = struct.unpack_from("<I", swap_full, 48)[0]
+        fixture_lean = bool(swap_entry_id & SWAP_HEADER_MODE_LEAN)
         restore_faults = [
             ("bad_hdr_crc", lambda m: m.vfs.__setitem__("SWAP.BIN", corrupt_bytes(m.vfs["SWAP.BIN"], 156))),
-            # R13 saves FB1/FB4/FB2 before the two GR2 buffers.
-            ("bad_gr2_crc", lambda m: m.vfs.__setitem__("SWAP.BIN", corrupt_bytes(m.vfs["SWAP.BIN"], SWAP_DATA_OFFSET + B1_SIZE + B0_SIZE + 3 * FB_BYTES + 100))),
             ("bad_b1_crc", lambda m: m.vfs.__setitem__("SWAP.BIN", corrupt_bytes(m.vfs["SWAP.BIN"], SWAP_DATA_OFFSET + 1024))),
             ("swap_deleted", lambda m: m.vfs.pop("SWAP.BIN", None)),
         ]
+        if fixture_lean:
+            # Lean stores only B1/B0. Corruption checks therefore target its second saved region.
+            restore_faults.insert(1, ("bad_b0_crc", lambda m: m.vfs.__setitem__(
+                "SWAP.BIN", corrupt_bytes(m.vfs["SWAP.BIN"], SWAP_DATA_OFFSET + B1_SIZE + 100))))
+        else:
+            # Full mode keeps the historical GR2 corruption case on saved framebuffer bytes.
+            restore_faults.insert(1, ("bad_gr2_crc", lambda m: m.vfs.__setitem__(
+                "SWAP.BIN", corrupt_bytes(m.vfs["SWAP.BIN"],
+                    SWAP_DATA_OFFSET + B1_SIZE + B0_SIZE + 3 * FB_BYTES + 100))))
         for label, corruptor in restore_faults:
             m = R9Machine(skip_splash=True)
             m.vfs["SWAP.BIN"] = swap_full
@@ -3837,6 +4511,19 @@ class FSXR9FullTests(unittest.TestCase):
         running.mu.hook_del(h_invalid)
         for hook in path_hooks:
             running.mu.hook_del(hook)
+        # `h_root` stops before the first stock frame. Complete the redraw
+        # handoff so the deferred cold-code clear is observed at its real point.
+        # call_thumb uses FSX_STACK_TOP inside B1; the real first stock frame
+        # runs on the restored stock-root stack, outside the saved B1 image.
+        root_context = running.mu.context_save()
+        running.mu.reg_write(UC_ARM_REG_CPSR, 0x3F)
+        running.mu.reg_write(UC_ARM_REG_SP, 0x606E3800)
+        running.mu.reg_write(UC_ARM_REG_LR, SENTINEL_RET | 1)
+        running.mu.emu_start(running.syms["fsx_root_redraw_progress"],
+                             SENTINEL_RET, count=500_000)
+        self.assertEqual(running.mu.reg_read(UC_ARM_REG_PC), SENTINEL_RET,
+                         "The simulated first stock frame must complete the redraw handoff.")
+        running.mu.context_restore(root_context)
 
         self.assertFalse(running.poweroff_called,
                          "Plugin power long press must return to root, not call DISPLAY power-off directly.")
@@ -3889,18 +4576,26 @@ class FSXR9FullTests(unittest.TestCase):
                              b"\xFF" * (COLD_REGION_END - COLD_REGION_START))
 
             swap = (build_dir / "SD" / "FTX-1" / "APP" / "SWAP.BIN").read_bytes()
-            magic, version, size, crc = struct.unpack_from("<4I", swap, COLD_META_OFFSET)
-            self.assertEqual((magic, version), (COLD_META_MAGIC, 1))
+            magic, version, size, crc, ext_size, ext_crc = struct.unpack_from(
+                "<6I", swap, COLD_META_OFFSET)
+            self.assertEqual((magic, version), (COLD_META_MAGIC, COLD_META_VERSION))
             code = swap[COLD_PAYLOAD_OFFSET:COLD_PAYLOAD_OFFSET + size]
+            ext = swap[COLD_PAYLOAD_OFFSET + size:COLD_PAYLOAD_OFFSET + size + ext_size]
             self.assertEqual(zlib.crc32(code) & 0xFFFFFFFF, crc)
+            self.assertEqual(zlib.crc32(ext) & 0xFFFFFFFF, ext_crc)
             linked = Elf32(build_dir / "fsx-r9.elf").section(".second_payload")[1]
             self.assertEqual(code, linked)
+            linked_ext = Elf32(build_dir / "fsx-r9.elf").section(".second_ext_payload")[1]
+            self.assertEqual(ext, linked_ext)
             symbols = Elf32(build_dir / "fsx-r9.elf").symbols()
             expected_size, expected_crc = struct.unpack_from(
                 "<II", payload, symbols["cold_expected_size"] - IMAGE_BASE)
             self.assertEqual((expected_size, expected_crc),
                              (size, crc), "SFL cold-code constants must bind this language's SWAP payload.")
-            self.assertLessEqual(COLD_PAYLOAD_OFFSET + size, SWAP_DATA_OFFSET)
+            expected_ext_size, expected_ext_crc = struct.unpack_from(
+                "<II", payload, symbols["cold_expected_ext_size"] - IMAGE_BASE)
+            self.assertEqual((expected_ext_size, expected_ext_crc), (ext_size, ext_crc))
+            self.assertLessEqual(COLD_PAYLOAD_OFFSET + size + ext_size, SWAP_DATA_OFFSET)
             hashes[language] = manifest["output"]["sfl_sha256"]
         self.assertNotEqual(hashes["zh"], hashes["en"])
 
@@ -4622,9 +5317,9 @@ class FSXR9FullTests(unittest.TestCase):
                     self.assertEqual(m.call_thumb(m.mod_syms["launcher_slot_item"], 4, 1), 0xFFFFFFFF)
 
                 app_reads = [row for row in m.fread_calls if row[4].upper().endswith(".FXA")]
-                self.assertEqual(len(app_reads), file_count * 2,
-                                 "Scanning must read only each app's magic and fixed header.")
-                self.assertEqual(sum(row[2] for row in app_reads), file_count * (4 + 272),
+                self.assertEqual(len(app_reads), file_count,
+                                 "Each app's magic and fixed header must be read in one operation.")
+                self.assertEqual(sum(row[2] for row in app_reads), file_count * 272,
                                  "Scanning must not decode or read icon pixels.")
                 self.assertLessEqual(max(row[2] for row in app_reads), 272)
                 model_ms_by_count[file_count] = sum(2.0 + row[2] * 1000.0 / 65536.0
@@ -5407,15 +6102,29 @@ class FSXR9FullTests(unittest.TestCase):
         self.assertGreaterEqual(splash_frames, 32, "A touch reduced the presented splash flips.")
         self.assertTrue(save_touch_injected)
         self.assertGreaterEqual(sum(path.endswith("ENTER.ftx1on") for path, _mode in m.open_modes), 1)
+        b2_probe_before = bytes(m.mu.mem_read(B2_START, 256))
 
         swap = m.vfs["SWAP.BIN"]
         magic, version, region_count, _total = struct.unpack_from("<4I", swap, 0)
         self.assertEqual((magic, version, region_count), (0x50575346, 2, 8))
         saved_regions = []
+        entry_id = struct.unpack_from("<I", swap, 48)[0]
+        region_mask = ((entry_id >> SWAP_HEADER_MASK_SHIFT) & 0xFF
+                       if entry_id & SWAP_HEADER_FLAGS_VALID else 0xFF)
+        cold_ext_size = m.read_u32(m.syms["cold_expected_ext_size"])
         for i in range(region_count):
+            if (region_mask & (1 << i)) == 0:
+                continue
             addr, size, offset, _crc = struct.unpack_from("<4I", swap, 56 + i * 16)
             saved_regions.append((addr, size, swap[offset:offset + size]))
-            if addr != B1_START:
+            if addr == B1_START:
+                continue
+            if addr == A_TAIL_START:
+                # Keep the live cold extension executable through restore; the
+                # remainder is still dirtied and must be restored in full mode.
+                self.assertLess(cold_ext_size, size)
+                m.mu.mem_write(addr + cold_ext_size, bytes((0xA5,)) * (size - cold_ext_size))
+            else:
                 m.mu.mem_write(addr, bytes((0xA5,)) * size)
         m.write_u32(GR1_SHADOW_PTR, FB4_ADDR)
         m.write_u32(GR2_SHADOW_PTR, FB3_ADDR)
@@ -5481,6 +6190,12 @@ class FSXR9FullTests(unittest.TestCase):
         self.assertEqual(b1_after_return, [], "B1 was not restored byte-for-byte at root return.")
         self.assertFalse(m.shutdown_called, "Valid SWAP state must return to the stock root.")
         self.assertEqual(m.root_original_calls, 1)
+        self.assertEqual(bytes(m.mu.mem_read(B2_START, 256)), b2_probe_before,
+                         "B2 waterfall history must remain untouched by lean/full SWAP.")
+        if entry_id & SWAP_HEADER_MODE_LEAN:
+            for addr in (FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR):
+                self.assertEqual(bytes(m.mu.mem_read(addr, FB_BYTES)), b"\x00" * FB_BYTES,
+                                 f"Lean restore must clear transient framebuffer {addr:#x}.")
         self.assertEqual(m.read_u32(GR1_SHADOW_PTR), FB1_ADDR)
         self.assertEqual(m.read_u32(GR2_SHADOW_PTR), FB0_ADDR)
         self.assertEqual(sum(path.endswith("EXIT.ftx1off") for path, _mode in m.open_modes), 1,

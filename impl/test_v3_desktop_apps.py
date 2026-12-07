@@ -34,6 +34,15 @@ B0_BASE_ADDR = 0x607E8B40
 CANVAS_APPS = frozenset({"DEMO", "CUBE3D", "TOUCHCAL", "VFPBENCH", "FREQHUD", "DEMO3"})
 
 
+def _assert_no_non_timing_platform_log(testcase: unittest.TestCase, machine: R9Machine,
+                                       message: str) -> None:
+    lines = machine.vfs.get("FSX.LOG", b"").splitlines()
+    timing = [line for line in lines if b"I_SWAP_TIMING" in line]
+    other = [line for line in lines if b"I_SWAP_TIMING" not in line]
+    testcase.assertGreaterEqual(len(timing), 1, "Platform entry timing must be recorded")
+    testcase.assertEqual(other, [], message)
+
+
 def _update_radio_snapshot(machine: R9Machine, step: int) -> None:
     freq_hz = 14_074_000 + step * 1000
     s_raw = (step * 23) % 240
@@ -905,8 +914,8 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertTrue(state_ok["returned"])
         self.assertEqual(m_ok.vfs.get("DATA/ft8/OK.RES"), b"\xB1",
                          "mkdir on an already-existing directory must return FSX_V3_OK")
-        self.assertNotIn("FSX.LOG", m_ok.vfs,
-                         "mkdir on an existing directory must not write a denial log")
+        _assert_no_non_timing_platform_log(
+            self, m_ok, "mkdir on an existing directory must not write a denial log")
 
     def test_rateprobe_writes_csv_and_shows_write_error(self) -> None:
         """RATEPROBE writes CSV+LOG under DATA\\RATEPROBE with real-time ref and surfaces write errors."""
@@ -945,7 +954,7 @@ int app_main(const fsx_v3_ctx *k) {
         m_ok, state_ok, drawn_ok = run_rateprobe(lambda m: m.enable_pmccntr_io_model())
         self.assertTrue(state_ok["started"])
         self.assertTrue(state_ok["returned"])
-        self.assertNotIn("FSX.LOG", m_ok.vfs, "RATEPROBE must not write platform FSX.LOG")
+        _assert_no_non_timing_platform_log(self, m_ok, "RATEPROBE must not write platform FSX.LOG")
         self.assertIn("DATA/RATEPROBE/RATEPROBE.CSV", m_ok.vfs)
         self.assertIn("DATA/RATEPROBE/RATEPROBE.LOG", m_ok.vfs)
         csv_text = m_ok.vfs["DATA/RATEPROBE/RATEPROBE.CSV"].decode("utf-8")
@@ -974,7 +983,7 @@ int app_main(const fsx_v3_ctx *k) {
         m_err_open, state_open, drawn_open = run_rateprobe(fail_mkdir)
         self.assertTrue(state_open["started"])
         self.assertNotIn("DATA/RATEPROBE/RATEPROBE.CSV", m_err_open.vfs)
-        self.assertNotIn("FSX.LOG", m_err_open.vfs)
+        _assert_no_non_timing_platform_log(self, m_err_open, "RATEPROBE open failure must not write platform errors")
         self.assertFalse(any("已保存" in s or "saved" in s for s in drawn_open),
                          f"Open failure must not show saved message: {drawn_open[-5:]}")
         self.assertTrue(any(("保存失败" in s or "Save failed" in s) and "-7" in s for s in drawn_open),
@@ -982,11 +991,13 @@ int app_main(const fsx_v3_ctx *k) {
 
         # 3. Write failure after open succeeds: must show error code and never claim saved
         def fail_write(m):
-            m.fail_fwrite_after = 2
+            # Limit the fault to the app CSV. The desktop's SWAP save also
+            # calls FAT_FWRITE before RATEPROBE starts.
+            m.fail_fwrite_path_after = ("DATA/RATEPROBE/RATEPROBE.CSV", 2)
 
         m_err_wr, state_wr, drawn_wr = run_rateprobe(fail_write)
         self.assertTrue(state_wr["started"])
-        self.assertNotIn("FSX.LOG", m_err_wr.vfs)
+        _assert_no_non_timing_platform_log(self, m_err_wr, "RATEPROBE write failure must not write platform errors")
         self.assertFalse(any("已保存" in s or "saved" in s for s in drawn_wr),
                          f"Write failure must not show saved message: {drawn_wr[-5:]}")
         self.assertTrue(any(("保存失败" in s or "Save failed" in s) and "-7" in s for s in drawn_wr),
@@ -1274,7 +1285,8 @@ int app_main(const fsx_v3_ctx *k) {
             )
             self.assertEqual(len(machine._norti_sem_tracker.sems), 1)
             self.assertEqual(machine.open_files_without_system_font(), {})
-        self.assertNotIn("FSX.LOG", machine.vfs)
+        _assert_no_non_timing_platform_log(
+            self, machine, "Repeated app returns must not add platform error records")
 
     def _assert_launch_failure_messages_for_build(self, build_dir: Path) -> None:
         err_pkgs: list[tuple[int, str, str, str]] = [

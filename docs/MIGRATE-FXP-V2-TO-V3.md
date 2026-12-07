@@ -12,7 +12,7 @@
 | 头长度与元数据 | 512 B `struct fxp_manifest`（单语言 `title`、`summary`、`icon_24x24_4bpp`） | 272 B `fsx_v3_app_header_t`（强制双语 `name_zh`/`name_en`、`summary_zh`/`summary_en`，可选 64×64 RGB565+A8 `ICO1` 图标） | 补齐中英文名称与摘要（`language_bitmap = 3`），图标改用 PNG 转 `ICO1` |
 | 入口声明 | `FXP_DECLARE_PLUGIN(main_fn)`（`.fxp_entry` 段），`int plugin_main(const struct fxp_v2_ctx *k)` | 链接脚本 `ENTRY(app_main)`，签名 `int app_main(const fsx_v3_ctx *k)` | 删除 `FXP_DECLARE_PLUGIN` 宏，将入口改为 `app_main(const fsx_v3_ctx *k)` |
 | 装载地址 | `FXP_PLUGIN_LOAD_BASE = 0x60100000`（64 KiB–384 KiB 弹性槽） | `FSX_V3_APP_LOAD_ADDR = 0x607E8B40`（B0 段，上限 768 KiB 至 `0x608A8B40`） | 改用链接脚本 `impl/demo_v3.ld`，重新编译链接 |
-| 能力声明 | 无显式能力位表 | `required_capabilities`（64 位能力位图）与 `min_platform_version`（`0x00030102`，兼容 `0x00030001` / `0x00030000`） | 在打包时声明所需能力并在入口检查各子表 `struct_size` / `version` |
+| 能力声明 | 无显式能力位表 | `required_capabilities`（64 位能力位图）与 `min_platform_version`（`0x00030103`，兼容 `0x00030001` / `0x00030000`） | 在打包时声明所需能力并在入口检查各子表 `struct_size` / `version` |
 | 退出与事件泵 | `k->pump()` + `k->exit_requested()` | `k->sys.exit_requested()` + `k->input.back_pending()` + `k->time.delay_ticks()` | 删除 `pump()` 调用，主循环每次迭代调 `delay_ticks()` 并检查 `exit_requested()` |
 
 ## 2. 各组接口对照表

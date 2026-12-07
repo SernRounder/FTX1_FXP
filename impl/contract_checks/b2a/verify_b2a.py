@@ -18,7 +18,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 from elf32 import Elf32  # noqa: E402
 import fsx_v3_pack  # noqa: E402
 from test_fsx_r9 import (  # noqa: E402
-    FB_BYTES, FAT_MOUNT_FLAGS, FSX_STACK_BOTTOM, FSX_STACK_TOP,
+    FB4_ADDR, FB_BYTES, FAT_MOUNT_FLAGS, FSX_STACK_BOTTOM, FSX_STACK_TOP,
+    GR1_SHADOW_PTR,
     IMAGE_BASE, R9Machine, plugin_launch_dcache_clean_calls,
 )
 from test_v3_desktop_apps import _build_inline_v3_pkg  # noqa: E402
@@ -153,7 +154,15 @@ def _run_missing_or_corrupt_case(mode: str, *, with_swap: bool, skip_intercept_m
         if mach.delay_args and mach.delay_args[-1] == 100 and "frame" not in banner_capture:
             if mach.flip_calls:
                 fb = mach.flip_calls[-1][3]
-                banner_capture["frame"] = bytes(mach.mu.mem_read(fb, FB_BYTES))
+            elif mach.read_u32(mach.syms["fsx_fallback_active"]):
+                # The no-SWAP compatibility path draws the prompt to FB4
+                # directly because it has no active GR1 flip chain.
+                fb = FB4_ADDR
+            else:
+                # With no usable SWAP, the back buffer can alias the current
+                # GR1 front; capture that visible surface even without a flip.
+                fb = mach.read_u32(GR1_SHADOW_PTR)
+            banner_capture["frame"] = bytes(mach.mu.mem_read(fb, FB_BYTES))
     m.on_delay_cb = cap_on_delay
 
     m.run_from_root_hook(max_ticks=20, stop_on_root_return=True)
@@ -163,7 +172,16 @@ def _run_missing_or_corrupt_case(mode: str, *, with_swap: bool, skip_intercept_m
     assert m.read_u32(m.syms["fsx_active"]) == 0, f"{mode}: fsx_active must be 0 after return"
     assert m.read_u32(m.syms["fsx_v3_module_loaded"]) == 0, f"{mode}: module_loaded must remain 0"
     assert m.opendir_calls == 0, f"{mode}: desktop scan_sd_plugins must NEVER be entered!"
-    assert "frame" in banner_capture, f"{mode}: no prompt frame captured before return"
+    assert "frame" in banner_capture, (
+        f"{mode}: no prompt frame captured before return; delay_args={m.delay_args[-8:]}, "
+        f"flips={m.flip_calls[-8:]}, opens={m.open_modes[-8:]}, "
+        f"module_loaded={m.read_u32(m.syms['fsx_v3_module_loaded'])}, "
+        f"active={m.read_u32(m.syms['fsx_active'])}, "
+        f"fallback={m.read_u32(m.syms['fsx_fallback_active'])}, "
+        f"single_layer={m.read_u32(m.syms['fsx_single_layer'])}, "
+        f"anim_io_mode={m.read_u32(m.syms['swap_ctx'] + 248)}, "
+        f"gr2_front_saved={m.mu.mem_read(m.syms['swap_ctx'] + 290, 1)[0]}"
+    )
     frame = banner_capture["frame"]
     # Verify non-black banner box (0x0842) + bright text pixels (0xFFFF)
     bg_px = struct.pack("<H", 0x0842)

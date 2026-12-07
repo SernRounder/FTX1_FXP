@@ -204,6 +204,54 @@ TARGETS = {
         "test_fsx_r9.FSXR9FullTests.test_80_u5_missing_icon_defaults_and_failures_commit_locally",
         "render a blank placeholder for an app with no icon",
     ),
+    "w6-no-disable": (
+        "test_fsx_r9.FSXR9FullTests.test_55_t7_1_swap_roundtrip_entry0_0x60443ae8",
+        "skip closing radio VDC layers before the full-page redraw",
+    ),
+    "w6-no-fb-clear": (
+        "test_fsx_r9.FSXR9FullTests.test_55_t7_1_swap_roundtrip_entry0_0x60443ae8",
+        "skip framebuffer clearing before the stock redraw",
+    ),
+    "w6-no-stock-refresh": (
+        "test_fsx_r9.FSXR9FullTests.test_90_v313_unsupported_page_and_timeout_refresh_before_layer_enable",
+        "skip the stock page refresh when the saved screen is unsupported",
+    ),
+    "w6b-ma": (
+        "test_fsx_r9.FSXR9FullTests.test_92_w6b_bad_stock_rom_signatures_force_full_swap",
+        "remove all ROM signature checks from the lean compatibility probe",
+    ),
+    "w6b-mb": (
+        "test_fsx_r9.FSXR9FullTests.test_55_t7_1_swap_roundtrip_entry0_0x60443ae8",
+        "skip clearing RADIO_INIT_BUF before the first stock frame",
+    ),
+    "w6b-mc": (
+        "test_fsx_r9.FSXR9FullTests.test_92_w6b_bad_stock_rom_signatures_force_full_swap",
+        "seek before every full-mode asynchronous SWAP read chunk",
+    ),
+    "w6c-a-tail-pool-boundary": (
+        "test_fsx_r9.FSXR9FullTests.test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit",
+        "restore the v3.1.3 A-tail pool start that overlaps the cold extension",
+    ),
+    "w6c-cold-code-cache-order": (
+        "test_fsx_r9.FSXR9FullTests.test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit",
+        "execute swap_lean_runtime_ok before synchronizing freshly loaded cold code",
+    ),
+    "w6c-module-no-icache-invalidate": (
+        "test_fsx_r9.FSXR9FullTests.test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit",
+        "remove I-cache invalidation after loading FSX.ftx1sys",
+    ),
+    "w6c-app-no-icache-invalidate": (
+        "test_fsx_r9.FSXR9FullTests.test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit",
+        "remove I-cache invalidation after loading an .ftx1app image",
+    ),
+    "w6-no-reenable": (
+        "test_fsx_r9.FSXR9FullTests.test_90_v313_unsupported_page_and_timeout_refresh_before_layer_enable",
+        "skip reopening radio VDC layers after the redraw",
+    ),
+    "w6-crc-combine": (
+        "test_fsx_r9.FSXR9FullTests.test_91_v313_crc32_combine_matches_stream_crc",
+        "corrupt the combined CRC result",
+    ),
 }
 
 FIRMWARE_MUTATIONS = {
@@ -219,7 +267,9 @@ FIRMWARE_MUTATIONS = {
     "u2-scan-limit", "u2-icon-chunk", "u2-launch-last", "u2-case-sort-sensitive",
     "u3-page-roundtrip", "u3-blank-placeholder", "u3-app-handoff", "u3-secondary-refill",
     "u4-secondary-present", "u4-fast-dial", "u4-full-icon-redraw",
-    "u5-no-icon-default",
+    "u5-no-icon-default", "w6b-ma", "w6b-mb", "w6b-mc", "w6c-a-tail-pool-boundary",
+    "w6c-cold-code-cache-order", "w6c-module-no-icache-invalidate",
+    "w6c-app-no-icache-invalidate",
 }
 
 EXPECTED_ASSERTIONS = {
@@ -235,6 +285,18 @@ EXPECTED_ASSERTIONS = {
     "contract-f1-missed-unmount": "the SD card must be removed while the app is active",
     "contract-r4-stale-lease": "LEASE.TXT",
     "contract-r5-pool-budget": "one more 64 KiB allocation after exhaustion must return NULL",
+    "w6-no-disable": "Lean mode must close all radio layers before returning.",
+    "w6-no-fb-clear": "Lean return must clear transient framebuffer",
+    "w6-no-stock-refresh": "Unsupported stock screen and redraw timeout must force one full page refresh.",
+    "w6-no-reenable": "All radio layers must reopen after the page refresh or timeout.",
+    "w6-crc-combine": "crc32_combine must equal the CRC of the streamed concatenated regions.",
+    "w6b-ma": "ROM signature mismatch or overlay screen must select full SWAP and save all regions.",
+    "w6b-mb": "Lean exit must clear RADIO_INIT_BUF before the first stock frame.",
+    "w6b-mc": "Full async SWAP region",
+    "w6c-a-tail-pool-boundary": "A-tail pool must start at or beyond the 64-byte-aligned cold extension end.",
+    "w6c-cold-code-cache-order": "I-cache execution hazard",
+    "w6c-module-no-icache-invalidate": "I-cache execution hazard",
+    "w6c-app-no-icache-invalidate": "I-cache execution hazard",
 }
 
 
@@ -322,6 +384,62 @@ def _install_mutation(name: str):
 
         fsx.R9Machine._on_code = corrupt_restored_byte
         return lambda: setattr(fsx.R9Machine, "_on_code", original), triggered
+
+    if name in ("w6-no-disable", "w6-no-fb-clear", "w6-no-stock-refresh", "w6-no-reenable"):
+        import test_fsx_r9 as fsx
+        original_code = fsx.R9Machine._on_code
+        original_init = fsx.R9Machine.__init__
+        triggered = {"value": False}
+
+        def mutated_code(self, uc, address, size, user_data):
+            skip = (
+                (name == "w6-no-disable" and address == fsx.VDC5_LAYER_DISABLE)
+                or (name == "w6-no-reenable" and address == fsx.VDC5_LAYER_ENABLE)
+                or (name == "w6-no-stock-refresh" and address == fsx.STOCK_PAGE_REFRESH)
+            )
+            if skip:
+                triggered["value"] = True
+                self._ret(0)
+                return
+            original_code(self, uc, address, size, user_data)
+
+        def mutated_init(self, *args, **kwargs):
+            original_init(self, *args, **kwargs)
+            if name == "w6-no-fb-clear":
+                clear_addr = self.syms["swap_zero_framebuffer"] & ~1
+
+                def skip_clear(uc, _address, _size, _user_data):
+                    triggered["value"] = True
+                    self._ret(0)
+
+                self.mu.hook_add(fsx.UC_HOOK_CODE, skip_clear,
+                                 begin=clear_addr, end=clear_addr)
+
+        fsx.R9Machine._on_code = mutated_code
+        fsx.R9Machine.__init__ = mutated_init
+        def restore():
+            fsx.R9Machine._on_code = original_code
+            fsx.R9Machine.__init__ = original_init
+        return restore, triggered
+
+    if name == "w6-crc-combine":
+        import test_fsx_r9 as fsx
+        original_init = fsx.R9Machine.__init__
+        triggered = {"value": False}
+
+        def mutated_init(self, *args, **kwargs):
+            original_init(self, *args, **kwargs)
+            combine_addr = self.syms["crc32_combine"] & ~1
+
+            def corrupt_result(_uc, _address, _size, _user_data):
+                triggered["value"] = True
+                self._ret(0xDEADBEEF)
+
+            self.mu.hook_add(fsx.UC_HOOK_CODE, corrupt_result,
+                             begin=combine_addr, end=combine_addr)
+
+        fsx.R9Machine.__init__ = mutated_init
+        return lambda: setattr(fsx.R9Machine, "__init__", original_init), triggered
 
     if name == "nor-write":
         import test_dmrdiag as dmr
@@ -682,6 +800,84 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
             _replace_once(shell,
                           "        draw_default_icon(target, dx, dy, sz, idx, is_pressed ? 215u : 255u);",
                           "        draw_icon_placeholder(target, dx, dy, sz);")
+    elif name.startswith("w6b-"):
+        if name == "w6b-ma":
+            source = fsx.read_text(encoding="utf-8")
+            start = "    return (fsx_rom_sig_equal(STOCK_REDRAW_ENTRY, stock_redraw_entry_sig) ||"
+            end = "fsx_rom_sig_equal(VDC5_CHANGE_READ, vdc_change_read_sig);"
+            if source.count(start) != 1:
+                raise RuntimeError(f"{fsx}: expected one lean ROM signature check block")
+            lo = source.index(start)
+            hi = source.index(end, lo) + len(end)
+            fsx.write_text(source[:lo] + "    return 1u;" + source[hi:], encoding="utf-8")
+        elif name == "w6b-mb":
+            _replace_once(
+                fsx,
+                "        for (uint32_t i = 0u; i < SNAPSHOT_SIZE; ++i)\n"
+                "            radio_page[i] = 0u;\n",
+                "        (void)radio_page;\n",
+            )
+        elif name == "w6b-mc":
+            _replace_once(
+                fsx,
+                "    if (swap_ctx.async_offset == 0u) {\n"
+                "        swap_ctx.async_region_crc = 0xFFFFFFFFu;\n"
+                "        if (swap_fseek(fp, r->file_offset) != 0)\n"
+                "            return 0u;\n"
+                "    }\n"
+                "    uint32_t rem = r->size - swap_ctx.async_offset;\n"
+                "    uint32_t chunk = (rem > SWAP_CHUNK_BYTES) ? SWAP_CHUNK_BYTES : rem;\n"
+                "    uint8_t *dst",
+                "    if (swap_ctx.async_offset == 0u)\n"
+                "        swap_ctx.async_region_crc = 0xFFFFFFFFu;\n"
+                "    if (swap_fseek(fp, r->file_offset + swap_ctx.async_offset) != 0)\n"
+                "        return 0u;\n"
+                "    uint32_t rem = r->size - swap_ctx.async_offset;\n"
+                "    uint32_t chunk = (rem > SWAP_CHUNK_BYTES) ? SWAP_CHUNK_BYTES : rem;\n"
+                "    uint8_t *dst",
+            )
+        else:
+            raise ValueError(f"unknown W6b mutation: {name}")
+    elif name == "w6c-a-tail-pool-boundary":
+        _replace_once(
+            fsx,
+            "    pool_segs[1].base = tail_pool_start;\n"
+            "    pool_segs[1].size = swap_idle ? (A_TAIL_CANARY_ADDR - tail_pool_start) : 0u;",
+            "    pool_segs[1].base = A_TAIL_START;\n"
+            "    pool_segs[1].size = swap_idle ? (A_TAIL_CANARY_ADDR - A_TAIL_START) : 0u;",
+        )
+    elif name == "w6c-cold-code-cache-order":
+        _replace_once(
+            fsx,
+            "    /* The compatibility probe is cold code. Publish the verified bytes and\n"
+            "       invalidate I-cache/branch prediction before the first cold instruction. */\n"
+            "    CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(\n"
+            "        (void *)(uintptr_t)COLD_CODE_ADDR, meta.size);\n"
+            "    CALL(void (*)(uint32_t, uint32_t), CACHE_INV_ICACHE)(0u, 0u);\n"
+            "    __asm__ volatile(\"dsb sy\\n\\tisb sy\" ::: \"memory\");\n",
+            "    /* injected: cold code cache sync delayed until after first call */\n",
+        )
+    elif name == "w6c-module-no-icache-invalidate":
+        _replace_once(
+            fsx,
+            "    CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(\n"
+            "        (void *)(uintptr_t)FSX_V3_MODULE_LOAD_ADDR, header.image_size + header.bss_size);\n"
+            "    CALL(void (*)(uint32_t, uint32_t), CACHE_INV_ICACHE)(0u, 0u);\n",
+            "    CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(\n"
+            "        (void *)(uintptr_t)FSX_V3_MODULE_LOAD_ADDR, header.image_size + header.bss_size);\n"
+            "    /* injected: omit module I-cache/branch-predictor invalidation */\n",
+        )
+    elif name == "w6c-app-no-icache-invalidate":
+        shell = copy_root / "impl" / "fsx_shell.c"
+        _replace_once(
+            shell,
+            "    CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(\n"
+            "        (void *)(uintptr_t)FSX_V3_APP_LOAD_ADDR, header.code_size + header.bss_size);\n"
+            "    CALL(void (*)(uint32_t, uint32_t), CACHE_INV_ICACHE)(0u, 0u);\n",
+            "    CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(\n"
+            "        (void *)(uintptr_t)FSX_V3_APP_LOAD_ADDR, header.code_size + header.bss_size);\n"
+            "    /* injected: omit app I-cache/branch-predictor invalidation */\n",
+        )
     else:
         raise ValueError(f"unknown firmware mutation: {name}")
 
@@ -715,7 +911,9 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
     _mutate_firmware_copy(name, copy_root)
 
     env = os.environ.copy()
-    env["TMPDIR"] = str(copy_root / "tmp")
+    task_tmp = Path(env.get("FSX_TASK_TMPDIR", HERE.parent.parent / "tmp")).resolve()
+    env["TMPDIR"] = str(task_tmp)
+    env["FSX_TASK_TMPDIR"] = str(task_tmp)
     env["FSX_TMP_BUILD_ROOT"] = str(copy_root / "tmp")
     env.setdefault("FSX_FXP_ROOT", str(copy_root / "release-inputs" / "vendor" / "fxp"))
     zig = resolve_zig(HERE.parent)
@@ -753,7 +951,7 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
         "contract-r2-task-signature": "probe did not start",
         "contract-b15-a8": "api_audiocap_arm(NULL) must return 0",
         "contract-b15-f5": "Pull read must return",
-        "contract-b15-p1": "launch rejection must write FSX.LOG",
+        "contract-b15-p1": "missing log entry",
         "v31-app-return-stop": "application return handler must force-stop TX",
         "v31-back-soft-stop": "desktop soft-hang reentry must stop TX",
         "v31-sd-pull-stop": "SD card removal path must force-stop active TX",
@@ -785,6 +983,13 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
         "u4-fast-dial": "The first presented frame was not the final page.",
         "u4-full-icon-redraw": "Background icon completion must use the single-cell renderer.",
         "u5-no-icon-default": "No-icon app must render default icon pixels in the first frame.",
+        "w6b-ma": "ROM signature mismatch or overlay screen must select full SWAP and save all regions.",
+        "w6b-mb": "Lean exit must clear RADIO_INIT_BUF before the first stock frame.",
+        "w6b-mc": "Full async SWAP region",
+        "w6c-a-tail-pool-boundary": "A-tail pool must start at or beyond the 64-byte-aligned cold extension end.",
+        "w6c-cold-code-cache-order": "I-cache execution hazard",
+        "w6c-module-no-icache-invalidate": "I-cache execution hazard",
+        "w6c-app-no-icache-invalidate": "I-cache execution hazard",
     }[name]
     caught = proc.returncode != 0 and expected in output
     record = {"mutation": name, "description": description, "case": case,

@@ -13,6 +13,7 @@
 #define FSX_AUX    __attribute__((noinline))
 #define FSX_EXT    __attribute__((noinline))
 #define FSX_COLD   __attribute__((noinline, section(".second_code")))
+#define FSX_COLD_EXT __attribute__((noinline, section(".second_code_ext")))
 #define FSX_COLD_RODATA __attribute__((section(".second_rodata")))
 #define FSX_DATA   __attribute__((used, section(".stub_data_ext")))
 #define FSX_RODATA
@@ -29,6 +30,12 @@
 #endif
 #ifndef FSX_BUILD_DATE
 #define FSX_BUILD_DATE "v3"
+#endif
+#ifndef FSX_SWAP_LEAN
+#define FSX_SWAP_LEAN 1
+#endif
+#if FSX_SWAP_LEAN != 0 && FSX_SWAP_LEAN != 1
+#error "FSX_SWAP_LEAN must be 0 or 1"
 #endif
 
 uint32_t fsx_v3_expected_module_crc FSX_DATA = FSX_V3_MODULE_FILE_CRC;
@@ -53,6 +60,8 @@ volatile uint32_t fsx_lang_marker_valid FSX_DATA = 0u;
 volatile uint32_t fsx_single_layer FSX_DATA = 0u;
 volatile uint32_t cold_expected_size FSX_DATA = 0u;
 volatile uint32_t cold_expected_crc FSX_DATA = 0u;
+volatile uint32_t cold_expected_ext_size FSX_DATA = 0u;
+volatile uint32_t cold_expected_ext_crc FSX_DATA = 0u;
 
 /* Stock DISPLAY addresses */
 #define TOUCH_GET           0x604040E0u
@@ -78,6 +87,10 @@ volatile uint32_t cold_expected_crc FSX_DATA = 0u;
 #define VDC5_LAYER_ENABLE   0x60416CF8u
 #define VDC5_LAYER_DISABLE  0x60416D3Cu
 #define VDC5_COLOR_KEY      0x60417050u
+#define STOCK_UI_DISPATCH   0x60441FF8u
+#define STOCK_REDRAW_ENTRY  0x6044374Cu
+#define STOCK_PAGE_REFRESH  0x604410D0u
+#define STOCK_SCALE_REFRESH 0x60424914u
 
 /* Stock reboot executor (0x6041445C) & stock DISPLAY power-off executor (0x60414468, called by 0x60415430) */
 #define STOCK_SHUTDOWN_EXEC 0x6041445Cu
@@ -93,7 +106,7 @@ typedef char fsx_v3_module_8b_aligned[
 #define POOL_CANARY_WORDS   4u
 #define A_TAIL_START        0x609EBE30u
 #define A_TAIL_CANARY_ADDR  (0x60A00000u - POOL_CANARY_WORDS * 4u)  /* 0x609FFFF0 */
-#define A_TAIL_SIZE         (A_TAIL_CANARY_ADDR - A_TAIL_START)     /* 82,368 B (~80.4 KiB) */
+#define A_TAIL_POOL_ALIGN   64u /* Keep the staged cold extension cache-line aligned and read-only. */
 #define POOL_GUARD_MAGIC    0x504F4F4Cu                             /* "POOL" */
 
 #define B0_START            FXA_LOAD_ADDR
@@ -107,6 +120,13 @@ typedef char fsx_b1_async_before_stack[
 #define SWAP_MAGIC_U32      0x50575346u                             /* "FSWP" */
 #define SWAP_VERSION        2u
 #define SWAP_MAX_REGIONS    8u
+#define SWAP_REGION_ALL_MASK 0xFFu
+#define SWAP_REGION_LEAN_MASK 0x03u /* B1 + B0 */
+#define SWAP_HEADER_FLAGS_VALID 0x80000000u
+#define SWAP_HEADER_MODE_LEAN   0x40000000u
+#define SWAP_HEADER_MASK_SHIFT  16u
+#define SWAP_HEADER_MASK_BITS   0x00FF0000u
+#define SWAP_ENTRY_ID_BITS      0x000000FFu
 #define SWAP_DATA_OFFSET    16384u
 #define SWAP_CHUNK_BYTES    32768u
 #define SWAP_TOTAL_DATA     (B1_SIZE + B0_SIZE + FB_BYTES * 5u + A_TAIL_SWAP_SIZE)
@@ -132,10 +152,12 @@ typedef char fsx_b1_async_before_stack[
 #define COLD_REGION_END     0x6052F14Au
 #define COLD_CODE_ADDR      0x6052C670u
 #define COLD_META_OFFSET    256u
-#define COLD_PAYLOAD_OFFSET 4096u
+#define COLD_PAYLOAD_OFFSET 2048u
 #define COLD_PAYLOAD_LIMIT  (SWAP_DATA_OFFSET - COLD_PAYLOAD_OFFSET)
 #define COLD_META_MAGIC     0x31444346u /* "FCD1" */
-#define COLD_META_VERSION   1u
+#define COLD_META_VERSION   2u
+#define SWAP_A_TAIL_FILE_OFFSET (SWAP_DATA_OFFSET + B1_SIZE + B0_SIZE + FB_BYTES * 3u)
+#define A_TAIL_RUNTIME_END  0x609FFFF0u
 
 #define KEY_SDX             0x0301u
 #define KEY_BACK            0x030Au
@@ -149,6 +171,8 @@ typedef char fsx_b1_async_before_stack[
 typedef char fsx_fb2_pool_size_must_be_626560[
     (FB2_POOL_BYTES == 626560u && FB2_POOL_ADDR + FB2_POOL_BYTES == 0x60217000u) ? 1 : -1];
 #define ROOT_TASK_ID        64u
+#define RADIO_INIT_READY_ADDR 0x607C07B4u
+#define REDRAW_TIMEOUT_CYCLES 5879110u /* 1 s at the existing 5.879 MHz PMCCNTR scale */
 #define CURRENT_TASK_ID     0x608BFE10u
 #define WUP_TSK             0x6047C288u
 #define KEY_EVENT_CAPACITY  16u
@@ -295,6 +319,7 @@ typedef struct {
     uint32_t consumed;
     uint32_t payload_size;
     uint32_t crc;
+    uint32_t crc_enabled;
 } anim_reader_t;
 
 typedef struct {
@@ -314,6 +339,8 @@ typedef struct {
     uint32_t version;
     uint32_t size;
     uint32_t crc32;
+    uint32_t ext_size;
+    uint32_t ext_crc32;
 } cold_blob_header_t;
 
 typedef struct {
@@ -345,12 +372,12 @@ typedef struct {
     uint32_t saved_gr2_front;
     uint32_t saved_gr2_back;
     uint32_t saved_gr2_src;
-    uint32_t data_crc_acc;
+    uint32_t swap_sd_read_cycles;
     uint32_t start_cycles;
-    uint32_t chunks_done;
-    uint32_t total_chunks;
+    uint32_t swap_sd_write_cycles;
+    uint32_t swap_crc_cycles;
     uint32_t save_open;
-    uint32_t prog_bg_ready;
+    uint32_t swap_seek_count;
     uint32_t gr2_clear_done;
     uint32_t anim_io_mode;
     uint32_t anim_io_error;
@@ -366,6 +393,21 @@ typedef struct {
     uint8_t  b1_saved;
     uint8_t  gr2_front_saved;
     uint8_t  pad_async;
+    uint32_t swap_read_bytes;
+    uint32_t swap_write_bytes;
+    uint32_t anim_validate_cycles;
+    uint32_t anim_play_cycles;
+    uint32_t module_load_cycles;
+    uint32_t cold_load_cycles;
+    uint32_t restore_start_cycles;
+    uint32_t redraw_start_cycles;
+    uint32_t redraw_stage;
+    uint32_t redraw_pending;
+    uint32_t redraw_timeout;
+    uint32_t swap_fallback;
+    uint32_t cold_a_tail_saved;
+    uint32_t cold_a_tail_crc;
+    uint32_t cold_a_tail_backup_cycles;
 } fsx_swap_ctx_t;
 
 volatile fsx_root_ctx_t fsx_root_ctx FSX_DATA = { .entry_id = 0u };
@@ -383,6 +425,31 @@ static const uint8_t fat_remove_sig[12] FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x
 static const uint8_t fat_rename_sig[12] FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x01u,0x50u,0xA0u,0xE1u,0x00u,0x60u,0xA0u,0xE1u};
 static const uint8_t fat_move_sig[12]   FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x01u,0x50u,0xA0u,0xE1u,0x00u,0x60u,0xA0u,0xE1u};
 static const uint8_t fat_ftell_sig[12]  FSX_RODATA = {0x10u,0x40u,0x2Du,0xE9u,0x00u,0x40u,0xA0u,0xE1u,0xE5u,0x1Cu,0x00u,0xEBu};
+static const uint8_t stock_ui_dispatch_sig[12] FSX_RODATA = {
+    0xF0u,0x4Fu,0x2Du,0xE9u,0x00u,0x00u,0xA0u,0xE3u,0xCBu,0xDFu,0x4Du,0xE2u
+};
+static const uint8_t stock_redraw_entry_sig[12] FSX_RODATA = {
+    0xC4u,0x0Du,0x1Fu,0xE5u,0x13u,0x13u,0x00u,0xE3u,0x81u,0xE9u,0x01u,0xFAu
+};
+/* The W5 baseline routes the final stock redraw call through its approved root hook. */
+static const uint8_t stock_redraw_entry_v2_hook_sig[12] FSX_RODATA = {
+    0xC4u,0x0Du,0x1Fu,0xE5u,0x13u,0x13u,0x00u,0xE3u,0xEEu,0x2Du,0x02u,0xFAu
+};
+static const uint8_t stock_page_refresh_sig[12] FSX_RODATA = {
+    0xFFu,0x4Fu,0x2Du,0xE9u,0x00u,0x40u,0xA0u,0xE1u,0x0Cu,0xD0u,0x4Du,0xE2u
+};
+static const uint8_t stock_scale_refresh_sig[12] FSX_RODATA = {
+    0x38u,0x40u,0x2Du,0xE9u,0x00u,0x40u,0xA0u,0xE1u,0x00u,0x00u,0xA0u,0xE3u
+};
+static const uint8_t vdc_layer_enable_sig[12] FSX_RODATA = {
+    0xF0u,0x41u,0x2Du,0xE9u,0x01u,0x00u,0x71u,0xE3u,0x02u,0x60u,0xA0u,0xE1u
+};
+static const uint8_t vdc_layer_disable_sig[12] FSX_RODATA = {
+    0x70u,0x40u,0x2Du,0xE9u,0x01u,0x00u,0x71u,0xE3u,0x01u,0x50u,0xA0u,0xE1u
+};
+static const uint8_t vdc_change_read_sig[12] FSX_RODATA = {
+    0xF0u,0x41u,0x2Du,0xE9u,0x00u,0x60u,0xA0u,0xE1u,0x02u,0x50u,0xA0u,0xE1u
+};
 volatile uint32_t fsx_allow_rmdir FSX_DATA = 0u;
 
 uint32_t FSX_AUX fsx_rom_sig_equal(uintptr_t addr, const uint8_t sig[12])
@@ -440,12 +507,17 @@ extern void fsx_enter_on_stack_noreturn(void (*fn)(void *), void *arg, uint32_t 
     __attribute__((noreturn));
 extern void fsx_return_to_root(uint32_t gr1_back, uint32_t gr1_front, uint32_t copy_words) __attribute__((noreturn));
 extern uint8_t __fsx_second_start[];
+extern uint8_t __fsx_second_ext_start[];
+extern uint8_t __fsx_second_ext_end[];
 extern uint8_t __fsx_second_end[];
 
-static void FSX_AUX swap_anim_io_step(void);
+static void FSX_COLD_EXT swap_anim_io_step(void);
 static void FSX_COLD swap_save_finalize_on_b1(void);
 static void FSX_AUX clear_cold_code(void);
 static uint32_t FSX_AUX load_cold_code(void);
+void fsx_root_redraw_progress(void);
+static uint32_t FSX_AUX swap_screen_opcode_is_supported(uint8_t opcode);
+static uint32_t FSX_COLD swap_lean_runtime_ok(void);
 static void FSX_AUX check_back_force_reenter(void);
 static uint32_t FSX_COLD api_get_back_fb(void);
 
@@ -628,7 +700,7 @@ static void FSX_AUX append_fsx_log(const char *level, const char *code,
                                    const char *subsys, const char *target,
                                    const char *detail)
 {
-    char line[192];
+    char line[384];
     uint32_t len;
     void *fp;
     if ((*(const volatile uint32_t *)(uintptr_t)FAT_MOUNT_FLAGS & 0xC0u) != 0xC0u)
@@ -658,6 +730,44 @@ static void FSX_AUX append_fsx_log(const char *level, const char *code,
     void *vol = ((uintptr_t)fp >= 0x60000000u) ? *(void * const *)fp : fp;
     (void)CALL(int32_t (*)(void *), FAT_FFLUSH)(vol);
     (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+}
+
+static void FSX_COLD append_swap_timing(const char *phase)
+{
+    char detail[288];
+    uint32_t n = 0u;
+#define SWAP_LOG_FIELD(name, value) do { \
+        if (n != 0u) log_put_c(detail, &n, sizeof(detail), ' '); \
+        log_put_s(detail, &n, sizeof(detail), name "="); \
+        log_put_u32(detail, &n, sizeof(detail), (value), 1u); \
+    } while (0)
+    SWAP_LOG_FIELD("swap_save_ms", fsx.swap_save_ms);
+    SWAP_LOG_FIELD("swap_restore_ms", fsx.swap_restore_ms);
+    SWAP_LOG_FIELD("sd_read_ms", u32_div(swap_ctx.swap_sd_read_cycles, 5879u));
+    SWAP_LOG_FIELD("sd_write_ms", u32_div(swap_ctx.swap_sd_write_cycles, 5879u));
+    SWAP_LOG_FIELD("crc_ms", u32_div(swap_ctx.swap_crc_cycles, 5879u));
+    SWAP_LOG_FIELD("seek_count", swap_ctx.swap_seek_count);
+    SWAP_LOG_FIELD("read_bytes", swap_ctx.swap_read_bytes);
+    SWAP_LOG_FIELD("write_bytes", swap_ctx.swap_write_bytes);
+    SWAP_LOG_FIELD("anim_validate_ms", u32_div(swap_ctx.anim_validate_cycles, 5879u));
+    SWAP_LOG_FIELD("anim_play_ms", u32_div(swap_ctx.anim_play_cycles, 5879u));
+    SWAP_LOG_FIELD("module_load_ms", u32_div(swap_ctx.module_load_cycles, 5879u));
+    SWAP_LOG_FIELD("cold_load_ms", u32_div(swap_ctx.cold_load_cycles, 5879u));
+    SWAP_LOG_FIELD("exit_redraw_ms", u32_div(swap_ctx.redraw_start_cycles, 5879u));
+    if (n != 0u) log_put_c(detail, &n, sizeof(detail), ' ');
+    log_put_s(detail, &n, sizeof(detail), "swap_mode=");
+    log_put_s(detail, &n, sizeof(detail),
+              (swap_ctx.hdr.entry_id & SWAP_HEADER_MODE_LEAN) ? "lean" : "full");
+    if (swap_ctx.swap_fallback == 1u)
+        log_put_s(detail, &n, sizeof(detail), " fallback=compile");
+    else if (swap_ctx.swap_fallback == 2u)
+        log_put_s(detail, &n, sizeof(detail), " fallback=compat");
+    if (swap_ctx.redraw_timeout != 0u) {
+        log_put_s(detail, &n, sizeof(detail), " redraw=timeout");
+    }
+    detail[n] = '\0';
+#undef SWAP_LOG_FIELD
+    append_fsx_log("INFO", "I_SWAP_TIMING", "SWAP", phase, detail);
 }
 
 static void FSX_EXT reboot_after_plugin_hang(void) __attribute__((noreturn));
@@ -994,13 +1104,80 @@ static void FSX_AUX clear_cold_code(void)
     __asm__ volatile("dsb sy\nisb sy" ::: "memory");
 }
 
+/* Preserve the unused A-tail before staging animation code there in full mode. */
+static uint32_t FSX_AUX swap_presave_a_tail(void)
+{
+    uint32_t zero = 0u;
+    uint32_t rem = A_TAIL_SWAP_SIZE;
+    uint32_t off = SWAP_A_TAIL_FILE_OFFSET;
+    const uint8_t *src = (const uint8_t *)(uintptr_t)A_TAIL_START;
+    uint32_t crc = 0xFFFFFFFFu;
+    uint32_t total_t0 = pmccntr_read();
+    void *fp = CALL(void *(*)(const char *, const char *), FAT_FOPEN)(swap_file_path, fopen_rpb);
+    if (!fp)
+        return 0u;
+    if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, FSX_SEEK_END) != 0) {
+        (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+        return 0u;
+    }
+    ++swap_ctx.swap_seek_count;
+    int32_t fsz = verified_fat_ftell(fp);
+    if (fsz < (int32_t)SWAP_MIN_FILE_BYTES ||
+        CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, FSX_SEEK_SET) != 0) {
+        (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+        return 0u;
+    }
+    ++swap_ctx.swap_seek_count;
+    if (CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
+            &zero, 1u, sizeof(zero), fp) != sizeof(zero)) {
+        (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+        return 0u;
+    }
+    swap_ctx.swap_write_bytes += sizeof(zero);
+    if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(
+            fp, (int32_t)off, FSX_SEEK_SET) != 0) {
+        (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+        return 0u;
+    }
+    ++swap_ctx.swap_seek_count;
+    while (rem > 0u) {
+        uint32_t chunk = (rem > SWAP_CHUNK_BYTES) ? SWAP_CHUNK_BYTES : rem;
+        uint32_t t0 = pmccntr_read();
+        crc = crc32_update(crc, src, chunk);
+        swap_ctx.swap_crc_cycles += pmccntr_read() - t0;
+        t0 = pmccntr_read();
+        if (CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
+                src, 1u, chunk, fp) != chunk) {
+            (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+            return 0u;
+        }
+        swap_ctx.swap_sd_write_cycles += pmccntr_read() - t0;
+        swap_ctx.swap_write_bytes += chunk;
+        src += chunk;
+        rem -= chunk;
+    }
+    void *vol = ((uintptr_t)fp >= 0x60000000u) ? *(void * const *)fp : fp;
+    int32_t rc_flush = CALL(int32_t (*)(void *), FAT_FFLUSH)(vol);
+    int32_t rc_close = CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+    if (rc_flush != 0 || rc_close != 0)
+        return 0u;
+    swap_ctx.cold_a_tail_crc = ~crc;
+    swap_ctx.cold_a_tail_saved = 1u;
+    swap_ctx.cold_a_tail_backup_cycles += pmccntr_read() - total_t0;
+    return 1u;
+}
+
 static uint32_t FSX_AUX load_cold_code(void)
 {
     uint32_t linked_size = (uint32_t)((uintptr_t)__fsx_second_end -
                                       (uintptr_t)__fsx_second_start);
+    uint32_t linked_ext_size = (uint32_t)((uintptr_t)__fsx_second_ext_end -
+                                          (uintptr_t)__fsx_second_ext_start);
     cold_blob_header_t meta;
     if (linked_size == 0u || linked_size > COLD_PAYLOAD_LIMIT ||
+        linked_ext_size == 0u || linked_size + linked_ext_size > COLD_PAYLOAD_LIMIT ||
         linked_size > COLD_REGION_END - COLD_CODE_ADDR ||
+        linked_ext_size > A_TAIL_RUNTIME_END - A_TAIL_START ||
         ((*(const volatile uint32_t *)(uintptr_t)FAT_MOUNT_FLAGS & 0xC0u) != 0xC0u)) {
         clear_cold_code();
         return 0u;
@@ -1021,8 +1198,10 @@ static uint32_t FSX_AUX load_cold_code(void)
             &meta, 1u, sizeof(meta), fp) == sizeof(meta) &&
         meta.magic == COLD_META_MAGIC && meta.version == COLD_META_VERSION &&
         meta.size == cold_expected_size && meta.crc32 == cold_expected_crc &&
+        meta.ext_size == cold_expected_ext_size && meta.ext_crc32 == cold_expected_ext_crc &&
         meta.size == linked_size && meta.size <= COLD_PAYLOAD_LIMIT &&
-        COLD_PAYLOAD_OFFSET + meta.size <= SWAP_DATA_OFFSET;
+        meta.ext_size == linked_ext_size &&
+        COLD_PAYLOAD_OFFSET + meta.size + meta.ext_size <= SWAP_DATA_OFFSET;
     if (ok != 0u) {
         ok = CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(
                  fp, (int32_t)COLD_PAYLOAD_OFFSET, FSX_SEEK_SET) == 0 &&
@@ -1036,8 +1215,40 @@ static uint32_t FSX_AUX load_cold_code(void)
         return 0u;
     }
 
+    /* The compatibility probe is cold code. Publish the verified bytes and
+       invalidate I-cache/branch prediction before the first cold instruction. */
     CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(
         (void *)(uintptr_t)COLD_CODE_ADDR, meta.size);
+    CALL(void (*)(uint32_t, uint32_t), CACHE_INV_ICACHE)(0u, 0u);
+    __asm__ volatile("dsb sy\n\tisb sy" ::: "memory");
+
+#if FSX_SWAP_LEAN
+    swap_ctx.swap_fallback = (swap_lean_runtime_ok() != 0u) ? 0u : 2u;
+#else
+    swap_ctx.swap_fallback = 1u;
+#endif
+    if (swap_ctx.swap_fallback != 0u && swap_presave_a_tail() == 0u) {
+        clear_cold_code();
+        return 0u;
+    }
+    fp = CALL(void *(*)(const char *, const char *), FAT_FOPEN)(swap_file_path, fopen_rb);
+    if (!fp ||
+        CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(
+            fp, (int32_t)(COLD_PAYLOAD_OFFSET + meta.size), FSX_SEEK_SET) != 0 ||
+        CALL(uint32_t (*)(void *, uint32_t, uint32_t, void *), FAT_FREAD)(
+            (void *)(uintptr_t)A_TAIL_START, 1u, meta.ext_size, fp) != meta.ext_size ||
+        crc32_ieee((const uint8_t *)(uintptr_t)A_TAIL_START, meta.ext_size) != meta.ext_crc32) {
+        if (fp)
+            (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+        clear_cold_code();
+        return 0u;
+    }
+    (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+
+    CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(
+        (void *)(uintptr_t)COLD_CODE_ADDR, meta.size);
+    CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(
+        (void *)(uintptr_t)A_TAIL_START, meta.ext_size);
     CALL(void (*)(uint32_t, uint32_t), CACHE_INV_ICACHE)(0u, 0u);
     __asm__ volatile("dsb sy\nisb sy" ::: "memory");
     return 1u;
@@ -1141,7 +1352,7 @@ static void FSX_COLD vdc_begin_return_animation(void)
     fsx.gr1_synced = 0u;
 }
 
-static void FSX_COLD vdc_restore_radio_layers(void)
+static void FSX_AUX vdc_restore_radio_layers(void)
 {
     fsx.desktop_visible = 0u;
     vdc_layer_enable(3u, 2u);
@@ -1151,6 +1362,57 @@ static void FSX_COLD vdc_restore_radio_layers(void)
     (void)CALL(int32_t (*)(uint32_t, uint32_t, uint32_t, const void *), VDC5_COLOR_KEY)(0u, 4u, 1u, 0);
     (void)CALL(int32_t (*)(uint32_t, uint32_t, uint32_t, const void *), VDC5_COLOR_KEY)(0u, 5u, 1u, 0);
     fsx_single_layer = 0u;
+}
+
+/* Called from the stock TID 64 sleep-return hook after one complete root frame. */
+void FSX_AUX fsx_root_redraw_progress(void)
+{
+    if (swap_ctx.redraw_pending == 0u)
+        return;
+
+    uint32_t elapsed = pmccntr_read() - swap_ctx.redraw_start_cycles;
+    if ((swap_ctx.hdr.entry_id & SWAP_HEADER_MODE_LEAN) == 0u) {
+        if (elapsed >= REDRAW_TIMEOUT_CYCLES)
+            swap_ctx.redraw_timeout = 1u;
+        swap_ctx.redraw_start_cycles = elapsed;
+        swap_ctx.redraw_pending = 0u;
+        append_swap_timing("exit");
+        clear_cold_code();
+        return;
+    }
+    uint8_t opcode = *(const volatile uint8_t *)(uintptr_t)SNAPSHOT;
+    uint32_t page_ready = swap_screen_opcode_is_supported(opcode);
+    if (page_ready == 0u || swap_ctx.redraw_stage != 0u ||
+        elapsed >= REDRAW_TIMEOUT_CYCLES) {
+        if (swap_ctx.redraw_stage == 0u) {
+            if (elapsed >= REDRAW_TIMEOUT_CYCLES)
+                swap_ctx.redraw_timeout = 1u;
+            *(volatile uint8_t *)(uintptr_t)(0x607C07B4u + 5u) = 1u;
+            (void)CALL(void (*)(const void *, void *, uint32_t, uint32_t),
+                       STOCK_PAGE_REFRESH)(
+                (const void *)(uintptr_t)SNAPSHOT,
+                (void *)(uintptr_t)RADIO_INIT_BUF, 1u,
+                *(const volatile uint8_t *)(uintptr_t)(UI_SCREEN_GUARD + 5u));
+            __asm__ volatile("dsb sy" ::: "memory");
+            swap_ctx.redraw_stage = 1u;
+            return;
+        }
+
+        vdc_restore_radio_layers();
+        __asm__ volatile("dsb sy" ::: "memory");
+        swap_ctx.redraw_start_cycles = pmccntr_read() - swap_ctx.redraw_start_cycles;
+        swap_ctx.redraw_pending = 0u;
+        append_swap_timing("exit");
+        clear_cold_code();
+    } else {
+        /* The just-finished stock frame redrew the supported radio page. */
+        vdc_restore_radio_layers();
+        __asm__ volatile("dsb sy" ::: "memory");
+        swap_ctx.redraw_start_cycles = elapsed;
+        swap_ctx.redraw_pending = 0u;
+        append_swap_timing("exit");
+        clear_cold_code();
+    }
 }
 
 static void clear_gr2_overlay(void)
@@ -1340,15 +1602,20 @@ static void FSX_AUX pool_reset(void)
 {
     uint32_t swap_idle = (swap_ctx.anim_io_mode == 0u) ? 1u : 0u;
     uint32_t framebuffer_pool = (fsx_single_layer != 0u && fsx.swap_ready != 0u && swap_idle != 0u) ? 1u : 0u;
+    uint32_t ext_end = (uint32_t)(uintptr_t)__fsx_second_ext_end;
+    uint32_t tail_pool_start = (ext_end + (A_TAIL_POOL_ALIGN - 1u)) & ~(A_TAIL_POOL_ALIGN - 1u);
     static const uint32_t fb_addrs[3] = { FB1_ADDR, FB4_ADDR, FB2_POOL_ADDR };
     static const uint32_t fb_sizes[3] = { FB_BYTES, FB_BYTES, FB2_POOL_BYTES };
+
+    if (tail_pool_start < A_TAIL_START || tail_pool_start > A_TAIL_CANARY_ADDR)
+        tail_pool_start = A_TAIL_CANARY_ADDR;
 
     pool_segs[0].base = B1_PLUGIN_STAGING_START;
     pool_segs[0].size = B1_PLUGIN_STAGING_SIZE;
     pool_segs[0].used = 0u;
     pool_segs[0].active = swap_idle;
-    pool_segs[1].base = A_TAIL_START;
-    pool_segs[1].size = swap_idle ? A_TAIL_SIZE : 0u;
+    pool_segs[1].base = tail_pool_start;
+    pool_segs[1].size = swap_idle ? (A_TAIL_CANARY_ADDR - tail_pool_start) : 0u;
     pool_segs[1].used = 0u;
     pool_segs[1].active = swap_idle;
     for (uint32_t i = 0u; i < 3u; ++i) {
@@ -2428,7 +2695,7 @@ static uint32_t FSX_AUX skip_file_bytes(void *fp, uint32_t nbytes)
 }
 
 /* --- Data-only RGB565 animation player --- */
-static uint32_t FSX_COLD anim_file_read(void *fp, void *dst, uint32_t size)
+static uint32_t FSX_COLD_EXT anim_file_read(void *fp, void *dst, uint32_t size)
 {
     if (size == 0u)
         return 1u;
@@ -2436,11 +2703,12 @@ static uint32_t FSX_COLD anim_file_read(void *fp, void *dst, uint32_t size)
         dst, 1u, size, fp) == size;
 }
 
-static uint32_t FSX_COLD anim_reader_fill(anim_reader_t *r)
+static uint32_t FSX_COLD_EXT anim_reader_fill(anim_reader_t *r)
 {
     uint32_t remaining;
     uint32_t want;
     uint32_t got;
+    uint32_t crc_t0;
     if (r->fetched >= r->payload_size)
         return 0u;
     remaining = r->payload_size - r->fetched;
@@ -2449,14 +2717,18 @@ static uint32_t FSX_COLD anim_reader_fill(anim_reader_t *r)
         r->data, 1u, want, r->fp);
     if (got != want)
         return 0u;
-    r->crc = crc32_update(r->crc, r->data, got);
+    if (r->crc_enabled != 0u) {
+        crc_t0 = pmccntr_read();
+        r->crc = crc32_update(r->crc, r->data, got);
+        swap_ctx.swap_crc_cycles += pmccntr_read() - crc_t0;
+    }
     r->fetched += got;
     r->pos = 0u;
     r->len = got;
     return 1u;
 }
 
-static uint32_t FSX_COLD anim_reader_take(anim_reader_t *r, void *dst, uint32_t size)
+static uint32_t FSX_COLD_EXT anim_reader_take(anim_reader_t *r, void *dst, uint32_t size)
 {
     uint8_t *out = (uint8_t *)dst;
     if (size > r->payload_size - r->consumed)
@@ -2480,7 +2752,7 @@ static uint32_t FSX_COLD anim_reader_take(anim_reader_t *r, void *dst, uint32_t 
     return 1u;
 }
 
-static uint32_t FSX_COLD anim_reader_frame_take(anim_reader_t *r, uint32_t *frame_left,
+static uint32_t FSX_COLD_EXT anim_reader_frame_take(anim_reader_t *r, uint32_t *frame_left,
                                                  void *dst, uint32_t size)
 {
     if (size > *frame_left || anim_reader_take(r, dst, size) == 0u)
@@ -2489,7 +2761,7 @@ static uint32_t FSX_COLD anim_reader_frame_take(anim_reader_t *r, uint32_t *fram
     return 1u;
 }
 
-static uint32_t FSX_COLD anim_reader_u16(anim_reader_t *r, uint32_t *frame_left,
+static uint32_t FSX_COLD_EXT anim_reader_u16(anim_reader_t *r, uint32_t *frame_left,
                                          uint16_t *value)
 {
     uint8_t b[2];
@@ -2499,13 +2771,13 @@ static uint32_t FSX_COLD anim_reader_u16(anim_reader_t *r, uint32_t *frame_left,
     return 1u;
 }
 
-static uint32_t FSX_COLD anim_reader_u8(anim_reader_t *r, uint32_t *frame_left,
+static uint32_t FSX_COLD_EXT anim_reader_u8(anim_reader_t *r, uint32_t *frame_left,
                                          uint8_t *value)
 {
     return anim_reader_frame_take(r, frame_left, value, 1u);
 }
 
-static uint32_t FSX_COLD anim_lz4_length(anim_reader_t *r, uint32_t *frame_left,
+static uint32_t FSX_COLD_EXT anim_lz4_length(anim_reader_t *r, uint32_t *frame_left,
                                           uint32_t base, uint32_t *length)
 {
     uint8_t more;
@@ -2521,55 +2793,7 @@ static uint32_t FSX_COLD anim_lz4_length(anim_reader_t *r, uint32_t *frame_left,
     return 1u;
 }
 
-static uint32_t FSX_COLD anim_validate_lz4_frame(anim_reader_t *r, uint32_t *frame_left,
-                                                  uint32_t expected_bytes, anim_scratch_t *sc)
-{
-    uint8_t *history = sc->history;
-    uint8_t *scratch = sc->work;
-    uint32_t output = 0u;
-    while (*frame_left > 0u) {
-        uint8_t token;
-        uint32_t literals;
-        if (anim_reader_u8(r, frame_left, &token) == 0u ||
-            anim_lz4_length(r, frame_left, (uint32_t)(token >> 4), &literals) == 0u ||
-            literals > expected_bytes - output || literals > *frame_left)
-            return 0u;
-        uint32_t remain = literals;
-        while (remain > 0u) {
-            uint32_t chunk = (remain > sizeof(sc->work)) ? (uint32_t)sizeof(sc->work) : remain;
-            if (anim_reader_frame_take(r, frame_left, scratch, chunk) == 0u)
-                return 0u;
-            for (uint32_t i = 0u; i < chunk; ++i) {
-                history[output & 4095u] = scratch[i];
-                ++output;
-            }
-            remain -= chunk;
-        }
-        if (*frame_left == 0u)
-            break;
-
-        uint8_t offset_b[2];
-        uint32_t match;
-        uint16_t offset;
-        if (anim_reader_frame_take(r, frame_left, offset_b, 2u) == 0u)
-            return 0u;
-        offset = (uint16_t)((uint16_t)offset_b[0] | ((uint16_t)offset_b[1] << 8));
-        if (offset == 0u || offset > output || offset > sizeof(sc->history) ||
-            anim_lz4_length(r, frame_left, (uint32_t)(token & 0x0Fu), &match) == 0u ||
-            match > UINT32_MAX - 4u)
-            return 0u;
-        match += 4u;
-        if (match > expected_bytes - output)
-            return 0u;
-        while (match-- > 0u) {
-            history[output & 4095u] = history[(output - offset) & 4095u];
-            ++output;
-        }
-    }
-    return (output == expected_bytes) ? 1u : 0u;
-}
-
-static uint32_t FSX_COLD anim_validate_file(void *fp, anim_header_t *hdr, anim_scratch_t *sc)
+static uint32_t FSX_COLD_EXT anim_validate_file(void *fp, anim_header_t *hdr, anim_scratch_t *sc)
 {
     int32_t file_size;
     uint32_t pixels;
@@ -2593,9 +2817,15 @@ static uint32_t FSX_COLD anim_validate_file(void *fp, anim_header_t *hdr, anim_s
         (hdr->compression != ANIM_COMP_RLE565 && hdr->compression != ANIM_COMP_LZ4) || hdr->flags != 0u ||
         hdr->frame_header_size != ANIM_FRAME_HDR_SIZE || hdr->reserved0 != 0u ||
         hdr->payload_size != (uint32_t)file_size - ANIM_HEADER_SIZE ||
-        hdr->payload_size > ANIM_MAX_FILE_BYTES - ANIM_HEADER_SIZE ||
-        crc32_ieee((const uint8_t *)hdr, 40u) != hdr->header_crc32)
+        hdr->payload_size > ANIM_MAX_FILE_BYTES - ANIM_HEADER_SIZE)
         return 0u;
+    {
+        uint32_t t0 = pmccntr_read();
+        uint32_t crc = crc32_ieee((const uint8_t *)hdr, 40u);
+        swap_ctx.swap_crc_cycles += pmccntr_read() - t0;
+        if (crc != hdr->header_crc32)
+            return 0u;
+    }
     for (uint32_t i = 0u; i < sizeof(hdr->reserved1); ++i) {
         if (hdr->reserved1[i] != 0u)
             return 0u;
@@ -2614,10 +2844,9 @@ static uint32_t FSX_COLD anim_validate_file(void *fp, anim_header_t *hdr, anim_s
     reader->consumed = 0u;
     reader->payload_size = hdr->payload_size;
     reader->crc = 0xFFFFFFFFu;
+    reader->crc_enabled = 1u;
     for (uint32_t frame = 0u; frame < hdr->frame_count; ++frame) {
         anim_frame_header_t fh;
-        uint32_t frame_left;
-        uint32_t out_pixels = 0u;
         if (anim_reader_take(reader, &fh, sizeof(fh)) == 0u)
             return 0u;
         if (fh.data_size == 0u || fh.data_size > hdr->payload_size ||
@@ -2625,45 +2854,15 @@ static uint32_t FSX_COLD anim_validate_file(void *fp, anim_header_t *hdr, anim_s
             (frame == 0u && fh.kind != ANIM_FRAME_KEY) ||
             (fh.delay_ms > ANIM_MAX_DELAY_MS))
             return 0u;
-        frame_left = fh.data_size;
-        if (hdr->compression == ANIM_COMP_LZ4) {
-            if (anim_validate_lz4_frame(reader, &frame_left, pixels * 2u, sc) == 0u || frame_left != 0u)
-                return 0u;
-        } else {
-            while (frame_left > 0u) {
-                uint16_t control;
-                uint32_t run;
-                if (anim_reader_u16(reader, &frame_left, &control) == 0u)
-                    return 0u;
-                if (control < 0x8000u) {
-                    run = (uint32_t)(control & 0x7FFFu) + 1u;
-                    if (run > pixels - out_pixels || run > frame_left / 2u ||
-                        anim_reader_frame_take(reader, &frame_left, 0, run * 2u) == 0u)
-                        return 0u;
-                    out_pixels += run;
-                } else if (control < 0xC000u) {
-                    uint8_t sample[2];
-                    run = (uint32_t)(control & 0x3FFFu) + 1u;
-                    if (run > pixels - out_pixels ||
-                        anim_reader_frame_take(reader, &frame_left, sample, sizeof(sample)) == 0u)
-                        return 0u;
-                    out_pixels += run;
-                } else {
-                    run = (uint32_t)(control & 0x3FFFu) + 1u;
-                    if (fh.kind != ANIM_FRAME_XOR || run > pixels - out_pixels)
-                        return 0u;
-                    out_pixels += run;
-                }
-            }
-            if (out_pixels != pixels)
-                return 0u;
-        }
+        if (fh.data_size > hdr->payload_size - reader->consumed ||
+            anim_reader_take(reader, 0, fh.data_size) == 0u)
+            return 0u;
     }
     return (reader->consumed == hdr->payload_size && reader->fetched == hdr->payload_size &&
             reader->pos == reader->len && ~reader->crc == hdr->payload_crc32) ? 1u : 0u;
 }
 
-static uint32_t FSX_COLD anim_decode_frame(void *fp, const anim_header_t *hdr,
+static uint32_t FSX_COLD_EXT anim_decode_frame(void *fp, const anim_header_t *hdr,
                                            const anim_frame_header_t *fh,
                                            uint16_t *canvas, anim_scratch_t *sc)
 {
@@ -2680,6 +2879,7 @@ static uint32_t FSX_COLD anim_decode_frame(void *fp, const anim_header_t *hdr,
     reader->consumed = 0u;
     reader->payload_size = fh->data_size;
     reader->crc = 0xFFFFFFFFu;
+    reader->crc_enabled = 0u;
 
     if (hdr->compression == ANIM_COMP_LZ4) {
         uint8_t *dst = (uint8_t *)canvas;
@@ -2793,7 +2993,7 @@ static uint32_t FSX_COLD anim_decode_frame(void *fp, const anim_header_t *hdr,
             reader->fetched == fh->data_size && reader->pos == reader->len) ? 1u : 0u;
 }
 
-static void FSX_COLD anim_present_frame(const anim_header_t *hdr, const uint16_t *canvas)
+static void FSX_COLD_EXT anim_present_frame(const anim_header_t *hdr, const uint16_t *canvas)
 {
     int32_t dx = hdr->display_x;
     int32_t dy = hdr->display_y;
@@ -2818,7 +3018,7 @@ static void FSX_COLD anim_present_frame(const anim_header_t *hdr, const uint16_t
     flip_gr1_to_back();
 }
 
-static uint32_t FSX_COLD run_animation_file(const char *path, uint32_t entry_animation,
+static uint32_t FSX_COLD_EXT run_animation_file(const char *path, uint32_t entry_animation,
                                              anim_scratch_t *sc)
 {
     void *fp;
@@ -2826,13 +3026,22 @@ static uint32_t FSX_COLD run_animation_file(const char *path, uint32_t entry_ani
     uint32_t played = 0u;
     uint32_t b0_synced;
     uint32_t direct_first;
+    uint32_t validate_t0;
+    uint32_t play_t0 = 0u;
+    uint32_t play_started = 0u;
     if (!api_sd_is_mounted() || !sc)
         return 0u;
     fp = CALL(void *(*)(const char *, const char *), FAT_FOPEN)(path, fopen_rb);
     if (!fp)
         return 0u;
-    if (anim_validate_file(fp, &hdr, sc) == 0u)
+    validate_t0 = pmccntr_read();
+    if (anim_validate_file(fp, &hdr, sc) == 0u) {
+        swap_ctx.anim_validate_cycles += pmccntr_read() - validate_t0;
         goto done;
+    }
+    swap_ctx.anim_validate_cycles += pmccntr_read() - validate_t0;
+    play_t0 = pmccntr_read();
+    play_started = 1u;
 
     b0_synced = (entry_animation == 0u || swap_ctx.b0_saved != 0u || swap_ctx.anim_io_mode == 0u) ? 1u : 0u;
     direct_first = (b0_synced == 0u && hdr.canvas_w == DISPLAY_W && hdr.canvas_h == DISPLAY_H &&
@@ -2893,11 +3102,13 @@ static uint32_t FSX_COLD run_animation_file(const char *path, uint32_t entry_ani
               swap_ctx.anim_io_error == 0u && swap_ctx.async_region < 7u));
 
 done:
+    if (play_started != 0u)
+        swap_ctx.anim_play_cycles += pmccntr_read() - play_t0;
     (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
     return played;
 }
 
-static void FSX_COLD run_boot_splash(void)
+static void FSX_COLD_EXT run_boot_splash(void)
 {
     /* Entry runs on the 32 KiB B1 stack (B1 lower regions are not yet saved). */
     anim_scratch_t scratch;
@@ -2912,7 +3123,7 @@ static void FSX_COLD run_boot_splash(void)
     fsx.in_anim = 0u;
 }
 
-static void FSX_COLD run_exit_anim(void)
+static void FSX_COLD_EXT run_exit_anim(void)
 {
     /* Exit runs on the 4 KiB fsx_restore_stack; font service is already shut down
        and B1 region 0 is restored only after run_exit_anim returns. */
@@ -3276,8 +3487,81 @@ static uint32_t FSX_COLD load_v3_font_module(void)
     return 1u;
 }
 
+/* SWAP I/O helpers keep timing accounting out of the read/write loops. */
+static uint32_t FSX_COLD swap_region_mask(void)
+{
+    if ((swap_ctx.hdr.entry_id & SWAP_HEADER_FLAGS_VALID) == 0u)
+        return SWAP_REGION_ALL_MASK; /* v3.1.2 files have no lean flag and are fully saved. */
+    return (swap_ctx.hdr.entry_id & SWAP_HEADER_MASK_BITS) >> SWAP_HEADER_MASK_SHIFT;
+}
+
+static uint32_t FSX_COLD swap_region_is_saved(uint32_t idx)
+{
+    return (swap_region_mask() & (1u << idx)) != 0u;
+}
+
+static uint32_t FSX_COLD swap_is_lean(void)
+{
+    return (swap_ctx.hdr.entry_id & SWAP_HEADER_MODE_LEAN) != 0u;
+}
+
+static int32_t FSX_COLD swap_fseek_whence(void *fp, int32_t off, int32_t whence)
+{
+    ++swap_ctx.swap_seek_count;
+    return CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, off, whence);
+}
+
+static int32_t FSX_COLD swap_fseek(void *fp, uint32_t off)
+{
+    return swap_fseek_whence(fp, (int32_t)off, FSX_SEEK_SET);
+}
+
+static uint32_t FSX_COLD swap_fread(void *dst, uint32_t bytes, void *fp)
+{
+    uint32_t t0 = pmccntr_read();
+    uint32_t got = CALL(uint32_t (*)(void *, uint32_t, uint32_t, void *), FAT_FREAD)(
+        dst, 1u, bytes, fp);
+    swap_ctx.swap_sd_read_cycles += pmccntr_read() - t0;
+    swap_ctx.swap_read_bytes += got;
+    return got;
+}
+
+static uint32_t FSX_COLD swap_fwrite(const void *src, uint32_t bytes, void *fp)
+{
+    uint32_t t0 = pmccntr_read();
+    uint32_t wrote = CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
+        src, 1u, bytes, fp);
+    swap_ctx.swap_sd_write_cycles += pmccntr_read() - t0;
+    swap_ctx.swap_write_bytes += wrote;
+    return wrote;
+}
+
+static uint32_t FSX_COLD swap_crc_update(uint32_t crc, const uint8_t *data, uint32_t bytes)
+{
+    uint32_t t0 = pmccntr_read();
+    crc = crc32_update(crc, data, bytes);
+    swap_ctx.swap_crc_cycles += pmccntr_read() - t0;
+    return crc;
+}
+
+static uint32_t FSX_COLD swap_crc_ieee(const uint8_t *data, uint32_t bytes)
+{
+    uint32_t t0 = pmccntr_read();
+    uint32_t crc = crc32_ieee(data, bytes);
+    swap_ctx.swap_crc_cycles += pmccntr_read() - t0;
+    return crc;
+}
+
+static uint32_t FSX_COLD swap_crc_combine(uint32_t crc1, uint32_t crc2, uint32_t bytes)
+{
+    uint32_t t0 = pmccntr_read();
+    uint32_t crc = crc32_combine(crc1, crc2, bytes);
+    swap_ctx.swap_crc_cycles += pmccntr_read() - t0;
+    return crc;
+}
+
 /* --- T7-1 SWAP: pre-allocated fixed-size I:\FTX-1\APP\SWAP.BIN ("r+b") --- */
-static uint32_t FSX_AUX swap_write_region(void *fp, uint32_t idx, uint32_t show_ui)
+static uint32_t FSX_COLD swap_write_region(void *fp, uint32_t idx, uint32_t show_ui)
 {
     (void)show_ui;
     swap_region_t *r = &swap_ctx.hdr.regions[idx];
@@ -3285,60 +3569,59 @@ static uint32_t FSX_AUX swap_write_region(void *fp, uint32_t idx, uint32_t show_
     uint32_t rem = r->size;
     const uint8_t *src = (const uint8_t *)(uintptr_t)r->ram_addr;
     uint32_t reg_crc = 0xFFFFFFFFu;
-
-    if (off > swap_ctx.orig_file_size || rem > swap_ctx.orig_file_size - off)
-        return 0u;
-    if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, (int32_t)off, FSX_SEEK_SET) != 0)
+    if (idx == 5u && swap_ctx.cold_a_tail_saved != 0u)
+        return 1u;
+    if (!swap_region_is_saved(idx)) {
+        r->crc32 = 0u;
+        return 1u;
+    }
+    if (off > swap_ctx.orig_file_size || rem > swap_ctx.orig_file_size - off ||
+        swap_fseek(fp, off) != 0)
         return 0u;
     while (rem > 0u) {
         uint32_t chunk = (rem > SWAP_CHUNK_BYTES) ? SWAP_CHUNK_BYTES : rem;
         if (off + chunk > swap_ctx.orig_file_size)
             return 0u;
-        reg_crc = crc32_update(reg_crc, src, chunk);
-        swap_ctx.data_crc_acc = crc32_update(swap_ctx.data_crc_acc, src, chunk);
-        uint32_t wr = CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
-            src, 1u, chunk, fp);
-        if (wr != chunk)
+        reg_crc = swap_crc_update(reg_crc, src, chunk);
+        if (swap_fwrite(src, chunk, fp) != chunk)
             return 0u;
         src += chunk;
         off += chunk;
         rem -= chunk;
-        ++swap_ctx.chunks_done;
     }
     r->crc32 = ~reg_crc;
     return 1u;
 }
 
-static uint32_t FSX_AUX swap_write_b1_async_chunk_on_temp(void *arg)
+static uint32_t FSX_COLD_EXT swap_write_b1_async_chunk_on_temp(void *arg)
 {
     void *fp = arg;
     swap_region_t *r = &swap_ctx.hdr.regions[0];
     if (swap_ctx.b1_async_off == 0u) {
         swap_ctx.b1_async_crc = 0xFFFFFFFFu;
-        if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(
-                fp, (int32_t)r->file_offset, FSX_SEEK_SET) != 0)
+        if (swap_fseek(fp, r->file_offset) != 0)
             return 0u;
     }
     uint32_t rem = B1_ASYNC_BYTES - swap_ctx.b1_async_off;
     uint32_t chunk = (rem > SWAP_CHUNK_BYTES) ? SWAP_CHUNK_BYTES : rem;
     const uint8_t *src = (const uint8_t *)(uintptr_t)r->ram_addr + swap_ctx.b1_async_off;
-    swap_ctx.b1_async_crc = crc32_update(swap_ctx.b1_async_crc, src, chunk);
-    if (CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
-            src, 1u, chunk, fp) != chunk)
+    swap_ctx.b1_async_crc = swap_crc_update(swap_ctx.b1_async_crc, src, chunk);
+    if (swap_fwrite(src, chunk, fp) != chunk)
         return 0u;
     swap_ctx.b1_async_off += chunk;
-    ++swap_ctx.chunks_done;
     if (swap_ctx.b1_async_off == B1_ASYNC_BYTES) {
-        r->crc32 = crc32_combine(~swap_ctx.b1_async_crc, swap_ctx.b1_stack_crc, B1_STACK_SAVE_BYTES);
+        r->crc32 = swap_crc_combine(~swap_ctx.b1_async_crc, swap_ctx.b1_stack_crc,
+                                    B1_STACK_SAVE_BYTES);
         swap_ctx.b1_saved = 1u;
-        swap_ctx.async_region = 3u;
+        swap_ctx.async_region = (swap_region_mask() == SWAP_REGION_ALL_MASK)
+            ? 3u : SWAP_MAX_REGIONS;
         swap_ctx.async_offset = 0u;
         return 1u;
     }
     return 2u;
 }
 
-static uint32_t FSX_AUX swap_write_async_chunk(void *fp)
+static uint32_t FSX_COLD_EXT swap_write_async_chunk(void *fp)
 {
     uint32_t idx;
     if (swap_ctx.b0_saved == 0u) {
@@ -3348,84 +3631,98 @@ static uint32_t FSX_AUX swap_write_async_chunk(void *fp)
         return fsx_call_on_stack(swap_write_b1_async_chunk_on_temp, fp, temp_sp);
     } else {
         idx = swap_ctx.async_region;
-        if (idx < 3u || idx >= SWAP_MAX_REGIONS)
+        while (idx < SWAP_MAX_REGIONS && !swap_region_is_saved(idx))
+            ++idx;
+        if (idx >= SWAP_MAX_REGIONS)
             return 0u;
+        if (idx == 5u && swap_ctx.cold_a_tail_saved != 0u) {
+            swap_ctx.async_region = 6u;
+            swap_ctx.async_offset = 0u;
+            return 1u;
+        }
+        swap_ctx.async_region = idx;
     }
     swap_region_t *r = &swap_ctx.hdr.regions[idx];
     if (swap_ctx.async_offset == 0u) {
         swap_ctx.async_region_crc = 0xFFFFFFFFu;
-        if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(
-                fp, (int32_t)r->file_offset, FSX_SEEK_SET) != 0)
+        if (swap_fseek(fp, r->file_offset) != 0)
             return 0u;
     }
     uint32_t rem = r->size - swap_ctx.async_offset;
     uint32_t chunk = (rem > SWAP_CHUNK_BYTES) ? SWAP_CHUNK_BYTES : rem;
     const uint8_t *src = (const uint8_t *)(uintptr_t)r->ram_addr + swap_ctx.async_offset;
-    swap_ctx.async_region_crc = crc32_update(swap_ctx.async_region_crc, src, chunk);
-    if (CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
-            src, 1u, chunk, fp) != chunk)
+    swap_ctx.async_region_crc = swap_crc_update(swap_ctx.async_region_crc, src, chunk);
+    if (swap_fwrite(src, chunk, fp) != chunk)
         return 0u;
     swap_ctx.async_offset += chunk;
-    ++swap_ctx.chunks_done;
     if (swap_ctx.async_offset == r->size) {
         r->crc32 = ~swap_ctx.async_region_crc;
-        if (idx == 1u) {
+        if (idx == 1u)
             swap_ctx.b0_saved = 1u;
-        } else {
-            if (idx == 3u)
-                swap_ctx.gr2_front_saved = 1u;
-            ++swap_ctx.async_region;
-        }
+        else if (idx == 3u)
+            swap_ctx.gr2_front_saved = 1u;
+        ++swap_ctx.async_region;
         swap_ctx.async_offset = 0u;
         return 1u;
     }
     return 2u;
 }
 
-static uint32_t FSX_AUX swap_read_region_range(void *fp, uint32_t idx, uint32_t show_ui, uint32_t t0)
+static uint32_t FSX_COLD swap_read_region_range(void *fp, uint32_t idx, uint32_t show_ui, uint32_t t0)
 {
     (void)show_ui;
     (void)t0;
     const swap_region_t *r = &swap_ctx.hdr.regions[idx];
-    uint32_t off = r->file_offset;
     uint32_t rem = r->size;
     uint8_t *dst = (uint8_t *)(uintptr_t)r->ram_addr;
-
-    if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, (int32_t)off, FSX_SEEK_SET) != 0)
+    uint32_t crc = 0xFFFFFFFFu;
+    if (!swap_region_is_saved(idx))
+        return 1u;
+    if (swap_fseek(fp, r->file_offset) != 0)
         return 0u;
     while (rem > 0u) {
         uint32_t chunk = (rem > SWAP_CHUNK_BYTES) ? SWAP_CHUNK_BYTES : rem;
-        uint32_t got = CALL(uint32_t (*)(void *, uint32_t, uint32_t, void *), FAT_FREAD)(
-            dst, 1u, chunk, fp);
-        if (got != chunk)
+        if (swap_fread(dst, chunk, fp) != chunk)
             return 0u;
+        crc = swap_crc_update(crc, dst, chunk);
         dst += chunk;
         rem -= chunk;
-        ++swap_ctx.chunks_done;
     }
-    return (crc32_ieee((const uint8_t *)(uintptr_t)r->ram_addr, r->size) == r->crc32) ? 1u : 0u;
+    return (~crc == r->crc32) ? 1u : 0u;
 }
 
-static uint32_t FSX_AUX swap_read_async_chunk(void *fp)
+static uint32_t FSX_COLD_EXT swap_read_async_chunk(void *fp)
 {
     uint32_t idx = swap_ctx.async_region;
     if (idx < 2u || idx > 6u)
         return 0u;
+    while (idx <= 6u && !swap_region_is_saved(idx)) {
+        ++idx;
+        swap_ctx.async_region = idx;
+        swap_ctx.async_offset = 0u;
+    }
+    if (idx == 5u) {
+        swap_ctx.async_region = 6u;
+        swap_ctx.async_offset = 0u;
+        return 1u;
+    }
+    if (idx > 6u)
+        return 1u;
     const swap_region_t *r = &swap_ctx.hdr.regions[idx];
+    if (swap_ctx.async_offset == 0u) {
+        swap_ctx.async_region_crc = 0xFFFFFFFFu;
+        if (swap_fseek(fp, r->file_offset) != 0)
+            return 0u;
+    }
     uint32_t rem = r->size - swap_ctx.async_offset;
     uint32_t chunk = (rem > SWAP_CHUNK_BYTES) ? SWAP_CHUNK_BYTES : rem;
-    uint32_t off = r->file_offset + swap_ctx.async_offset;
-    if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(
-            fp, (int32_t)off, FSX_SEEK_SET) != 0)
-        return 0u;
     uint8_t *dst = (uint8_t *)(uintptr_t)r->ram_addr + swap_ctx.async_offset;
-    if (CALL(uint32_t (*)(void *, uint32_t, uint32_t, void *), FAT_FREAD)(
-            dst, 1u, chunk, fp) != chunk)
+    if (swap_fread(dst, chunk, fp) != chunk)
         return 0u;
+    swap_ctx.async_region_crc = swap_crc_update(swap_ctx.async_region_crc, dst, chunk);
     swap_ctx.async_offset += chunk;
-    ++swap_ctx.chunks_done;
     if (swap_ctx.async_offset == r->size) {
-        if (crc32_ieee((const uint8_t *)(uintptr_t)r->ram_addr, r->size) != r->crc32)
+        if (~swap_ctx.async_region_crc != r->crc32)
             return 0u;
         ++swap_ctx.async_region;
         swap_ctx.async_offset = 0u;
@@ -3434,7 +3731,7 @@ static uint32_t FSX_AUX swap_read_async_chunk(void *fp)
     return 2u;
 }
 
-static void FSX_AUX swap_anim_io_step(void)
+static void FSX_COLD_EXT swap_anim_io_step(void)
 {
     if (swap_ctx.anim_io_mode == 1u) {
         void *fp = swap_ctx.fp;
@@ -3475,7 +3772,37 @@ static void FSX_AUX swap_anim_io_step(void)
     }
 }
 
-static void FSX_AUX swap_setup_region_layout(swap_header_t *h)
+static uint32_t FSX_COLD swap_screen_opcode_is_overlay(uint8_t opcode)
+{
+    return (opcode == 0x21u || opcode == 0x43u || opcode == 0x64u ||
+            opcode == 0x7Au || opcode == 0x7Bu || opcode == 0x7Cu) ? 1u : 0u;
+}
+
+static uint32_t FSX_AUX swap_screen_opcode_is_supported(uint8_t opcode)
+{
+    return (opcode == 0x20u || (opcode >= 0x22u && opcode <= 0x41u) ||
+            opcode == 0x4Au || opcode == 0x33u || opcode == 0x50u ||
+            opcode == 0x62u || opcode == 0x70u) ? 1u : 0u;
+}
+
+static uint32_t FSX_COLD swap_lean_runtime_ok(void)
+{
+    uint8_t opcode = *(const volatile uint8_t *)(uintptr_t)SNAPSHOT;
+    if (*(const volatile uint8_t *)(uintptr_t)(RADIO_INIT_READY_ADDR + 0x18u) == 0u ||
+        swap_screen_opcode_is_overlay(opcode) != 0u ||
+        swap_screen_opcode_is_supported(opcode) == 0u)
+        return 0u;
+    return (fsx_rom_sig_equal(STOCK_REDRAW_ENTRY, stock_redraw_entry_sig) ||
+            fsx_rom_sig_equal(STOCK_REDRAW_ENTRY, stock_redraw_entry_v2_hook_sig)) &&
+           fsx_rom_sig_equal(STOCK_UI_DISPATCH, stock_ui_dispatch_sig) &&
+           fsx_rom_sig_equal(STOCK_PAGE_REFRESH, stock_page_refresh_sig) &&
+           fsx_rom_sig_equal(STOCK_SCALE_REFRESH, stock_scale_refresh_sig) &&
+           fsx_rom_sig_equal(VDC5_LAYER_ENABLE, vdc_layer_enable_sig) &&
+           fsx_rom_sig_equal(VDC5_LAYER_DISABLE, vdc_layer_disable_sig) &&
+           fsx_rom_sig_equal(VDC5_CHANGE_READ, vdc_change_read_sig);
+}
+
+static void FSX_COLD swap_setup_region_layout(swap_header_t *h)
 {
     static const uint32_t sizes[SWAP_MAX_REGIONS] = {
         B1_SIZE, B0_SIZE, FB_BYTES, FB_BYTES, FB_BYTES, A_TAIL_SWAP_SIZE, FB_BYTES, FB_BYTES
@@ -3485,6 +3812,12 @@ static void FSX_AUX swap_setup_region_layout(swap_header_t *h)
         FB2_ADDR, A_TAIL_START, swap_ctx.saved_gr1_back, swap_ctx.saved_gr1_front
     };
     uint32_t foff = SWAP_DATA_OFFSET;
+    uint32_t use_lean = (swap_ctx.swap_fallback == 0u) ? 1u : 0u;
+    uint32_t mask = (use_lean != 0u) ? SWAP_REGION_LEAN_MASK : SWAP_REGION_ALL_MASK;
+    uint32_t entry_id = fsx_root_ctx.entry_id & SWAP_ENTRY_ID_BITS;
+    h->entry_id = entry_id | SWAP_HEADER_FLAGS_VALID |
+                  (use_lean != 0u ? SWAP_HEADER_MODE_LEAN : 0u) |
+                  (mask << SWAP_HEADER_MASK_SHIFT);
     for (uint32_t i = 0u; i < SWAP_MAX_REGIONS; ++i) {
         h->regions[i].ram_addr = addrs[i];
         h->regions[i].size = sizes[i];
@@ -3492,6 +3825,40 @@ static void FSX_AUX swap_setup_region_layout(swap_header_t *h)
         h->regions[i].crc32 = 0u;
         foff += sizes[i];
     }
+    if (use_lean == 0u && swap_ctx.cold_a_tail_saved != 0u)
+        h->regions[5].crc32 = swap_ctx.cold_a_tail_crc;
+}
+
+static uint32_t FSX_COLD swap_header_regions_crc(const swap_header_t *h, uint32_t *out_crc)
+{
+    uint32_t mask;
+    uint32_t have_crc = 0u;
+    uint32_t crc = 0u;
+    if (!h || !out_crc)
+        return 0u;
+    if ((h->entry_id & SWAP_HEADER_FLAGS_VALID) == 0u) {
+        mask = SWAP_REGION_ALL_MASK;
+    } else {
+        mask = (h->entry_id & SWAP_HEADER_MASK_BITS) >> SWAP_HEADER_MASK_SHIFT;
+        if (mask == 0u || (mask & SWAP_REGION_LEAN_MASK) != SWAP_REGION_LEAN_MASK ||
+            (h->entry_id & ~(SWAP_HEADER_FLAGS_VALID | SWAP_HEADER_MODE_LEAN |
+                             SWAP_HEADER_MASK_BITS | SWAP_ENTRY_ID_BITS)) != 0u)
+            return 0u;
+    }
+    for (uint32_t i = 0u; i < SWAP_MAX_REGIONS; ++i) {
+        if ((mask & (1u << i)) == 0u)
+            continue;
+        if (have_crc == 0u) {
+            crc = h->regions[i].crc32;
+            have_crc = 1u;
+        } else {
+            crc = swap_crc_combine(crc, h->regions[i].crc32, h->regions[i].size);
+        }
+    }
+    if (have_crc == 0u)
+        return 0u;
+    *out_crc = crc;
+    return 1u;
 }
 
 /* Phase 1 save on GR1_BACK temp stack: open SWAP.BIN ("r+b"), verify size, save B1 before touching B1! */
@@ -3508,14 +3875,18 @@ static void FSX_COLD swap_save_begin_on_temp(void)
     swap_ctx.gr2_clear_done = 0u;
     swap_ctx.io_chunk_cycles = 0u;
     swap_ctx.io_chunk_count = 0u;
+    swap_ctx.redraw_start_cycles = 0u;
+    swap_ctx.redraw_stage = 0u;
+    swap_ctx.redraw_pending = 0u;
+    swap_ctx.redraw_timeout = 0u;
 
     swap_ctx.hdr.magic = 0u;
     swap_ctx.hdr.version = SWAP_VERSION;
     swap_ctx.hdr.region_count = SWAP_MAX_REGIONS;
     swap_ctx.hdr.total_data_bytes = SWAP_TOTAL_DATA;
-    swap_ctx.hdr.entry_id = fsx_root_ctx.entry_id;
     swap_ctx.hdr.root_sp = fsx_root_ctx.sp;
     swap_setup_region_layout(&swap_ctx.hdr);
+    swap_ctx.start_cycles = pmccntr_read();
 
     if (!api_sd_is_mounted())
         return;
@@ -3523,31 +3894,24 @@ static void FSX_COLD swap_save_begin_on_temp(void)
     if (!fp)
         return;
 
-    if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, FSX_SEEK_END) != 0) {
+    if (swap_fseek_whence(fp, 0, FSX_SEEK_END) != 0) {
         (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
         return;
     }
     int32_t fsz_s = verified_fat_ftell(fp);
-    if (fsz_s < (int32_t)SWAP_MIN_FILE_BYTES ||
-        CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, (int32_t)SWAP_MIN_FILE_BYTES, FSX_SEEK_SET) != 0 ||
-        CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, FSX_SEEK_SET) != 0) {
+    if (fsz_s < (int32_t)SWAP_MIN_FILE_BYTES || swap_fseek(fp, 0u) != 0) {
         (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
         return;
     }
     swap_ctx.orig_file_size = (uint32_t)fsz_s;
 
     /* Invalidate header on disk first so an interrupted save can never look valid */
-    if (CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
-            &swap_ctx.hdr, 1u, sizeof(swap_header_t), fp) != sizeof(swap_header_t)) {
+    if (swap_fwrite(&swap_ctx.hdr, sizeof(swap_header_t), fp) != sizeof(swap_header_t)) {
         (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
         return;
     }
 
-    swap_ctx.data_crc_acc = 0xFFFFFFFFu;
     swap_ctx.start_cycles = pmccntr_read();
-    swap_ctx.chunks_done = 0u;
-    swap_ctx.total_chunks = SWAP_TOTAL_CHUNKS;
-    swap_ctx.prog_bg_ready = 0u;
     swap_ctx.b1_async_off = 0u;
     swap_ctx.b1_async_crc = 0xFFFFFFFFu;
     swap_ctx.b1_stack_crc = 0u;
@@ -3563,22 +3927,19 @@ static void FSX_COLD swap_save_begin_on_temp(void)
         uint32_t rem = B1_STACK_SAVE_BYTES;
         const uint8_t *src = (const uint8_t *)(uintptr_t)(r0->ram_addr + B1_ASYNC_BYTES);
         uint32_t stack_crc = 0xFFFFFFFFu;
-        if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(
-                fp, (int32_t)off, FSX_SEEK_SET) != 0) {
+        if (swap_fseek(fp, off) != 0) {
             (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
             return;
         }
         while (rem > 0u) {
             uint32_t chunk = (rem > SWAP_CHUNK_BYTES) ? SWAP_CHUNK_BYTES : rem;
-            stack_crc = crc32_update(stack_crc, src, chunk);
-            if (CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
-                    src, 1u, chunk, fp) != chunk) {
+            stack_crc = swap_crc_update(stack_crc, src, chunk);
+            if (swap_fwrite(src, chunk, fp) != chunk) {
                 (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
                 return;
             }
             src += chunk;
             rem -= chunk;
-            ++swap_ctx.chunks_done;
         }
         swap_ctx.b1_stack_crc = ~stack_crc;
     }
@@ -3622,17 +3983,23 @@ static void FSX_COLD swap_save_finalize_on_b1(void)
     }
     swap_ctx.hdr.magic = SWAP_MAGIC_U32;
     {
-        uint32_t dcrc = swap_ctx.hdr.regions[0].crc32;
-        for (uint32_t i = 1u; i < SWAP_MAX_REGIONS; ++i)
-            dcrc = crc32_combine(dcrc, swap_ctx.hdr.regions[i].crc32, swap_ctx.hdr.regions[i].size);
+        uint32_t dcrc;
+        if (swap_header_regions_crc(&swap_ctx.hdr, &dcrc) == 0u) {
+            swap_ctx.anim_io_error = 1u;
+            swap_ctx.anim_io_mode = 0u;
+            swap_ctx.save_open = 0u;
+            swap_ctx.fp = 0;
+            fsx.swap_ready = 0u;
+            fsx.swap_busy = 0u;
+            (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+            return;
+        }
         swap_ctx.hdr.data_crc32 = dcrc;
     }
-    swap_ctx.hdr.header_crc32 = crc32_ieee((const uint8_t *)&swap_ctx.hdr,
-                                           (uint32_t)sizeof(swap_header_t) - 4u);
-    uint32_t ok = CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(
-                      fp, 0, FSX_SEEK_SET) == 0 &&
-                  CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
-                      &swap_ctx.hdr, 1u, sizeof(swap_header_t), fp) == sizeof(swap_header_t);
+    swap_ctx.hdr.header_crc32 = swap_crc_ieee((const uint8_t *)&swap_ctx.hdr,
+                                              (uint32_t)sizeof(swap_header_t) - 4u);
+    uint32_t ok = swap_fseek(fp, 0u) == 0 &&
+                  swap_fwrite(&swap_ctx.hdr, sizeof(swap_header_t), fp) == sizeof(swap_header_t);
     void *vol = ((uintptr_t)fp >= 0x60000000u) ? *(void * const *)fp : fp;
     int32_t rc_close = CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
     int32_t rc_flush = ok ? CALL(int32_t (*)(void *), FAT_FFLUSH)(vol) : -1;
@@ -3643,15 +4010,16 @@ static void FSX_COLD swap_save_finalize_on_b1(void)
     fsx.swap_busy = 0u;
     if (ok != 0u && rc_close == 0 && rc_flush == 0) {
         fsx.swap_ready = 1u;
-        fsx.swap_save_ms = u32_div(pmccntr_read() - swap_ctx.start_cycles, 5879u);
+        fsx.swap_save_ms = u32_div(pmccntr_read() - swap_ctx.start_cycles +
+                                   swap_ctx.cold_a_tail_backup_cycles, 5879u);
     } else {
         fsx.swap_ready = 0u;
     }
 }
 
 /* Final restore step running on the independent temporary stack. */
-static void FSX_EXT swap_restore_reboot_fallback(void) __attribute__((noreturn));
-static void FSX_EXT swap_restore_reboot_fallback(void)
+static void FSX_COLD swap_restore_reboot_fallback(void) __attribute__((noreturn));
+static void FSX_COLD swap_restore_reboot_fallback(void)
 {
     /* RAM may be only partly restored. Do not draw or return through FSX. */
     CALL(void (*)(void), STOCK_SHUTDOWN_EXEC)();
@@ -3659,8 +4027,15 @@ static void FSX_EXT swap_restore_reboot_fallback(void)
         __asm__ volatile("wfi");
 }
 
-static void FSX_EXT swap_finish_restore_on_temp(void *fp) __attribute__((noreturn));
-static void FSX_EXT swap_finish_restore_on_temp(void *fp)
+static void FSX_AUX swap_zero_framebuffer(uint32_t addr)
+{
+    volatile uint32_t *dst = (volatile uint32_t *)(uintptr_t)addr;
+    for (uint32_t i = 0u; i < FB_BYTES / sizeof(uint32_t); ++i)
+        dst[i] = 0u;
+}
+
+static void FSX_COLD swap_finish_restore_on_temp(void *fp) __attribute__((noreturn));
+static void FSX_COLD swap_finish_restore_on_temp(void *fp)
 {
     if (swap_read_region_range(fp, 0u /* B1 */, 0u, swap_ctx.start_cycles) == 0u) {
         (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
@@ -3669,17 +4044,14 @@ static void FSX_EXT swap_finish_restore_on_temp(void *fp)
     if (CALL(int32_t (*)(void *), FAT_FCLOSE)(fp) != 0) {
         swap_restore_reboot_fallback();
     }
-    /* End-to-end verification across ALL 6 restored RAM regions */
-    uint32_t tcrc = 0xFFFFFFFFu;
-    for (uint32_t i = 0u; i < SWAP_MAX_REGIONS; ++i) {
-        tcrc = crc32_update(tcrc,
-                            (const uint8_t *)(uintptr_t)swap_ctx.hdr.regions[i].ram_addr,
-                            swap_ctx.hdr.regions[i].size);
-    }
-    if (~tcrc != swap_ctx.hdr.data_crc32) {
+    /* B0 and B1 are stock-owned RAM; verify both again before returning them. */
+    if (swap_crc_ieee((const uint8_t *)(uintptr_t)B1_START, B1_SIZE) !=
+            swap_ctx.hdr.regions[0].crc32 ||
+        swap_crc_ieee((const uint8_t *)(uintptr_t)B0_START, B0_SIZE) !=
+            swap_ctx.hdr.regions[1].crc32) {
         swap_restore_reboot_fallback();
     }
-    fsx.swap_restore_ms = u32_div(pmccntr_read() - swap_ctx.start_cycles, 5879u);
+    fsx.swap_restore_ms = u32_div(pmccntr_read() - swap_ctx.restore_start_cycles, 5879u);
 
     /* Restore GR1/GR2 shadow pointers & VDC50 FLM2 */
     *(volatile uint32_t *)(uintptr_t)GR1_SHADOW_PTR = swap_ctx.hdr.gr1_shadow;
@@ -3711,7 +4083,33 @@ static void FSX_EXT swap_finish_restore_on_temp(void *fp)
     fsx.gr2_frame = (swap_ctx.hdr.gr2_shadow == FB3_ADDR) ? FB3_ADDR : FB0_ADDR;
     fsx.gr1_src = swap_ctx.hdr.gr1_src;
     fsx.gr2_src = swap_ctx.hdr.gr2_src;
-    vdc_restore_radio_layers();
+    if (swap_is_lean() != 0u) {
+        swap_ctx.redraw_start_cycles = pmccntr_read();
+        vdc_layer_disable(3u);
+        vdc_layer_disable(4u);
+        vdc_layer_disable(5u);
+        __asm__ volatile("dsb sy" ::: "memory");
+        /* The stock redraw owns every pixel in these buffers; B2 stays untouched. */
+        swap_zero_framebuffer(FB0_ADDR);
+        swap_zero_framebuffer(FB1_ADDR);
+        swap_zero_framebuffer(FB2_ADDR);
+        swap_zero_framebuffer(FB3_ADDR);
+        swap_zero_framebuffer(FB4_ADDR);
+        volatile uint8_t *radio_page = (volatile uint8_t *)(uintptr_t)RADIO_INIT_BUF;
+        for (uint32_t i = 0u; i < SNAPSHOT_SIZE; ++i)
+            radio_page[i] = 0u;
+        *(volatile uint8_t *)(uintptr_t)(RADIO_INIT_READY_ADDR + 5u) = 1u;
+        __asm__ volatile("dsb sy" ::: "memory");
+        swap_ctx.redraw_stage = 0u;
+        swap_ctx.redraw_timeout = 0u;
+        swap_ctx.redraw_pending = 1u;
+    } else {
+        vdc_restore_radio_layers();
+        swap_ctx.redraw_start_cycles = pmccntr_read();
+        swap_ctx.redraw_stage = 2u;
+        swap_ctx.redraw_timeout = 0u;
+        swap_ctx.redraw_pending = 1u;
+    }
 
     fsx_fallback_active = 0u;
     fsx_gr1_src = swap_ctx.hdr.gr1_src;
@@ -3747,7 +4145,6 @@ static void FSX_EXT swap_finish_restore_on_temp(void *fp)
     fsx_splash_first_pending = 0u;
     fsx_exit_first_pending = 0u;
     __asm__ volatile("dsb sy" ::: "memory");
-    clear_cold_code();
     fsx_ui_tid = 0u;
     fsx_active = 0u;
     key_state_store(KEY_IDLE);
@@ -3789,6 +4186,10 @@ static void FSX_EXT swap_restore_on_temp(void *arg)
     fsx.swap_busy = 1u;
     fsx.in_poweroff = 1u;
     fsx_pwr_long_pending = 0u;
+    swap_ctx.restore_start_cycles = pmccntr_read();
+    swap_ctx.redraw_start_cycles = 0u;
+    swap_ctx.redraw_pending = 0u;
+    swap_ctx.redraw_timeout = 0u;
     api_audiocap_disarm();
     fsx_tx_leave_mode();
 
@@ -3801,13 +4202,19 @@ static void FSX_EXT swap_restore_on_temp(void *arg)
     }
 
     swap_header_t rhdr;
-    uint32_t got = CALL(uint32_t (*)(void *, uint32_t, uint32_t, void *), FAT_FREAD)(
-        &rhdr, 1u, sizeof(rhdr), fp);
+    uint32_t got = swap_fread(&rhdr, sizeof(rhdr), fp);
     if (got != sizeof(rhdr) || rhdr.magic != SWAP_MAGIC_U32 || rhdr.version != SWAP_VERSION ||
         rhdr.region_count != SWAP_MAX_REGIONS || rhdr.total_data_bytes != SWAP_TOTAL_DATA ||
-        crc32_ieee((const uint8_t *)&rhdr, (uint32_t)sizeof(rhdr) - 4u) != rhdr.header_crc32) {
+        swap_crc_ieee((const uint8_t *)&rhdr, (uint32_t)sizeof(rhdr) - 4u) != rhdr.header_crc32) {
         (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
         swap_restore_reboot_fallback();
+    }
+    {
+        uint32_t combined_crc;
+        if (swap_header_regions_crc(&rhdr, &combined_crc) == 0u || combined_crc != rhdr.data_crc32) {
+            (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+            swap_restore_reboot_fallback();
+        }
     }
     for (uint32_t i = 0u; i < SWAP_MAX_REGIONS; ++i) {
         if (rhdr.regions[i].ram_addr != swap_ctx.hdr.regions[i].ram_addr ||
@@ -3821,7 +4228,7 @@ static void FSX_EXT swap_restore_on_temp(void *arg)
 
     swap_ctx.fp = fp;
     swap_ctx.anim_io_error = 0u;
-    swap_ctx.async_region = 2u;
+    swap_ctx.async_region = swap_is_lean() ? 7u : 2u;
     swap_ctx.async_offset = 0u;
     swap_ctx.io_chunk_cycles = 0u;
     swap_ctx.io_chunk_count = 0u;
@@ -3834,26 +4241,34 @@ static void FSX_EXT swap_restore_on_temp(void *arg)
         swap_restore_reboot_fallback();
     }
 
-    /* GR2, FB2 (GR0), the A tail and saved GR1 back are already restored.
+    /* Full-mode A-tail staging is no longer executing after EXIT returns. */
+    if (swap_is_lean() == 0u && swap_region_is_saved(5u) != 0u &&
+        swap_read_region_range(fp, 5u, 0u, swap_ctx.start_cycles) == 0u) {
+        (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+        swap_restore_reboot_fallback();
+    }
+
+    /* GR2, FB2 (GR0) and saved GR1 back are already restored.
        Put the display on that complete radio image before synchronously
        restoring B0 and saved GR1 front; otherwise every enabled layer is off. */
-    fsx.gr1_front = swap_ctx.saved_gr1_back;
-    fsx.gr1_back = swap_ctx.saved_gr1_front;
-    *(volatile uint32_t *)(uintptr_t)GR1_SHADOW_PTR = fsx.gr1_front;
-    __asm__ volatile("dsb sy" ::: "memory");
-    (void)CALL(int32_t (*)(uint32_t, uint32_t, void *), VDC5_CHANGE_READ)(
-        0u, 4u, (void *)(uintptr_t)GR1_SHADOW_PTR);
-    vdc_restore_radio_layers();
+    if (swap_is_lean() == 0u) {
+        fsx.gr1_front = swap_ctx.saved_gr1_back;
+        fsx.gr1_back = swap_ctx.saved_gr1_front;
+        *(volatile uint32_t *)(uintptr_t)GR1_SHADOW_PTR = fsx.gr1_front;
+        __asm__ volatile("dsb sy" ::: "memory");
+        (void)CALL(int32_t (*)(uint32_t, uint32_t, void *), VDC5_CHANGE_READ)(
+            0u, 4u, (void *)(uintptr_t)GR1_SHADOW_PTR);
+        vdc_restore_radio_layers();
+    }
 
-    swap_ctx.start_cycles = pmccntr_read();
-    swap_ctx.chunks_done = 0u;
-    swap_ctx.total_chunks = SWAP_TOTAL_CHUNKS;
-    swap_ctx.prog_bg_ready = 0u;
+    swap_ctx.start_cycles = swap_ctx.restore_start_cycles;
 
     /* EXIT uses saved_gr1_front only; the other buffer was restored async. */
     static const uint8_t order[2] = { 1u, 7u };
     for (uint32_t k = 0u; k < 2u; ++k) {
         uint32_t idx = order[k];
+        if (!swap_region_is_saved(idx))
+            continue;
         if (swap_read_region_range(fp, idx, 0u, swap_ctx.start_cycles) == 0u) {
             (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
             swap_restore_reboot_fallback();
@@ -3949,11 +4364,15 @@ static uint32_t FSX_COLD fsx_main_on_b1_stack(void *unused)
         pool_reset();
 
     /* Load the shared runtime + shell module before entering desktop. */
-    if (load_v3_font_module() == 0u || !fsx_shell_service || !fsx_shell_service->desktop_main)
+    uint32_t module_t0 = pmccntr_read();
+    uint32_t module_ok = load_v3_font_module();
+    swap_ctx.module_load_cycles += pmccntr_read() - module_t0;
+    if (module_ok == 0u || !fsx_shell_service || !fsx_shell_service->desktop_main)
         show_module_mismatch_and_return();
 
     load_sd_font_atlas();
     fsx_tx_enter_mode();
+    append_swap_timing("enter");
     fsx_shell_service->desktop_main();
     for (;;)
         __asm__ volatile("wfi");
@@ -3986,6 +4405,21 @@ void FSX_EXT fsx_main(uint32_t frame, uint32_t entry_cpsr)
 {
     uint32_t gr2_src = FB_SRC_NONE;
     uint32_t fpsid = 0u;
+    uint32_t cold_t0 = pmccntr_read();
+    swap_ctx.cold_load_cycles = 0u;
+    swap_ctx.module_load_cycles = 0u;
+    swap_ctx.anim_validate_cycles = 0u;
+    swap_ctx.anim_play_cycles = 0u;
+    swap_ctx.swap_sd_read_cycles = 0u;
+    swap_ctx.swap_sd_write_cycles = 0u;
+    swap_ctx.swap_crc_cycles = 0u;
+    swap_ctx.swap_seek_count = 0u;
+    swap_ctx.swap_read_bytes = 0u;
+    swap_ctx.swap_write_bytes = 0u;
+    swap_ctx.swap_fallback = 0u;
+    swap_ctx.cold_a_tail_saved = 0u;
+    swap_ctx.cold_a_tail_crc = 0u;
+    swap_ctx.cold_a_tail_backup_cycles = 0u;
 
     if (load_cold_code() == 0u) {
         fsx_active = 0u;
@@ -3993,6 +4427,7 @@ void FSX_EXT fsx_main(uint32_t frame, uint32_t entry_cpsr)
         show_cold_code_mismatch(frame);
         fsx_return_to_root(0u, 0u, 0u);
     }
+    swap_ctx.cold_load_cycles = pmccntr_read() - cold_t0;
 
     detect_platform_language();
     fsx_single_layer = 0u;

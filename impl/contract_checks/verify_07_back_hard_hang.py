@@ -21,6 +21,13 @@ from v3_test_support import install_v3_rom_stubs  # noqa: E402
 APP_LOAD_ADDR = 0x607E8B40
 
 
+def _assert_timing_only_log(machine: R9Machine, label: str) -> None:
+    lines = machine.vfs.get("FSX.LOG", b"").decode("utf-8", errors="replace").splitlines()
+    assert lines and all("I_SWAP_TIMING" in line for line in lines), (
+        f"{label} must write only required platform timing records before hang recovery: {lines}"
+    )
+
+
 def _register_desktop_slot0(machine: R9Machine, filename: str, pkg: bytes) -> None:
     for k in list(machine.vfs):
         if k.upper().endswith(".FXA") or k.upper().endswith(".FTX1APP"):
@@ -82,7 +89,7 @@ def main() -> None:
     m0.invoke_sender(0x030A, 0)
     assert not m0.shutdown_called, "Desktop LONG_PRESS must NOT reboot"
     assert m0.read_u32(m0.syms["fsx_back_pending"]) == 0, "Desktop LONG_PRESS must discard back_pending"
-    assert "FSX.LOG" not in m0.vfs
+    _assert_timing_only_log(m0, "Desktop LONG_PRESS")
 
     # 2. An isolated LONG_PRESS without a preceding PRESS must not reboot.
     m_np = R9Machine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=True)
@@ -118,7 +125,7 @@ def main() -> None:
     )
     assert m_np.read_u32(m_np.syms["fsx_back_pending"]) == 0
     assert m_np.read_u32(m_np.syms["fsx_back_pressed"]) == 0
-    assert "FSX.LOG" not in m_np.vfs
+    _assert_timing_only_log(m_np, "Isolated LONG_PRESS")
 
     # 3. Hard hang with PRESS then LONG_PRESS takes the fatal recovery path.
     m = R9Machine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=True)

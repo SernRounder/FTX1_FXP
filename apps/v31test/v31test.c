@@ -970,7 +970,7 @@ int app_main(const fsx_v3_ctx *k)
     for (uint32_t i = 0u; i < 3u; ++i) g_app.beep_rc[i] = FSX_V3_OK;
     if (!g_app.fb) return FSX_V3_E_INVALID;
     (void)k->input.set_back_mode(FSX_V3_BACK_MODE_KEY);
-    log_message(&g_app, "start platform=0x00030102 abi=0x0301");
+    log_message(&g_app, "start platform=0x00030103 abi=0x0301");
 
     while (!k->sys.exit_requested()) {
         int32_t x = 0, y = 0;

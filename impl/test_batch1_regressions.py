@@ -36,7 +36,7 @@ class Batch1RegressionTests(unittest.TestCase):
         self._run("verify_05_reproducible_build.py")
 
     def test_contract_V1_platform_version_is_v312(self) -> None:
-        """contract_V1: require v3.1.2 (0x00030102) in package and runtime metadata."""
+        """contract_V1: require v3.1.3 (0x00030103) in package and runtime metadata."""
         self._run("verify_06_version_v20.py")
 
     def _run_b15(self, script: str) -> None:

@@ -494,14 +494,29 @@ def run_r9_desktop_lifecycle(machine, package: bytes, filename: str,
     """
     if package[:4] != b"FXV3":
         raise ValueError("desktop lifecycle fixture must contain an FXV3 package")
+    from test_fsx_r9 import ROOT_SITE
+
     machine.vfs[filename] = package
     machine.touch_queue.clear()
     handles_back = bool(struct.unpack_from("<I", package, 12)[0] & (1 << 3))
-    state: dict[str, int | bool] = {"started": False, "ticks": 0, "present_flips": 0,
-                                   "returned": False}
+    state: dict[str, int | bool] = {"started": False, "seen_active": False,
+                                   "ticks": 0, "present_flips": 0, "returned": False}
+    return_hook = None
+
+    def stop_after_root_return(uc, _addr, _size, _ud):
+        if state["seen_active"] and not machine.read_u32(machine.syms["fsx"] + 0x124):
+            state["returned"] = True
+            uc.emu_stop()
+
+    return_hook = machine.mu.hook_add(
+        UC_HOOK_CODE, stop_after_root_return,
+        begin=ROOT_SITE + 4, end=ROOT_SITE + 4,
+    )
 
     def on_flip(mach, count, ptr):
         if mach.read_u32(mach.syms["fsx"] + 0x124):
+            state["started"] = True
+            state["seen_active"] = True
             state["present_flips"] = int(state["present_flips"]) + 1
         if on_flip_extra is not None:
             on_flip_extra(mach, count, ptr)
@@ -543,17 +558,21 @@ def run_r9_desktop_lifecycle(machine, package: bytes, filename: str,
     machine.on_flip_cb = on_flip
     machine.on_delay_cb = on_delay
     machine._pending_actions = []
-    machine.run_from_root_hook(max_ticks=back_after_ticks + 24)
-    while machine._pending_actions:
-        actions = list(machine._pending_actions)
-        machine._pending_actions.clear()
-        ctx = machine.mu.context_save()
-        for action in actions:
-            action(machine)
-        machine.mu.context_restore(ctx)
-        pc = machine.mu.reg_read(UC_ARM_REG_PC) | (
-            1 if (machine.mu.reg_read(UC_ARM_REG_CPSR) & 0x20) else 0)
-        machine.mu.emu_start(pc, 0, count=3_000_000_000)
+    try:
+        machine.run_from_root_hook(max_ticks=back_after_ticks + 24)
+        while machine._pending_actions:
+            actions = list(machine._pending_actions)
+            machine._pending_actions.clear()
+            ctx = machine.mu.context_save()
+            for action in actions:
+                action(machine)
+            machine.mu.context_restore(ctx)
+            pc = machine.mu.reg_read(UC_ARM_REG_PC) | (
+                1 if (machine.mu.reg_read(UC_ARM_REG_CPSR) & 0x20) else 0)
+            machine.mu.emu_start(pc, 0, count=3_000_000_000)
+    finally:
+        if return_hook is not None:
+            machine.mu.hook_del(return_hook)
     tracker = getattr(machine, "_norti_sem_tracker", None)
     if tracker is not None and tracker.deadlock_error is not None:
         raise tracker.deadlock_error

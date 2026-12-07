@@ -97,6 +97,11 @@
 | `test_fsx_r9.FSXR9FullTests.test_79_t6_removed_launch_invalidation_fails_on_cache_and_pixels` | platform | 平台门槛：真实启动 FB1 探针并返回，验证契约 M（内存）的二级缓存失效与图标行为 |
 | `test_fsx_r9.FSXR9FullTests.test_80_u5_missing_icon_defaults_and_failures_commit_locally` | platform | 平台门槛：验证无图标默认图、载入占位和图标失败后的单格恢复 |
 | `test_fsx_r9.FSXR9FullTests.test_81_w4b_sub_dial_selects_across_pages_and_press_launches` | platform | 平台门槛：验证 SUB DIAL 跨分页选择与按压启动（A3） |
+| `test_fsx_r9.FSXR9FullTests.test_90_v313_unsupported_page_and_timeout_refresh_before_layer_enable` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_90_v313_unsupported_page_and_timeout_refresh_before_layer_enable 直接检查（M1/F6） |
+| `test_fsx_r9.FSXR9FullTests.test_91_v313_crc32_combine_matches_stream_crc` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_fsx_r9.test_91_v313_crc32_combine_matches_stream_crc 直接检查（P1/P2/P3） |
+| `test_fsx_r9.FSXR9FullTests.test_92_w6b_bad_stock_rom_signatures_force_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_92_w6b_bad_stock_rom_signatures_force_full_swap 直接检查（F4） |
+| `test_fsx_r9.FSXR9FullTests.test_93_w6b_overlay_screen_forces_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_93_w6b_overlay_screen_forces_full_swap 直接检查（F4） |
+| `test_fsx_r9.FSXR9FullTests.test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit` | platform | 平台门槛：默认开启取指一致性模型，验证冷代码、冷扩展、FSX 模块和应用代码均在 D-cache clean 与 I-cache/分支预测失效后才首次执行；并保证冷扩展不进入应用池或 mem lease，池耗尽后退出动画与扩展 CRC 正常 |
 | `test_dmrdiag.DMRDiagTests.test_01_dmrdiag_v3_metadata_and_payload_checks` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
 | `test_dmrdiag.DMRDiagTests.test_02_desktop_launch_render_back_and_nor_safety` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
 | `test_dmrdiag.DMRDiagTests.test_03_v16_sample_equivalence_and_structural_negative_logs` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
