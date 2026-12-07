@@ -54,6 +54,9 @@ void ft8_deep_prof_get(const struct ft8_deep *deep, struct ft8_deep_prof *out);
 /* Limit maximum candidates returned by ft8_deep_candidates (0 = FT8_DEEP_MAX_CANDS). */
 void ft8_deep_set_cand_limit(struct ft8_deep *deep, int max_cands);
 
+/* Invalidate cached channelizer spectra so ft8_deep_candidates can mirror wf_mag into cacheable spec. */
+void ft8_deep_invalidate_spec(struct ft8_deep *deep);
+
 /* Build the channelizer spectra for one pass; call at the start of each pass. */
 void ft8_deep_begin(struct ft8_deep *deep, const int16_t *pcm, uint32_t length);
 

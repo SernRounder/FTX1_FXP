@@ -158,9 +158,11 @@ struct ft8_datetime {
 };
 
 enum {
-    FT8_AUDIO_STACK_BYTES  = 8u * 1024u,
-    FT8_DECODE_STACK_BYTES = 24u * 1024u,
-    FT8_MAX_LEASES         = 8u,
+    FT8_AUDIO_STACK_BYTES     = 8u * 1024u,
+    FT8_DECODE_STACK_BYTES    = 24u * 1024u,
+    FT8_B0_FAST_ARENA_BYTES   = 480u * 1024u, /* Cacheable zero-wait B0 SRAM pool for deep DSP */
+    FT8_DECODE_UI_THROTTLE_MS = 800u,         /* Coalesced/proactive UI refresh cadence during decode */
+    FT8_MAX_LEASES            = 8u,
 
     FT8_AUD_FLG_WAKE       = 1u << 0,
     FT8_AUD_FLG_STOP       = 1u << 1,
@@ -312,7 +314,7 @@ struct ft8_call_grid {
 };
 
 struct ft8_log_entry {
-    uint32_t freq_hz;
+    uint64_t freq_hz;
     uint16_t km;
     uint8_t  band_id;
     char     call[14];
@@ -370,12 +372,11 @@ struct ft8_app {
     uint16_t               *blit_buf;
     uint16_t                wf_lut[256];
     float                   spec_live[FT8_NUM_BINS];
-    float                   spec_peak[FT8_NUM_BINS];
-    float                   af_smooth;
-    float                   af_peak_hold;
 
     uint8_t                 cur_page;
     volatile uint8_t        ui_dirty;
+    volatile uint8_t        ui_urgent;
+    uint8_t                 prev_worker_busy;
     uint32_t                last_draw_ms;
     char                    toast_msg[64];
     uint32_t                toast_until_ms;
@@ -454,6 +455,9 @@ struct ft8_app {
     uint8_t                 tx_selection;
     volatile uint8_t        tx_phase;
     volatile uint8_t        tx_ever_keyed;
+    volatile uint8_t        aud_in_tx_pump;
+    uint8_t                 tx_fault_reported;
+    uint8_t                 tx_halted;
     uint8_t                 tx_tones[FT8_MAX_TX_SYMBOLS];
     uint8_t                 js8_tx_tones[JS8_TX_FRAMES][FT8_TX_SYMBOLS];
     uint8_t                 js8_tx_frames;
@@ -513,7 +517,10 @@ struct ft8_app {
     uint8_t                 ui_focus;
     uint8_t                 log_detail_focus;
 
-    uint8_t                 fast_step;
+    uint8_t                 cfg_dirty;
+    uint32_t                cfg_dirty_since_ms;
+    uint32_t                last_beep_ms;
+    uint32_t                last_radio_poll_ms;
     int16_t                 rx_audio_tmp[1024];
     int16_t                 tx_audio_tmp[512];
 };
@@ -542,6 +549,7 @@ int    ft8_rt_snprintf(char *buf, size_t cap, const char *fmt, ...);
 /* ---- Memory & Timing helpers (ft8_v3_core.c) ---- */
 void    *ft8_mem_alloc_fast(size_t bytes, size_t align);
 void    *ft8_mem_alloc_bulk(size_t bytes, size_t align);
+void     ft8_mem_free(void *ptr);
 uint32_t ft8_app_now_ms(void);
 uint32_t ft8_app_now_us(void);
 int      ft8_app_get_utc_sync(fsx_v3_time_sync_t *out);
@@ -549,6 +557,15 @@ void     ft8_utc_us_to_datetime(uint64_t utc_us, struct ft8_datetime *out);
 void     ft8_app_get_utc_adjusted(struct ft8_datetime *out, int tz_min);
 void     ft8_app_beep(uint32_t type);
 void     ft8_app_refresh_radio(void);
+static inline uint8_t ft8_radio_active_vfo(const fsx_v3_radio_state_ex_t *rs)
+{
+    return (rs && (rs->active_vfo & 1u)) ? 1u : 0u;
+}
+static inline uint64_t ft8_radio_active_hz(const fsx_v3_radio_state_ex_t *rs)
+{
+    if (!rs) return 0ull;
+    return ((rs->active_vfo & 1u) && rs->vfo_b_hz > 0ull) ? rs->vfo_b_hz : rs->vfo_a_hz;
+}
 int      ft8_app_radio_set_freq(uint8_t vfo, uint64_t hz);
 int      ft8_app_radio_set_mode(uint8_t vfo, uint8_t mode);
 int      ft8_app_radio_set_filter(uint16_t hz);
@@ -601,7 +618,7 @@ struct ft8_perf_stats {
 };
 
 struct ft8_dsp_ctx *ft8_dsp_init(const fsx_v3_ctx *k,
-                                 float *spec_live, float *spec_peak,
+                                 float *spec_live,
                                  uint8_t *wf_vis, uint32_t *wf_vis_head,
                                  fsx_v3_sem_t state_sem);
 void     ft8_dsp_begin_slot(struct ft8_dsp_ctx *dsp, uint32_t locator, enum ft8_mode mode);

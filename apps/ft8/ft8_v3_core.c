@@ -5,14 +5,18 @@
 #endif
 
 #include <stdarg.h>
+#if defined(FT8_TX_DIAG_LOG) && !defined(FT8_SIM_TEST)
+#include "fsx_tx.h"
+#endif
 
 const fsx_v3_ctx *K = NULL;
 struct ft8_app   *S = NULL;
 
-/* Static cacheable B0 BSS arenas (zero heap / zero uncached VRAM for UI/app state) */
+/* Static cacheable B0 BSS arenas (zero heap / zero uncached VRAM for UI/app & hot deep DSP) */
 static struct ft8_app g_app;
 static uint8_t        g_wf_vis[FT8_WF_VIS_ROWS * FT8_WF_VIS_BINS];
 static uint16_t       g_blit_buf[FT8_WF_W * FT8_BLIT_STRIP_H];
+static uint8_t __attribute__((aligned(16))) g_b0_fast_arena[FT8_B0_FAST_ARENA_BYTES];
 
 const struct ft8_mode_spec ft8_modes[MODE_COUNT] = {
     [MODE_FT8] = { "FT8", FT8_PERIOD_MS, 12800, 500, FT8_SYMBOL_SAMPLES, FT8_TX_SYMBOLS },
@@ -467,6 +471,26 @@ void *ft8_mem_alloc_bulk(size_t bytes, size_t align)
     return p;
 }
 
+static int ptr_in_pool(const struct ft8_tlsf_pool *pool, const void *ptr)
+{
+    uintptr_t a = (uintptr_t)ptr;
+    for (uint32_t i = 0u; i < pool->region_count; ++i) {
+        if (a >= pool->regions[i].start && a < pool->regions[i].end)
+            return 1;
+    }
+    return 0;
+}
+
+void ft8_mem_free(void *ptr)
+{
+    if (!S || !ptr)
+        return;
+    if (S->has_fast_pool && ptr_in_pool(&S->fast_pool, ptr))
+        ft8_tlsf_free(&S->fast_pool, ptr);
+    else if (ptr_in_pool(&S->bulk_pool, ptr))
+        ft8_tlsf_free(&S->bulk_pool, ptr);
+}
+
 uint32_t ft8_app_now_ms(void)
 {
     if (!K) return 0u;
@@ -575,18 +599,52 @@ void ft8_app_get_utc_adjusted(struct ft8_datetime *out, int tz_min)
 
 void ft8_app_beep(uint32_t type)
 {
-    if (K && K->input.beep)
-        (void)K->input.beep(type);
+    if (!K || !K->input.beep)
+        return;
+    if (S && type == FSX_V3_BEEP_CLICK) {
+        uint32_t now = ft8_app_now_ms();
+        if ((uint32_t)(now - S->last_beep_ms) < 40u)
+            return;
+        S->last_beep_ms = now;
+    }
+    (void)K->input.beep(type);
+}
+
+static void mark_dirty_if_radio_changed(const fsx_v3_radio_state_ex_t *prev,
+                                        const fsx_v3_radio_state_ex_t *cur)
+{
+    if (!S) return;
+    int ds = (int)cur->s_meter_raw - (int)prev->s_meter_raw;
+    if (ds < 0) ds = -ds;
+    int dp = (int)cur->po_meter_raw - (int)prev->po_meter_raw;
+    if (dp < 0) dp = -dp;
+    if (cur->vfo_a_hz != prev->vfo_a_hz ||
+        cur->vfo_b_hz != prev->vfo_b_hz ||
+        cur->active_vfo != prev->active_vfo ||
+        cur->mode != prev->mode ||
+        cur->filter_hz != prev->filter_hz ||
+        cur->is_tx != prev->is_tx ||
+        cur->tx_power_deciwatts != prev->tx_power_deciwatts ||
+        cur->split_enabled != prev->split_enabled ||
+        cur->po_meter_valid != prev->po_meter_valid ||
+        cur->gps_valid != prev->gps_valid ||
+        ds >= 2 || dp >= 2) {
+        S->ui_dirty = 1u;
+    }
 }
 
 void ft8_app_refresh_radio(void)
 {
     if (!K || !S) return;
+    fsx_v3_radio_state_ex_t prev = S->radio;
+    uint8_t was_valid = S->radio_valid;
     if (K->radio.version > 0u && K->radio.get_state_ex) {
         fsx_v3_radio_state_ex_t st;
         if (K->radio.get_state_ex(&st) == FSX_V3_OK) {
             S->radio = st;
             S->radio_valid = 1u;
+            if (!was_valid) S->ui_dirty = 1u;
+            else mark_dirty_if_radio_changed(&prev, &S->radio);
             return;
         }
     }
@@ -601,6 +659,8 @@ void ft8_app_refresh_radio(void)
             S->radio.s_meter_raw = sn.main_s_raw;
             S->radio.s_dbm = (int16_t)(-127 + (int)(sn.main_s_raw / 2u));
             S->radio_valid = 1u;
+            if (!was_valid) S->ui_dirty = 1u;
+            else mark_dirty_if_radio_changed(&prev, &S->radio);
         }
     }
 }
@@ -701,6 +761,7 @@ void ft8_app_toast(const char *msg, uint32_t duration_ms)
     ft8_rt_strlcpy(S->toast_msg, msg, sizeof(S->toast_msg));
     S->toast_until_ms = ft8_app_now_ms() + duration_ms;
     S->ui_dirty = 1u;
+    S->ui_urgent = 1u;
 }
 
 void ft8_app_toast_str(uint32_t str_id, uint32_t duration_ms)
@@ -895,9 +956,17 @@ static void ft8_align_feed_pcm(const int16_t *pcm, size_t samples)
 
 void ft8_app_save_cfg(int show_toast)
 {
-    int rc = ft8_cfg_save(&S->cfg);
-    if (show_toast)
+    if (!S) return;
+    if (show_toast) {
+        int rc = ft8_cfg_save(&S->cfg);
+        if (rc == 0)
+            S->cfg_dirty = 0u;
         ft8_app_toast_str(rc == 0 ? FT8_STR_TOAST_CFG_SAVED : FT8_STR_TOAST_CFG_ERR, 1200u);
+    } else {
+        /* Debounce auto-saves: coalesce rapid stepper taps and flush during idle non-TX window. */
+        S->cfg_dirty = 1u;
+        S->cfg_dirty_since_ms = ft8_app_now_ms();
+    }
 }
 
 void ft8_app_adjust_utc_ms(int32_t delta_ms)
@@ -987,12 +1056,13 @@ void ft8_app_band_popup_open_toggle(void)
     S->log_detail_open = 0u;
     S->js8_detail[0] = '\0';
     ft8_app_refresh_radio();
+    uint64_t cur_hz = ft8_radio_active_hz(&S->radio);
     uint8_t sel = 11u;
     for (unsigned i = 0u; i < 10u; ++i) {
         uint64_t bhz = BANDS[S->mode][i].hz;
         if (!bhz) continue;
         if (sel == 11u) sel = (uint8_t)i;
-        if (S->radio.vfo_a_hz >= bhz - 5000ull && S->radio.vfo_a_hz <= bhz + 5000ull) {
+        if (cur_hz >= bhz - 5000ull && cur_hz <= bhz + 5000ull) {
             sel = (uint8_t)i;
             break;
         }
@@ -1026,13 +1096,26 @@ void ft8_app_select_band(unsigned idx)
 {
     if (idx >= 10u || !BANDS[S->mode][idx].hz)
         return;
-    if (S->tx_phase != FT8_TX_IDLE) {
+    if (__atomic_load_n(&S->tx_phase, __ATOMIC_ACQUIRE) != FT8_TX_IDLE || S->radio.is_tx) {
         ft8_app_toast_str(FT8_STR_TOAST_HALT_FOR_BAND, 1400u);
         return;
     }
-    if (ft8_app_radio_set_freq(0u, BANDS[S->mode][idx].hz) == 0) {
-        (void)ft8_app_radio_set_mode(0u, FSX_V3_MODE_DATA_U);
+    uint8_t vfo = ft8_radio_active_vfo(&S->radio);
+    if (ft8_app_radio_set_freq(vfo, BANDS[S->mode][idx].hz) == 0) {
+        (void)ft8_app_radio_set_mode(vfo, FSX_V3_MODE_DATA_U);
         (void)ft8_app_radio_set_filter(3000u);
+        /* Clear stale band auto-QSO/Full-Auto queue & reset slot PCM so old-band peers never TX. */
+        S->full_enabled = 0u;
+        S->auto_state = AUTO_OFF;
+        S->auto_tries = 0u;
+        S->auto_final_tx = 0u;
+        S->auto_log_on_done = 0u;
+        S->full_count = 0u;
+        S->pending_call[0] = '\0';
+        S->pending_grid[0] = '\0';
+        if (S->dsp)
+            ft8_dsp_begin_slot(S->dsp, ft8_loc_parse(S->cfg.my_grid), (enum ft8_mode)S->mode);
+        ft8_app_refresh_row_flags();
     }
     S->band_popup_open = 0u;
     S->ui_dirty = 1u;
@@ -1046,8 +1129,11 @@ void ft8_app_band_popup_activate(unsigned idx)
         ft8_app_select_band(idx);
         ft8_app_beep(FSX_V3_BEEP_CONFIRM);
     } else if (idx == 10u) {
-        if (S->has_radio_ctrl) {
-            (void)ft8_app_radio_set_mode(0u, FSX_V3_MODE_DATA_U);
+        if (__atomic_load_n(&S->tx_phase, __ATOMIC_ACQUIRE) != FT8_TX_IDLE || S->radio.is_tx) {
+            ft8_app_toast_str(FT8_STR_TOAST_HALT_FOR_BAND, 1200u);
+        } else if (S->has_radio_ctrl) {
+            uint8_t vfo = ft8_radio_active_vfo(&S->radio);
+            (void)ft8_app_radio_set_mode(vfo, FSX_V3_MODE_DATA_U);
             (void)ft8_app_radio_set_filter(3000u);
             ft8_app_toast_str(FT8_STR_TOAST_DATAU_SET, 1100u);
         } else {
@@ -1087,9 +1173,257 @@ void ft8_app_toggle_view_mode(void)
  * Controlled V3.0.1 Audio TX 8-State Machine & Fake-It Split
  * ============================================================================ */
 
+#if defined(FT8_TX_DIAG_LOG) && !defined(FT8_SIM_TEST)
+#define FT8_TX_DIAG_REG8(addr)  (*(const volatile uint8_t *)(uintptr_t)(addr))
+#define FT8_TX_DIAG_REG16(addr) (*(const volatile uint16_t *)(uintptr_t)(addr))
+#define FT8_TX_DIAG_REG32(addr) (*(const volatile uint32_t *)(uintptr_t)(addr))
+#define FT8_TX_DIAG_MAGIC       0x31545846u /* "FXT1" */
+#define FT8_TX_DIAG_SCAN_START  0x606C0000u
+#define FT8_TX_DIAG_SCAN_END    0x606D8000u
+#define FT8_TX_DIAG_ZH_HINT     0x606CBF5Cu
+#define FT8_TX_DIAG_FAT_MOUNT   0x607C0078u /* FAT_MOUNT_FLAGS */
+#define FT8_TX_DIAG_LOG_PATH    "I:\\FTX-1\\TXDBG.TXT"
+
+typedef struct { uint32_t lo; uint32_t hi; } ft8_tx_diag_u64_w_t;
+
+/* Exact mirror of resident fsx_tx_rt_t in impl/fsx_tx.c (verified by _Static_assert). */
+typedef struct {
+    fsx_tx_shared_t s;
+    uint32_t magic;
+    uint8_t  link_active_mode;
+    uint8_t  mode_report;
+    uint8_t  rf_status;
+    uint8_t  tx_status_token;
+    uint8_t  tx_started_by_us;
+    uint8_t  link_pumping;
+    uint8_t  utc_anchored;
+    uint8_t  utc_last_bcd_sec;
+    uint8_t  utc_source;
+    uint8_t  utc_locked;
+    uint8_t  last_tz_idx;
+    uint8_t  po_meter_native;
+
+    uint16_t tx_hang_ms;
+    uint16_t tx_swr_limit;
+    uint16_t tx_ptt_lead_ms;
+    uint8_t  ui_tid;
+    uint8_t  uart_busy_tracking;
+    volatile uint8_t dimmer_wake_needed;
+    uint8_t  pad1[3];
+
+    uint32_t uart_busy_since_ms;
+    uint32_t last_dimmer_wake_ms;
+
+    uint32_t prev_us;
+    uint32_t us_rem;
+    uint32_t ms_now;
+
+    uint32_t tx_lease_ms;
+    uint32_t tx_lease_until_ms;
+    uint32_t tx_key_req_ms;
+    uint32_t tx_stop_start_ms;
+    uint32_t tx_stop_retry_ms;
+    uint32_t tx_hang_until_ms;
+    uint32_t tx_cooldown_until_ms;
+    uint32_t tx_high_swr_ms;
+    uint32_t tx_status_ms;
+    uint32_t last_hb_ms;
+    uint32_t last_rtc_ms;
+    uint32_t po_meter_ms;
+    ft8_tx_diag_u64_w_t tx_target_utc_w;
+
+    volatile uint32_t utc_seq;
+    ft8_tx_diag_u64_w_t utc_base_w;
+    uint32_t utc_anchor_mono_us;
+    ft8_tx_diag_u64_w_t utc_offset_w;
+
+    uint32_t tx_dma_state;
+    const fsx_tx_frame_t *tx_borrowed;
+
+    uint32_t cat_cw_seq_mask;
+    volatile uint8_t cat_busy;
+    uint8_t  cat_next_seq;
+    volatile uint8_t cat_wait_active;
+    uint8_t  cat_wait_seq;
+    volatile uint8_t cat_resp_done;
+    uint8_t  cat_resp_err;
+    uint8_t  cat_resp_len;
+    uint8_t  cat_pad;
+    char     cat_resp_buf[FSX_CAT_MAX_RESP + 4u];
+
+    uint32_t link_p0_wr, link_p0_rd;
+    uint32_t link_p1_wr, link_p1_rd;
+    uint32_t link_p2_wr, link_p2_rd;
+    uint8_t  link_p0[FSX_LINK_P0_CAP][FSX_LINK_BYTES];
+    uint8_t  link_p1[FSX_LINK_P1_CAP][FSX_LINK_BYTES];
+    uint8_t  link_p2[FSX_LINK_P2_CAP][FSX_LINK_BYTES];
+} ft8_tx_rt_mirror_t;
+
+_Static_assert(sizeof(fsx_tx_shared_t) == 0x80u, "fsx_tx_shared_t size");
+_Static_assert(offsetof(fsx_tx_shared_t, sample_rate_hz) == 0x0Cu, "sample_rate_hz");
+_Static_assert(offsetof(fsx_tx_shared_t, tx_underruns) == 0x18u, "tx_underruns");
+_Static_assert(offsetof(fsx_tx_shared_t, tx_wr) == 0x34u, "tx_wr");
+_Static_assert(offsetof(fsx_tx_shared_t, tx_rd) == 0x38u, "tx_rd");
+_Static_assert(offsetof(fsx_tx_shared_t, swr_x100) == 0x50u, "swr_x100");
+_Static_assert(offsetof(fsx_tx_shared_t, link_token) == 0x56u, "link_token");
+_Static_assert(offsetof(fsx_tx_shared_t, tx_phase) == 0x57u, "tx_phase");
+_Static_assert(offsetof(fsx_tx_shared_t, tx_lease_state) == 0x58u, "tx_lease_state");
+_Static_assert(offsetof(fsx_tx_shared_t, tx_fault) == 0x59u, "tx_fault");
+_Static_assert(offsetof(fsx_tx_shared_t, split_enabled) == 0x66u, "split_enabled");
+_Static_assert(offsetof(fsx_tx_shared_t, swr_open) == 0x68u, "swr_open");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, magic) == 0x80u, "magic");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, link_active_mode) == 0x84u, "link_active_mode");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, mode_report) == 0x85u, "mode_report");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, rf_status) == 0x86u, "rf_status");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, tx_status_token) == 0x87u, "tx_status_token");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, tx_started_by_us) == 0x88u, "tx_started_by_us");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, link_pumping) == 0x89u, "link_pumping");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, ui_tid) == 0x96u, "ui_tid");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, ms_now) == 0xACu, "ms_now");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, tx_key_req_ms) == 0xB8u, "tx_key_req_ms");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, tx_status_ms) == 0xD0u, "tx_status_ms");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, last_hb_ms) == 0xD4u, "last_hb_ms");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, tx_dma_state) == 0x100u, "tx_dma_state");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, tx_borrowed) == 0x104u, "tx_borrowed");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, link_p0_wr) == 0x154u, "link_p0_wr");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, link_p0_rd) == 0x158u, "link_p0_rd");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, link_p1_wr) == 0x15Cu, "link_p1_wr");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, link_p1_rd) == 0x160u, "link_p1_rd");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, link_p2_wr) == 0x164u, "link_p2_wr");
+_Static_assert(offsetof(ft8_tx_rt_mirror_t, link_p2_rd) == 0x168u, "link_p2_rd");
+_Static_assert(sizeof(ft8_tx_rt_mirror_t) == 0x31Cu, "ft8_tx_rt_mirror_t size");
+_Static_assert(_Alignof(ft8_tx_rt_mirror_t) == 4u, "ft8_tx_rt_mirror_t align");
+
+static uint32_t g_tx_diag_polls = 0u;
+static uint32_t g_tx_diag_last_poll_ms = 0u;
+static char     g_tx_diag_line[512];
+
+static int ft8_tx_diag_match_rt(uintptr_t addr)
+{
+    const volatile ft8_tx_rt_mirror_t *cand = (const volatile ft8_tx_rt_mirror_t *)addr;
+    if (cand->magic != FT8_TX_DIAG_MAGIC)
+        return 0;
+    uint32_t sr = cand->s.sample_rate_hz;
+    return (sr == 8000u || sr == 12000u || sr == 16000u) ? 1 : 0;
+}
+
+static const volatile ft8_tx_rt_mirror_t *ft8_tx_diag_locate_rt(void)
+{
+    static const volatile ft8_tx_rt_mirror_t *cached = NULL;
+    if (cached && ft8_tx_diag_match_rt((uintptr_t)cached))
+        return cached;
+    if (ft8_tx_diag_match_rt((uintptr_t)FT8_TX_DIAG_ZH_HINT)) {
+        cached = (const volatile ft8_tx_rt_mirror_t *)(uintptr_t)FT8_TX_DIAG_ZH_HINT;
+        return cached;
+    }
+    const uintptr_t limit = (uintptr_t)FT8_TX_DIAG_SCAN_END - sizeof(ft8_tx_rt_mirror_t);
+    for (uintptr_t addr = (uintptr_t)FT8_TX_DIAG_SCAN_START; addr <= limit; addr += 4u) {
+        if (ft8_tx_diag_match_rt(addr)) {
+            cached = (const volatile ft8_tx_rt_mirror_t *)addr;
+            return cached;
+        }
+    }
+    return NULL;
+}
+
+/* UI-thread-only single-line TX hardware diagnostic append to I:\FTX-1\TXDBG.TXT. */
+static __attribute__((noinline)) void ft8_tx_diag_dump(const char *tag, int32_t extra_rc, uint32_t extra_u32)
+{
+    if (!K || !K->fs.open || !K->fs.write || !K->fs.close)
+        return;
+    if (K->fs.mounted && K->fs.mounted() == 0u)
+        return;
+
+    uint32_t now_ms = ft8_app_now_ms();
+    const volatile ft8_tx_rt_mirror_t *rt = ft8_tx_diag_locate_rt();
+    uint32_t rt_addr = (uint32_t)(uintptr_t)rt;
+    uint32_t rt_now  = rt ? rt->ms_now : now_ms;
+
+    uint32_t abusy =
+        ((FT8_TX_DIAG_REG8(0x607C0091u) != 0u) ? (1u << 0) : 0u) |
+        ((FT8_TX_DIAG_REG8(0x607C0092u) != 0u) ? (1u << 1) : 0u) |
+        ((FT8_TX_DIAG_REG8(0x607C07C2u) != 0u) ? (1u << 2) : 0u) |
+        ((FT8_TX_DIAG_REG8(0x607C07C3u) != 0u) ? (1u << 3) : 0u) |
+        ((FT8_TX_DIAG_REG8(0x607C07C4u) != 0u) ? (1u << 4) : 0u);
+
+    uint32_t cur_hz = S ? (uint32_t)ft8_radio_active_hz(&S->radio) : 0u;
+    int n = ft8_rt_snprintf(
+        g_tx_diag_line, sizeof(g_tx_diag_line),
+        "%s rt=%08x now=%u kr=%u st=%u hb=%u rc=%d u32=%u "
+        "ls=%u flt=%u ph=%u rf=%02x mr=%02x lt=%u tt=%u by=%u lm=%u lp=%u tid=%u/%u "
+        "p0=%u/%u p1=%u/%u p2=%u/%u "
+        "bd=%02x be=%02x bf=%02x c4=%02x d4=%x a1=%02x "
+        "dma3=%x dmast=%u borr=%x txrw=%u/%u und=%u r4012=%04x abusy=%02x sdm=%x "
+        "mode=%u avfo=%u hz=%u is_tx=%u swr=%u swrop=%u split=%u\n",
+        tag ? tag : "?",
+        (unsigned)rt_addr,
+        (unsigned)rt_now,
+        (unsigned)(rt ? rt->tx_key_req_ms : 0u),
+        (unsigned)(rt ? rt->tx_status_ms : 0u),
+        (unsigned)(rt ? rt->last_hb_ms : 0u),
+        (int)extra_rc,
+        (unsigned)extra_u32,
+        (unsigned)(rt ? rt->s.tx_lease_state : 0u),
+        (unsigned)(rt ? rt->s.tx_fault : 0u),
+        (unsigned)(rt ? rt->s.tx_phase : 0u),
+        (unsigned)(rt ? rt->rf_status : 0u),
+        (unsigned)(rt ? rt->mode_report : 0u),
+        (unsigned)(rt ? rt->s.link_token : 0u),
+        (unsigned)(rt ? rt->tx_status_token : 0u),
+        (unsigned)(rt ? rt->tx_started_by_us : 0u),
+        (unsigned)(rt ? rt->link_active_mode : 0u),
+        (unsigned)(rt ? rt->link_pumping : 0u),
+        (unsigned)(rt ? rt->ui_tid : 0u),
+        (unsigned)FT8_TX_DIAG_REG8(0x608BFE10u),
+        (unsigned)(rt ? rt->link_p0_rd : 0u),
+        (unsigned)(rt ? rt->link_p0_wr : 0u),
+        (unsigned)(rt ? rt->link_p1_rd : 0u),
+        (unsigned)(rt ? rt->link_p1_wr : 0u),
+        (unsigned)(rt ? rt->link_p2_rd : 0u),
+        (unsigned)(rt ? rt->link_p2_wr : 0u),
+        (unsigned)FT8_TX_DIAG_REG8(0x607C02BDu),
+        (unsigned)FT8_TX_DIAG_REG8(0x607C02BEu),
+        (unsigned)FT8_TX_DIAG_REG8(0x607C02BFu),
+        (unsigned)FT8_TX_DIAG_REG8(0x607C02C4u),
+        (unsigned)FT8_TX_DIAG_REG32(0x607C02D4u),
+        (unsigned)FT8_TX_DIAG_REG8(0x608AE2A1u),
+        (unsigned)FT8_TX_DIAG_REG32(0xE82000E4u),
+        (unsigned)(rt ? rt->tx_dma_state : 0u),
+        (unsigned)(rt ? (uint32_t)(uintptr_t)rt->tx_borrowed : 0u),
+        (unsigned)(rt ? rt->s.tx_rd : 0u),
+        (unsigned)(rt ? rt->s.tx_wr : 0u),
+        (unsigned)(rt ? rt->s.tx_underruns : 0u),
+        (unsigned)FT8_TX_DIAG_REG16(0x607C4012u),
+        (unsigned)abusy,
+        (unsigned)FT8_TX_DIAG_REG32(FT8_TX_DIAG_FAT_MOUNT),
+        (unsigned)(S ? S->radio.mode : 0u),
+        (unsigned)(S ? ft8_radio_active_vfo(&S->radio) : 0u),
+        (unsigned)cur_hz,
+        (unsigned)(S ? S->radio.is_tx : 0u),
+        (unsigned)(rt ? rt->s.swr_x100 : (S ? S->radio.swr_x100 : 0u)),
+        (unsigned)(rt ? rt->s.swr_open : 0u),
+        (unsigned)(rt ? rt->s.split_enabled : (S ? S->radio.split_enabled : 0u)));
+    if (n <= 0)
+        return;
+
+    uint32_t len = ((size_t)n >= sizeof(g_tx_diag_line))
+                   ? (uint32_t)(sizeof(g_tx_diag_line) - 1u)
+                   : (uint32_t)n;
+    fsx_v3_file_t f = K->fs.open(FT8_TX_DIAG_LOG_PATH, "a");
+    if (f == 0u)
+        return;
+    uint32_t wr = 0u;
+    (void)K->fs.write(f, g_tx_diag_line, len, &wr);
+    (void)K->fs.close(f);
+}
+#endif
+
 static void report_tx_fault_toast(void)
 {
     int32_t reason = (K && K->tx.fault_reason) ? K->tx.fault_reason() : FSX_V3_TX_FAULT_NONE;
+#if defined(FT8_TX_DIAG_LOG) && !defined(FT8_SIM_TEST)
+    ft8_tx_diag_dump("FAULT", reason, (K && K->tx.state) ? (uint32_t)K->tx.state() : 0u);
+#endif
     if (reason == FSX_V3_TX_FAULT_HIGH_SWR)
         ft8_app_toast_str(FT8_STR_TOAST_TX_FAULT_SWR, 1800u);
     else if (reason == FSX_V3_TX_FAULT_HEARTBEAT_TIMEOUT)
@@ -1100,24 +1434,61 @@ static void report_tx_fault_toast(void)
         ft8_app_toast_str(FT8_STR_TOAST_TX_FAULT, 1800u);
 }
 
-static void finish_tx_stop(void)
+/* Poll hardware TX driver until FSX_V3_TX_IDLE (clearing any fault once lease returns to IDLE).
+ * Returns 1 when confirmed FSX_V3_TX_IDLE, 0 if still draining/cooling down after max_wait_ms. */
+static int tx_wait_or_clear_idle(uint32_t max_wait_ms)
 {
+    if (!S->has_audio_tx || !K->tx.state)
+        return 1;
+    uint32_t waited = 0u;
+    for (;;) {
+        int32_t tst = K->tx.state();
+        if (tst == FSX_V3_TX_IDLE)
+            return 1;
+        if (tst == FSX_V3_TX_FAULT) {
+            if (!S->tx_fault_reported) {
+                report_tx_fault_toast();
+                S->tx_fault_reported = 1u;
+            }
+            if (K->tx.clear_fault) {
+                int32_t crc = K->tx.clear_fault();
+                if (crc == FSX_V3_OK && K->tx.state() == FSX_V3_TX_IDLE)
+                    return 1;
+            }
+        }
+        if (waited >= max_wait_ms || !K->time.delay_ticks)
+            return 0;
+        K->time.delay_ticks(1);
+        waited += 10u;
+    }
+}
+
+static void finish_tx_stop(int wait_idle)
+{
+    int idle = 1;
     if (S->has_audio_tx && K->tx.state) {
         int32_t tst = K->tx.state();
-        if (tst == FSX_V3_TX_FAULT) {
-            report_tx_fault_toast();
-            if (K->tx.clear_fault)
-                (void)K->tx.clear_fault();
-        } else if (tst != FSX_V3_TX_IDLE && K->tx.end) {
+        if (tst != FSX_V3_TX_IDLE && tst != FSX_V3_TX_FAULT &&
+            tst != FSX_V3_TX_DRAINING && tst != FSX_V3_TX_COOLDOWN && K->tx.end) {
             (void)K->tx.end();
         }
+        idle = tx_wait_or_clear_idle(wait_idle ? 500u : 0u);
+    }
+    if (!idle) {
+        /* Keep FT8_TX_DRAINING so Split & clear_fault complete only after FSX_V3_TX_IDLE. */
+        __atomic_store_n(&S->tx_phase, FT8_TX_DRAINING, __ATOMIC_RELEASE);
+        S->ui_dirty = 1u;
+        return;
     }
     if (S->tx_split_active) {
         (void)ft8_app_radio_set_split(0, S->tx_split_rx_hz);
         S->tx_split_active = 0u;
     }
+    S->tx_fault_reported = 0u;
+    S->tx_halted = 0u;
     __atomic_store_n(&S->tx_phase, FT8_TX_IDLE, __ATOMIC_RELEASE);
     S->ui_dirty = 1u;
+    S->ui_urgent = 1u;
 }
 
 void ft8_app_halt_tx(void)
@@ -1127,24 +1498,33 @@ void ft8_app_halt_tx(void)
     S->auto_tries = 0u;
     S->auto_final_tx = 0u;
     S->auto_log_on_done = 0u;
-    uint8_t phase = __atomic_exchange_n(&S->tx_phase, FT8_TX_IDLE, __ATOMIC_ACQ_REL);
-    if ((phase == FT8_TX_SENDING || phase == FT8_TX_DRAINING) && S->has_audio_tx && K->tx.abort)
+    S->tx_halted = 1u;
+    uint8_t prev = __atomic_load_n(&S->tx_phase, __ATOMIC_ACQUIRE);
+    uint8_t next_p = (prev == FT8_TX_SENDING || prev == FT8_TX_DRAINING) ? FT8_TX_DRAINING : FT8_TX_IDLE;
+    __atomic_store_n(&S->tx_phase, next_p, __ATOMIC_RELEASE);
+    /* Stage barrier: wait for ft8-aud to leave TX sample pump before aborting lease. */
+    for (unsigned i = 0u; i < 10u && __atomic_load_n(&S->aud_in_tx_pump, __ATOMIC_ACQUIRE); ++i) {
+        if (K->time.delay_ticks)
+            K->time.delay_ticks(1);
+    }
+    if ((prev == FT8_TX_SENDING || prev == FT8_TX_DRAINING) && S->has_audio_tx && K->tx.abort)
         K->tx.abort();
-    finish_tx_stop();
+    finish_tx_stop(1);
 }
 
-static void start_tx_transmission(void)
+static void start_tx_transmission(uint64_t target_utc_us)
 {
     ft8_app_refresh_radio();
     const fsx_v3_radio_state_ex_t *rs = &S->radio;
+    uint64_t cur_hz = ft8_radio_active_hz(rs);
 
     if (S->mode == MODE_JS8) {
-        if (S->js8_tx_frame != 0u && rs->vfo_a_hz != S->js8_tx_vfo_hz) {
-            finish_tx_stop();
+        if (S->js8_tx_frame != 0u && cur_hz != S->js8_tx_vfo_hz) {
+            finish_tx_stop(1);
             ft8_app_toast_str(FT8_STR_TOAST_JS8_VFO_CHG, 1500u);
             return;
         }
-        S->js8_tx_vfo_hz = rs->vfo_a_hz;
+        S->js8_tx_vfo_hz = cur_hz;
     }
 
     if (!S->has_audio_tx || !K->tx.available || !K->tx.start) {
@@ -1153,8 +1533,11 @@ static void start_tx_transmission(void)
         return;
     }
 
-    if (K->tx.state && K->tx.state() == FSX_V3_TX_FAULT && K->tx.clear_fault)
-        (void)K->tx.clear_fault();
+    if (!tx_wait_or_clear_idle(200u)) {
+        __atomic_store_n(&S->tx_phase, FT8_TX_IDLE, __ATOMIC_RELEASE);
+        ft8_app_toast_str(FT8_STR_TOAST_TX_UNAVAIL, 1500u);
+        return;
+    }
 
     if (rs->tx_inhibited || K->tx.available() == 0) {
         __atomic_store_n(&S->tx_phase, FT8_TX_IDLE, __ATOMIC_RELEASE);
@@ -1172,14 +1555,14 @@ static void start_tx_transmission(void)
     int32_t shift_hz = q * 500;
     uint16_t eff_audio_hz = (uint16_t)(tx_hz - shift_hz);
 
-    if (shift_hz != 0 && rs->vfo_a_hz >= 30000ull) {
-        uint64_t tx_vfo = (uint64_t)((int64_t)rs->vfo_a_hz + (int64_t)shift_hz);
+    if (shift_hz != 0 && cur_hz >= 30000ull) {
+        uint64_t tx_vfo = (uint64_t)((int64_t)cur_hz + (int64_t)shift_hz);
         if (ft8_app_radio_set_split(1, tx_vfo) != 0) {
-            finish_tx_stop();
+            finish_tx_stop(1);
             ft8_app_toast_str(FT8_STR_TOAST_TX_SPLIT_FAIL, 1500u);
             return;
         }
-        S->tx_split_rx_hz = rs->vfo_a_hz;
+        S->tx_split_rx_hz = cur_hz;
         S->tx_split_active = 1u;
         S->tx_split_seen_ever = 1u;
     } else {
@@ -1187,18 +1570,37 @@ static void start_tx_transmission(void)
     }
 
     S->tx_audio_hz = eff_audio_hz;
-    S->tx_frame_freq_hz = (uint32_t)u64_divmod_u32(rs->vfo_a_hz, 1000u, NULL);
+    S->tx_frame_freq_hz = (uint32_t)u64_divmod_u32(cur_hz, 1000u, NULL);
     S->tx_frame_pwr_dw = rs->tx_power_deciwatts;
 
     fsx_v3_tx_params_t tp;
     ft8_rt_memset(&tp, 0, sizeof(tp));
-    tp.max_lease_ms = (uint32_t)ft8_modes[S->mode].symbols * ft8_modes[S->mode].symbol_samples / 8u + 1500u;
     tp.ptt_lead_ms = 20u;
     tp.hang_ms = 0u;
     tp.max_swr_x100 = 300u;
+    tp.max_lease_ms = (uint32_t)ft8_modes[S->mode].symbols * ft8_modes[S->mode].symbol_samples / 8u +
+                      (uint32_t)ft8_modes[S->mode].signal_ms + 1500u;
+    /* Schedule hardware UTC boundary start when target_utc_us is still ahead of now + ptt_lead. */
+    if (target_utc_us > 0ull) {
+        fsx_v3_time_sync_t now_ts;
+        if (ft8_app_get_utc_sync(&now_ts) == 0 &&
+            target_utc_us > now_ts.utc_us + (uint64_t)tp.ptt_lead_ms * 1000ull) {
+            tp.target_utc_us = target_utc_us;
+        }
+    }
     uint32_t tok = 0u;
-    if (K->tx.start(&tp, &tok) != FSX_V3_OK) {
-        finish_tx_stop();
+#if defined(FT8_TX_DIAG_LOG) && !defined(FT8_SIM_TEST)
+    g_tx_diag_polls = 0u;
+    g_tx_diag_last_poll_ms = ft8_app_now_ms();
+    ft8_tx_diag_dump("PRE", (int32_t)tp.max_lease_ms, (uint32_t)(tp.target_utc_us > 0ull ? 1u : 0u));
+#endif
+    int32_t start_rc = K->tx.start(&tp, &tok);
+#if defined(FT8_TX_DIAG_LOG) && !defined(FT8_SIM_TEST)
+    ft8_tx_diag_dump("POST", start_rc, tok);
+    g_tx_diag_last_poll_ms = ft8_app_now_ms();
+#endif
+    if (start_rc != FSX_V3_OK) {
+        finish_tx_stop(1);
         ft8_app_toast_str(FT8_STR_TOAST_TX_START_FAIL, 1500u);
         return;
     }
@@ -1212,11 +1614,14 @@ static void start_tx_transmission(void)
     S->tx_lead_rem = 160u; /* 20 ms lead silence @ 8 kHz */
     S->tx_pcm_size = S->tx_pcm_sent = 0u;
     S->tx_start_ms = ft8_app_now_ms();
+    S->tx_fault_reported = 0u;
+    S->tx_halted = 0u;
     __atomic_store_n(&S->tx_ever_keyed, 0u, __ATOMIC_RELEASE);
     __atomic_store_n(&S->tx_phase, FT8_TX_SENDING, __ATOMIC_RELEASE);
     if (S->aud_flg != 0u && K->rtos.flg_set)
         (void)K->rtos.flg_set(S->aud_flg, FT8_AUD_FLG_WAKE);
     S->ui_dirty = 1u;
+    S->ui_urgent = 1u;
 }
 
 static int arm_tx_internal(unsigned sel)
@@ -1257,6 +1662,7 @@ static int arm_tx_internal(unsigned sel)
     __atomic_store_n(&S->tx_phase, FT8_TX_ARMED, __ATOMIC_RELEASE);
     S->tx_arm_ms = ft8_app_now_ms();
     S->ui_dirty = 1u;
+    S->ui_urgent = 1u;
     return 0;
 }
 
@@ -1296,6 +1702,7 @@ void ft8_app_arm_tx(unsigned sel)
 enum rx_extra_kind {
     RX_EXTRA_NONE = 0,
     RX_EXTRA_GRID,
+    RX_EXTRA_R_GRID,
     RX_EXTRA_REPORT,
     RX_EXTRA_R_REPORT,
     RX_EXTRA_RR73,
@@ -1335,6 +1742,8 @@ static enum rx_extra_kind classify_extra(const struct ft8_rx_row *r, const char 
     if (ft8_rt_strcmp(extra, "RR73") == 0) return RX_EXTRA_RR73;
     if (ft8_rt_strcmp(extra, "RRR") == 0 || ft8_rt_strcmp(extra, "RR") == 0) return RX_EXTRA_RRR;
     if (ft8_rt_strcmp(extra, "73") == 0) return RX_EXTRA_73;
+    if (extra[0] == 'R' && extra[1] == '\0' && r && r->grid[0])
+        return RX_EXTRA_R_GRID;
     if (extra[0] == 'R' && (extra[1] == '+' || extra[1] == '-') &&
         extra[2] >= '0' && extra[2] <= '9')
         return RX_EXTRA_R_REPORT;
@@ -1399,11 +1808,21 @@ static int skip_list_has(const char *call)
 
 static void full_auto_dispatch(void);
 
+static void sync_tx_follow_hz(uint16_t hz)
+{
+    if (!S || S->cfg.tx_hold)
+        return;
+    if (hz < FT8_TX_MIN_HZ) hz = FT8_TX_MIN_HZ;
+    if (hz > FT8_TX_MAX_HZ) hz = FT8_TX_MAX_HZ;
+    S->cfg.tx_offset_hz = hz;
+}
+
 static int auto_qso_step_for_row(const struct ft8_rx_row *r, const fsx_v3_radio_state_ex_t *rs)
 {
     char extra[16];
     extract_extra_token(r, extra, sizeof(extra));
     enum rx_extra_kind kind = classify_extra(r, extra);
+    uint64_t active_hz = ft8_radio_active_hz(rs);
 
     S->tx_report = (uint8_t)(r->snr_db + FT8_REPORT_BIAS);
     format_signed_rst(r->snr_db, S->pending_rst_sent, sizeof(S->pending_rst_sent));
@@ -1413,7 +1832,7 @@ static int auto_qso_step_for_row(const struct ft8_rx_row *r, const fsx_v3_radio_
     }
 
     if (kind == RX_EXTRA_73) {
-        log_pending_qso_now(rs->vfo_a_hz, rs->tx_power_deciwatts, r->grid);
+        log_pending_qso_now(active_hz, rs->tx_power_deciwatts, r->grid);
         if (S->full_enabled) S->full_done++;
         S->auto_state = AUTO_OFF;
         S->auto_tries = 0u;
@@ -1427,7 +1846,7 @@ static int auto_qso_step_for_row(const struct ft8_rx_row *r, const fsx_v3_radio_
         return 1;
     }
     if (kind == RX_EXTRA_RR73 || kind == RX_EXTRA_RRR) {
-        log_pending_qso_now(rs->vfo_a_hz, rs->tx_power_deciwatts, r->grid);
+        log_pending_qso_now(active_hz, rs->tx_power_deciwatts, r->grid);
         S->auto_state = AUTO_ACTIVE;
         S->auto_tries = 0u;
         S->auto_final_tx = 1u;
@@ -1435,8 +1854,9 @@ static int auto_qso_step_for_row(const struct ft8_rx_row *r, const fsx_v3_radio_
         arm_tx_internal(FT8_TX_5);
         return 1;
     }
-    if (kind == RX_EXTRA_R_REPORT) {
-        ft8_rt_strlcpy(S->pending_rst_rcvd, extra + 1, sizeof(S->pending_rst_rcvd));
+    if (kind == RX_EXTRA_R_REPORT || kind == RX_EXTRA_R_GRID) {
+        if (kind == RX_EXTRA_R_REPORT)
+            ft8_rt_strlcpy(S->pending_rst_rcvd, extra + 1, sizeof(S->pending_rst_rcvd));
         S->auto_state = AUTO_ACTIVE;
         S->auto_tries = 0u;
         S->auto_final_tx = S->cfg.end_with_rr73 ? 1u : 0u;
@@ -1465,6 +1885,7 @@ void ft8_app_on_row_select(const struct ft8_rx_row *row, int auto_trigger)
 {
     if (!row) return;
     S->rx_offset_hz = row->frequency_hz;
+    sync_tx_follow_hz(row->frequency_hz);
     S->cfg.tx_slot = (uint8_t)(row->slot_parity ^ 1u);
     if (S->mode == MODE_JS8) {
         ft8_rt_strlcpy(S->js8_detail, row->text, sizeof(S->js8_detail));
@@ -1735,7 +2156,7 @@ static void full_auto_dispatch(void)
     if (!K || !S || !S->full_enabled || S->mode == MODE_JS8) return;
     if (S->tx_phase == FT8_TX_SENDING || S->tx_phase == FT8_TX_DRAINING) return;
     ft8_app_refresh_radio();
-    full_queue_prune(S->radio.vfo_a_hz);
+    full_queue_prune(ft8_radio_active_hz(&S->radio));
 
     if (S->full_count > 0u) {
         struct ft8_full_peer p = S->full_queue[0];
@@ -1752,6 +2173,7 @@ static void full_auto_dispatch(void)
                 ft8_rt_strlcpy(S->dx_grid, cached, sizeof(S->dx_grid));
         }
         S->rx_offset_hz = p.hz;
+        sync_tx_follow_hz(p.hz);
         S->cfg.tx_slot = (uint8_t)(p.parity ^ 1u);
         S->tx_report = (uint8_t)(p.db + FT8_REPORT_BIAS);
 
@@ -1820,6 +2242,7 @@ static void auto_qso_on_decode(const struct ft8_rx_row *r, const fsx_v3_radio_st
     if (S->auto_state == AUTO_ACTIVE && S->dx_call[0] && ft8_rt_strcmp(call, S->dx_call) == 0) {
         if (S->cfg.auto_qso || S->full_enabled) {
             S->rx_offset_hz = r->frequency_hz;
+            sync_tx_follow_hz(r->frequency_hz);
             S->cfg.tx_slot = (uint8_t)(r->slot_parity ^ 1u);
             auto_qso_step_for_row(r, rs);
             return;
@@ -1832,7 +2255,7 @@ static void auto_qso_on_decode(const struct ft8_rx_row *r, const fsx_v3_radio_st
         enum rx_extra_kind k = classify_extra(r, extra);
         if (S->pending_call[0] && ft8_rt_strcmp(call, S->pending_call) == 0 &&
             (k == RX_EXTRA_RR73 || k == RX_EXTRA_RRR || k == RX_EXTRA_73)) {
-            log_pending_qso_now(rs->vfo_a_hz, rs->tx_power_deciwatts, r->grid);
+            log_pending_qso_now(ft8_radio_active_hz(rs), rs->tx_power_deciwatts, r->grid);
         }
         return;
     }
@@ -1847,6 +2270,7 @@ static void auto_qso_on_decode(const struct ft8_rx_row *r, const fsx_v3_radio_st
                 ft8_rt_strlcpy(S->dx_grid, cached, sizeof(S->dx_grid));
         }
         S->rx_offset_hz = r->frequency_hz;
+        sync_tx_follow_hz(r->frequency_hz);
         S->cfg.tx_slot = (uint8_t)(r->slot_parity ^ 1u);
         ft8_rt_strlcpy(S->pending_call, S->dx_call, sizeof(S->pending_call));
         ft8_rt_strlcpy(S->pending_grid, S->dx_grid, sizeof(S->pending_grid));
@@ -1859,11 +2283,12 @@ static void on_tx_completed(void)
 {
     if (!K || !S || S->mode == MODE_JS8) return;
     ft8_app_refresh_radio();
+    uint64_t active_hz = ft8_radio_active_hz(&S->radio);
 
     if (S->auto_state == AUTO_ACTIVE) {
         if (S->auto_final_tx) {
             if (S->auto_log_on_done)
-                log_pending_qso_now(S->radio.vfo_a_hz, S->radio.tx_power_deciwatts, "");
+                log_pending_qso_now(active_hz, S->radio.tx_power_deciwatts, "");
             if (S->full_enabled) S->full_done++;
             S->auto_state = AUTO_OFF;
             S->auto_tries = 0u;
@@ -1893,7 +2318,7 @@ static void on_tx_completed(void)
     }
 
     if (S->auto_state == AUTO_CQ && S->full_enabled) {
-        full_queue_prune(S->radio.vfo_a_hz);
+        full_queue_prune(active_hz);
         if (S->full_count > 0u) {
             full_auto_dispatch();
             return;
@@ -1918,13 +2343,14 @@ void ft8_app_refresh_row_flags(void)
 {
     if (!K || !S) return;
     ft8_app_refresh_radio();
+    uint64_t active_hz = ft8_radio_active_hz(&S->radio);
     uint32_t my_loc = ft8_loc_parse(S->cfg.my_grid);
     for (int c = 0; c < 2; ++c)
         for (uint8_t i = 0u; i < S->slot_total[c]; ++i)
-            enrich_row_meta(&S->slot_rows[c][i], S->radio.vfo_a_hz, my_loc);
+            enrich_row_meta(&S->slot_rows[c][i], active_hz, my_loc);
     for (uint8_t i = 0u; i < S->wide_count; ++i)
-        enrich_row_meta(&S->wide_rows[i], S->radio.vfo_a_hz, my_loc);
-    full_queue_prune(S->radio.vfo_a_hz);
+        enrich_row_meta(&S->wide_rows[i], active_hz, my_loc);
+    full_queue_prune(active_hz);
     S->ui_dirty = 1u;
 }
 
@@ -1936,6 +2362,7 @@ static void ingest_decoded_results(void)
     if (!n) return;
 
     ft8_app_refresh_radio();
+    uint64_t active_hz = ft8_radio_active_hz(&S->radio);
     uint32_t my_loc = ft8_loc_parse(S->cfg.my_grid);
     uint8_t col = parity & 1u;
     if (first_batch) {
@@ -1948,7 +2375,7 @@ static void ingest_decoded_results(void)
     for (size_t i = 0u; i < n; ++i) {
         struct ft8_rx_row r = S->rx_tmp_rows[i];
         r.is_sep = 0u;
-        enrich_row_meta(&r, S->radio.vfo_a_hz, my_loc);
+        enrich_row_meta(&r, active_hz, my_loc);
         append_col_row(col, &r);
         append_wide_row(&r);
         if (S->slot_last_count[col] < 255u)
@@ -1956,13 +2383,13 @@ static void ingest_decoded_results(void)
         S->slot_dt_sum += r.dt_ms;
         S->slot_dt_cnt++;
         auto_qso_on_decode(&r, &S->radio);
-        full_queue_consider_row(&r, S->radio.vfo_a_hz);
+        full_queue_consider_row(&r, active_hz);
     }
     if (S->slot_dt_cnt > 0u) {
         S->avg_dt_ms = (int16_t)(S->slot_dt_sum / (int32_t)S->slot_dt_cnt);
         S->has_avg_dt = 1u;
     }
-    full_queue_prune(S->radio.vfo_a_hz);
+    full_queue_prune(active_hz);
     if (S->full_enabled && S->auto_state != AUTO_ACTIVE && S->full_count > 0u &&
         S->tx_phase != FT8_TX_SENDING && S->tx_phase != FT8_TX_DRAINING) {
         full_auto_dispatch();
@@ -2045,11 +2472,14 @@ static void pump_audio_rx_and_tx(struct ft8_app *app)
                 ft8_align_feed_pcm(app->rx_audio_tmp, (size_t)got);
             int new_blk = 0;
             ft8_dsp_push_pcm(app->dsp, app->rx_audio_tmp, (size_t)got, &new_blk);
-            if (new_blk)
+            if (new_blk && app->cur_page == PAGE_OPERATE &&
+                app->kb_target == KB_NONE && !app->band_popup_open &&
+                app->popup_id == FT8_POPUP_NONE && !app->js8_detail[0])
                 app->ui_dirty = 1u;
         }
     }
 
+    __atomic_store_n(&app->aud_in_tx_pump, 1u, __ATOMIC_RELEASE);
     if (__atomic_load_n(&app->tx_phase, __ATOMIC_ACQUIRE) == FT8_TX_SENDING &&
         app->has_audio_tx && k->tx.state && k->tx.space && k->tx.write) {
         int32_t tst = k->tx.state();
@@ -2105,6 +2535,7 @@ static void pump_audio_rx_and_tx(struct ft8_app *app)
             app->ui_dirty = 1u;
         }
     }
+    __atomic_store_n(&app->aud_in_tx_pump, 0u, __ATOMIC_RELEASE);
 }
 
 static void ft8_audio_task(void *arg)
@@ -2118,8 +2549,10 @@ static void ft8_audio_task(void *arg)
         if (app->aud_flg != 0u && k->rtos.flg_wait) {
             uint32_t ptn = 0u;
             int32_t rc = k->rtos.flg_wait(app->aud_flg, FT8_AUD_FLG_WAKE | FT8_AUD_FLG_STOP,
-                                          FSX_V3_TWF_ORW | 4u, &ptn, to);
-            if (rc != FSX_V3_OK && rc != FSX_V3_E_TIMEOUT && k->time.delay_ticks)
+                                          FSX_V3_TWF_ORW, &ptn, to);
+            if (rc == FSX_V3_OK && k->rtos.flg_clear)
+                (void)k->rtos.flg_clear(app->aud_flg, ~ptn);
+            else if (rc != FSX_V3_OK && rc != FSX_V3_E_TIMEOUT && k->time.delay_ticks)
                 k->time.delay_ticks(1);
         } else if (k->time.delay_ticks) {
             k->time.delay_ticks(to >= 20u ? 2 : 1);
@@ -2140,8 +2573,10 @@ static void ft8_decode_task(void *arg)
         if (app->dec_flg != 0u && k->rtos.flg_wait) {
             uint32_t ptn = 0u;
             int32_t rc = k->rtos.flg_wait(app->dec_flg, FT8_DEC_FLG_WAKE | FT8_DEC_FLG_STOP,
-                                          FSX_V3_TWF_ORW | 4u, &ptn, 50u);
-            if (rc != FSX_V3_OK && rc != FSX_V3_E_TIMEOUT && k->time.delay_ticks)
+                                          FSX_V3_TWF_ORW, &ptn, 50u);
+            if (rc == FSX_V3_OK && k->rtos.flg_clear)
+                (void)k->rtos.flg_clear(app->dec_flg, ~ptn);
+            else if (rc != FSX_V3_OK && rc != FSX_V3_E_TIMEOUT && k->time.delay_ticks)
                 k->time.delay_ticks(2);
         } else if (k->time.delay_ticks) {
             k->time.delay_ticks(5);
@@ -2182,10 +2617,16 @@ static int init_memory_pools(const fsx_v3_ctx *k, struct ft8_app *app)
     app->has_fast_pool = 0u;
     app->lease_count = 0u;
 
+    /* Seed cacheable fast_pool with static zero-wait B0 SRAM arena so all hot deep-DSP
+     * structures (ft8_deep, spec, fft_buf, channel, twiddles) stay out of uncached SO VRAM. */
+    if (ft8_tlsf_add_region(&app->fast_pool, g_b0_fast_arena, sizeof(g_b0_fast_arena)) == 0)
+        app->has_fast_pool = 1u;
+
     fsx_v3_mem_region_t regs[12];
     uint32_t count = k->mem.regions(regs, 12u);
     if (count > 12u) count = 12u;
     uint32_t back = k->gfx.backbuffer ? k->gfx.backbuffer() : 0u;
+    uintptr_t canvas = k->gfx.canvas_acquire ? (uintptr_t)k->gfx.canvas_acquire() : 0u;
 
     for (uint32_t i = 0u; i < count && app->lease_count < FT8_MAX_LEASES; ++i) {
         uint32_t fl = regs[i].flags;
@@ -2195,7 +2636,7 @@ static int init_memory_pools(const fsx_v3_ctx *k, struct ft8_app *app)
             continue;
         uint32_t is_fb = (fl & FSX_V3_MEM_FRAMEBUFFER) ? 1u : 0u;
         uint32_t is_cache = (fl & FSX_V3_MEM_CACHEABLE) ? 1u : 0u;
-        if (is_fb && (regs[i].base == back || regs[i].base == 0x60000000u || regs[i].base == 0x60232800u))
+        if (is_fb && (regs[i].base == back || (canvas != 0u && (uintptr_t)regs[i].base == canvas)))
             continue;
 
         /* Align size down to 16 bytes for clean lease */
@@ -2213,7 +2654,7 @@ static int init_memory_pools(const fsx_v3_ctx *k, struct ft8_app *app)
             }
         }
         app->lease_tokens[app->lease_count++] = lease.token;
-        if (is_cache && !is_fb && app->fast_pool.total_bytes < 256u * 1024u) {
+        if (is_cache && !is_fb) {
             if (ft8_tlsf_add_region(&app->fast_pool, lease.base, lease.size) == 0)
                 app->has_fast_pool = 1u;
         } else {
@@ -2400,25 +2841,32 @@ static void handle_back_action(void)
 static __attribute__((noinline)) void process_input_events(void)
 {
     if (!K || !S) return;
+    int had_input = 0;
 
     /* 1. Claimed rotary encoders: SUB_DIAL (UI focus) & SUB_DSP (list scroll) */
     if (K->input.poll_encoder) {
         int32_t d_nav = K->input.poll_encoder(FT8_ENC_SUB_DIAL);
         if (d_nav != 0) {
+            had_input = 1;
+            if (d_nav > 8) d_nav = 8;
+            if (d_nav < -8) d_nav = -8;
             if (S->band_popup_open) {
-                band_popup_step(d_nav > 0 ? 1 : -1);
+                band_popup_step((int)d_nav);
             } else if (S->kb_target == KB_NONE && !S->js8_detail[0]) {
-                ft8_ui_nav_step(d_nav > 0 ? 1 : -1);
+                ft8_ui_nav_step((int)d_nav);
             }
         }
         int32_t d_aux = K->input.poll_encoder(FT8_ENC_SUB_DSP);
         if (d_aux != 0) {
+            had_input = 1;
+            if (d_aux > 8) d_aux = 8;
+            if (d_aux < -8) d_aux = -8;
             if (S->band_popup_open) {
-                band_popup_step(d_aux > 0 ? 1 : -1);
+                band_popup_step((int)d_aux);
             } else if (S->popup_id != FT8_POPUP_NONE) {
-                ft8_ui_nav_step(d_aux > 0 ? 1 : -1);
+                ft8_ui_nav_step((int)d_aux);
             } else if (S->kb_target == KB_NONE && !S->js8_detail[0]) {
-                int step = d_aux > 0 ? 1 : -1;
+                int step = (int)d_aux;
                 if (S->cur_page == PAGE_OPERATE) {
                     scroll_decode_list(step);
                 } else if (S->cur_page == PAGE_LOG) {
@@ -2438,21 +2886,24 @@ static __attribute__((noinline)) void process_input_events(void)
         uint16_t code = 0u;
         uint8_t subtype = 0u;
         while (K->input.pop_key_event(&code, &subtype) != 0u) {
+            had_input = 1;
             if (code == FT8_KEY_BACK) {
                 if (subtype == FSX_V3_KEY_PRESS)
                     handle_back_action();
             } else if (code == FT8_KEY_BAND && subtype == FSX_V3_KEY_PRESS) {
                 if (S->kb_target == KB_NONE)
                     ft8_app_band_popup_open_toggle();
-            } else if (code == FT8_KEY_FAST && subtype == FSX_V3_KEY_PRESS) {
-                S->fast_step ^= 1u;
-                S->ui_dirty = 1u;
             } else if (code == FT8_KEY_SUB_DIAL) {
                 if (subtype == FSX_V3_KEY_PRESS) {
-                    if (S->band_popup_open)
+                    if (S->band_popup_open) {
                         ft8_app_band_popup_activate(S->band_popup_sel);
-                    else if (S->kb_target == KB_NONE && !S->js8_detail[0])
+                    } else if (S->js8_detail[0]) {
+                        S->js8_detail[0] = '\0';
+                        ft8_app_beep(FSX_V3_BEEP_CLICK);
+                        S->ui_dirty = 1u;
+                    } else if (S->kb_target == KB_NONE) {
                         ft8_ui_nav_confirm();
+                    }
                 } else if (subtype == FSX_V3_KEY_LONG_PRESS) {
                     handle_back_action();
                 }
@@ -2460,9 +2911,13 @@ static __attribute__((noinline)) void process_input_events(void)
                 if (subtype == FSX_V3_KEY_PRESS) {
                     if (S->band_popup_open) {
                         ft8_app_band_popup_activate(S->band_popup_sel);
+                    } else if (S->js8_detail[0]) {
+                        S->js8_detail[0] = '\0';
+                        ft8_app_beep(FSX_V3_BEEP_CLICK);
+                        S->ui_dirty = 1u;
                     } else if (S->popup_id != FT8_POPUP_NONE) {
                         ft8_ui_nav_confirm();
-                    } else if (S->kb_target == KB_NONE && !S->js8_detail[0]) {
+                    } else if (S->kb_target == KB_NONE) {
                         if (S->cur_page == PAGE_OPERATE) {
                             trigger_selected_qso();
                         } else if (S->cur_page == PAGE_LOG) {
@@ -2492,6 +2947,7 @@ static __attribute__((noinline)) void process_input_events(void)
         uint32_t down = K->input.poll_touch(&tx, &ty);
         if (down != 0u) {
             if (!S->touch_down) {
+                had_input = 1;
                 S->touch_down = 1u;
                 S->touch_start_x = tx;
                 S->touch_start_y = ty;
@@ -2499,11 +2955,13 @@ static __attribute__((noinline)) void process_input_events(void)
                 S->touch_last_y = ty;
                 ft8_ui_handle_touch(FT8_TOUCH_DOWN, (int)tx, (int)ty);
             } else if (tx != S->touch_last_x || ty != S->touch_last_y) {
+                had_input = 1;
                 S->touch_last_x = tx;
                 S->touch_last_y = ty;
                 ft8_ui_handle_touch(FT8_TOUCH_MOVE, (int)tx, (int)ty);
             }
         } else if (S->touch_down) {
+            had_input = 1;
             S->touch_down = 0u;
             int32_t lx = S->touch_last_x;
             int32_t ly = S->touch_last_y;
@@ -2516,6 +2974,9 @@ static __attribute__((noinline)) void process_input_events(void)
                 ft8_ui_handle_touch(FT8_TOUCH_TAP, (int)lx, (int)ly);
         }
     }
+
+    if (had_input && S->ui_dirty)
+        S->ui_urgent = 1u;
 }
 
 /* ============================================================================
@@ -2583,10 +3044,21 @@ static void service_slot_and_align(uint32_t now_ms)
     ingest_decoded_results();
     poll_perf_log();
 
+    uint64_t slot_start_utc_us = slot * (uint64_t)mode->period_ms * 1000ull;
+    uint64_t sym0_utc_us = slot_start_utc_us + (uint64_t)mode->signal_ms * 1000ull;
+
     if (slot != S->last_slot) {
         if (slot == S->last_slot + 1ull && !S->slot_sealed && !ft8_dsp_worker_busy(S->dsp)) {
-            uint32_t budget_ms = (S->mode == MODE_FT4) ? 3500u :
-                                 (S->mode == MODE_FT8) ? 2200u : 6500u;
+            int tx_now = (S->tx_phase == FT8_TX_ARMED || S->full_enabled ||
+                          S->auto_state == AUTO_ACTIVE || S->auto_state == AUTO_CQ) &&
+                         (S->cfg.tx_slot == parity);
+            uint32_t budget_ms;
+            if (tx_now) {
+                budget_ms = (mode->signal_ms > elapsed_ms + 180u) ? (mode->signal_ms - elapsed_ms - 150u) : 100u;
+            } else {
+                budget_ms = (S->mode == MODE_FT4) ? 2500u :
+                            (S->mode == MODE_FT8) ? 1800u : 4500u;
+            }
             trigger_decode_job(budget_ms);
         }
         S->last_slot = slot;
@@ -2601,14 +3073,14 @@ static void service_slot_and_align(uint32_t now_ms)
         if (S->mode == MODE_FT8 && S->tx_phase == FT8_TX_ARMED && S->cfg.tx_slot == parity &&
             elapsed_ms < 2000u && S->align_state != ALIGN_WAIT) {
             S->tx_grace_slot = 0ull;
-            start_tx_transmission();
+            start_tx_transmission(sym0_utc_us);
         }
     }
     if (S->mode == MODE_FT8 && S->tx_grace_slot == slot) {
         if (S->tx_phase == FT8_TX_ARMED && S->cfg.tx_slot == parity &&
             elapsed_ms < 350u && S->align_state != ALIGN_WAIT) {
             S->tx_grace_slot = 0ull;
-            start_tx_transmission();
+            start_tx_transmission(sym0_utc_us);
         } else if (elapsed_ms >= 350u || !ft8_dsp_worker_busy(S->dsp)) {
             S->tx_grace_slot = 0ull;
         }
@@ -2617,46 +3089,71 @@ static void service_slot_and_align(uint32_t now_ms)
         int continuation = (S->mode == MODE_JS8 && S->js8_tx_frame > 0u);
         if (continuation && (slot > S->js8_next_slot ||
             (slot == S->js8_next_slot && elapsed_ms >= mode->signal_ms + 80u))) {
-            finish_tx_stop();
+            finish_tx_stop(1);
             ft8_app_toast_str(FT8_STR_TOAST_JS8_MISSED, 1500u);
         } else if ((continuation ? slot == S->js8_next_slot : S->cfg.tx_slot == parity) &&
-                   elapsed_ms >= mode->signal_ms - 40u && elapsed_ms < mode->signal_ms + 80u) {
-            start_tx_transmission();
+                   elapsed_ms < mode->signal_ms + 80u) {
+            /* Arm hardware UTC timer early in slot so UI/SD stalls cannot miss the TX window. */
+            start_tx_transmission(sym0_utc_us);
         }
     }
 
     if (ft8_dsp_slot_ready(S->dsp) && !S->slot_sealed && !ft8_dsp_worker_busy(S->dsp)) {
         uint32_t rem_in_t = (elapsed_ms < mode->period_ms) ? (mode->period_ms - elapsed_ms) : 0u;
-        int tx_next_slot = (S->tx_phase == FT8_TX_ARMED || S->full_enabled) ? 1 : 0;
+        int tx_next_slot = (S->tx_phase == FT8_TX_ARMED || S->full_enabled ||
+                            S->auto_state == AUTO_ACTIVE || S->auto_state == AUTO_CQ) ? 1 : 0;
         uint32_t budget_ms;
         if (S->mode == MODE_FT8) {
-            /* Hard pre-15.0 s deadline (14.90 s cutoff) so decode never delays next-slot TX. */
-            budget_ms = (elapsed_ms < 14900u) ? (14900u - elapsed_ms) : 100u;
+            /* Hard pre-15.0 s deadline (14.90 s cutoff) when TX may follow; <=2.1s otherwise. */
+            uint32_t pre_tx = (elapsed_ms < 14900u) ? (14900u - elapsed_ms) : 100u;
+            budget_ms = tx_next_slot ? pre_tx : (pre_tx + 300u);
         } else if (S->mode == MODE_FT4) {
-            /* Hard pre-TX deadline when armed; otherwise allow full 2-pass + a7 deep decode. */
-            budget_ms = tx_next_slot ? (rem_in_t + mode->signal_ms - 80u) : (rem_in_t + 3500u);
+            /* Hard pre-TX deadline before next slot's signal_ms when TX/auto QSO active. */
+            uint32_t pre_tx = (rem_in_t + mode->signal_ms > 200u) ? (rem_in_t + mode->signal_ms - 180u) : 100u;
+            budget_ms = tx_next_slot ? pre_tx : (rem_in_t + 2500u);
         } else {
-            /* JS8 Normal: hard pre-TX deadline when armed; otherwise full 3-pass deep decode. */
-            budget_ms = tx_next_slot ? (rem_in_t + mode->signal_ms - 80u) : (rem_in_t + 6500u);
+            /* JS8 Normal: hard pre-TX deadline when armed/auto; bounded deep decode otherwise. */
+            uint32_t pre_tx = (rem_in_t + mode->signal_ms > 200u) ? (rem_in_t + mode->signal_ms - 180u) : 100u;
+            budget_ms = tx_next_slot ? pre_tx : (rem_in_t + 4500u);
         }
         trigger_decode_job(budget_ms);
     }
 
     uint8_t phase = __atomic_load_n(&S->tx_phase, __ATOMIC_ACQUIRE);
-    uint32_t tx_timeout_ms = (uint32_t)mode->symbols * mode->symbol_samples / 8u + 2500u;
+    uint32_t tx_timeout_ms = (uint32_t)mode->symbols * mode->symbol_samples / 8u +
+                             (uint32_t)mode->signal_ms + 2500u;
     if ((phase == FT8_TX_SENDING || phase == FT8_TX_DRAINING) &&
         (int32_t)(now_ms - S->tx_start_ms) >= (int32_t)tx_timeout_ms) {
         ft8_app_halt_tx();
+        if (__atomic_load_n(&S->tx_phase, __ATOMIC_ACQUIRE) != FT8_TX_IDLE) {
+            /* MAIN did not settle to IDLE after abort+500ms wait; force IDLE to avoid infinite timeout loop. */
+            if (S->tx_split_active) {
+                (void)ft8_app_radio_set_split(0, S->tx_split_rx_hz);
+                S->tx_split_active = 0u;
+            }
+            S->tx_fault_reported = 0u;
+            S->tx_halted = 0u;
+            __atomic_store_n(&S->tx_phase, FT8_TX_IDLE, __ATOMIC_RELEASE);
+            S->ui_dirty = 1u;
+        }
         ft8_app_toast_str(FT8_STR_TOAST_TX_TIMEOUT, 1500u);
     } else if (phase == FT8_TX_DRAINING) {
         int32_t tst = (S->has_audio_tx && K->tx.state) ? K->tx.state() : FSX_V3_TX_IDLE;
-        if (tst == FSX_V3_TX_IDLE || tst == FSX_V3_TX_FAULT) {
-            int ok = (tst == FSX_V3_TX_IDLE) &&
+        if (tst == FSX_V3_TX_FAULT) {
+            if (!S->tx_fault_reported) {
+                report_tx_fault_toast();
+                S->tx_fault_reported = 1u;
+            }
+            if (K->tx.clear_fault && K->tx.clear_fault() == FSX_V3_OK)
+                tst = K->tx.state();
+        }
+        if (tst == FSX_V3_TX_IDLE) {
+            int ok = !S->tx_fault_reported && !S->tx_halted &&
                      __atomic_load_n(&S->tx_ever_keyed, __ATOMIC_ACQUIRE);
             int next_js8 = (S->mode == MODE_JS8 && ok &&
                             S->tx_pcm_size == S->tx_pcm_sent && ft8_dsp_tx_done(S->dsp) &&
                             S->js8_tx_frame + 1u < S->js8_tx_frames);
-            finish_tx_stop();
+            finish_tx_stop(0);
             if (next_js8) {
                 ++S->js8_tx_frame;
                 __atomic_store_n(&S->tx_phase, FT8_TX_ARMED, __ATOMIC_RELEASE);
@@ -2722,10 +3219,10 @@ static int ft8_core_init(const fsx_v3_ctx *k, int spawn_tasks)
     }
 
     void *aud_stack = ft8_mem_alloc_fast(FT8_AUDIO_STACK_BYTES, 16u);
-    void *dec_stack = ft8_mem_alloc_bulk(FT8_DECODE_STACK_BYTES, 16u);
+    void *dec_stack = ft8_mem_alloc_fast(FT8_DECODE_STACK_BYTES, 16u);
     ft8_ui_init_lut(S->wf_lut);
 
-    S->dsp = ft8_dsp_init(k, S->spec_live, S->spec_peak, S->wf_vis, &S->wf_vis_head, S->state_sem);
+    S->dsp = ft8_dsp_init(k, S->spec_live, S->wf_vis, &S->wf_vis_head, S->state_sem);
     if (!S->dsp) {
         if (S->aud_flg != 0u && k->rtos.flg_delete)   (void)k->rtos.flg_delete(S->aud_flg);
         if (S->dec_flg != 0u && k->rtos.flg_delete)   (void)k->rtos.flg_delete(S->dec_flg);
@@ -2769,11 +3266,13 @@ static int ft8_core_init(const fsx_v3_ctx *k, int spawn_tasks)
     ft8_log_refresh_recent();
     ft8_resync_slot_after_clock_change();
 
-    /* Configure V3.0.1 input routing: short BACK to app, S-DX & PWR_LOCK passthrough, claim SUB_DIAL + SUB_DSP */
+    /* Configure V3.0.1 input routing: short BACK to app, S-DX/PWR_LOCK/FAST passthrough, claim SUB_DIAL + SUB_DSP */
     if (k->input.set_back_mode)
         (void)k->input.set_back_mode(FSX_V3_BACK_MODE_KEY);
     if (k->input.set_key_passthrough) {
-        uint32_t mask = (1u << (FT8_KEY_SDX - 0x0300u)) | (1u << (FT8_KEY_PWR_LOCK - 0x0300u));
+        uint32_t mask = (1u << (FT8_KEY_SDX - 0x0300u)) |
+                        (1u << (FT8_KEY_PWR_LOCK - 0x0300u)) |
+                        (1u << (FT8_KEY_FAST - 0x0300u));
         (void)k->input.set_key_passthrough(mask);
     }
     if (k->input.encoder_claim)
@@ -2788,7 +3287,8 @@ static int ft8_core_init(const fsx_v3_ctx *k, int spawn_tasks)
     g_sim_sample_rate = FT8_SAMPLE_RATE;
 #endif
     if (S->has_radio_ctrl) {
-        (void)ft8_app_radio_set_mode(0u, FSX_V3_MODE_DATA_U);
+        uint8_t vfo = ft8_radio_active_vfo(&S->radio);
+        (void)ft8_app_radio_set_mode(vfo, FSX_V3_MODE_DATA_U);
         (void)ft8_app_radio_set_filter(3000u);
     }
 
@@ -2819,13 +3319,17 @@ static void ft8_core_render_and_present(void)
 
 static void ft8_core_step(void)
 {
-    ft8_app_refresh_radio();
+    uint32_t now_ms = ft8_app_now_ms();
+    if (!S->radio_valid || (uint32_t)(now_ms - S->last_radio_poll_ms) >= 100u) {
+        S->last_radio_poll_ms = now_ms;
+        ft8_app_refresh_radio();
+    }
     if (S->aud_task == 0u)
         pump_audio_rx_and_tx(S);
 
     process_input_events();
 
-    uint32_t now_ms = ft8_app_now_ms();
+    now_ms = ft8_app_now_ms();
     service_slot_and_align(now_ms);
 
     if (S->toast_msg[0] && (int32_t)(now_ms - S->toast_until_ms) >= 0) {
@@ -2833,10 +3337,49 @@ static void ft8_core_step(void)
         S->ui_dirty = 1u;
     }
 
-    if (S->running && (S->ui_dirty || (uint32_t)(now_ms - S->last_draw_ms) >= 100u)) {
+    /* Debounced SD config flush: coalesce rapid stepper taps during idle non-TX window. */
+    if (S->cfg_dirty &&
+        __atomic_load_n(&S->tx_phase, __ATOMIC_ACQUIRE) == FT8_TX_IDLE &&
+        !ft8_dsp_worker_busy(S->dsp) &&
+        (uint32_t)(now_ms - S->cfg_dirty_since_ms) >= 1500u) {
+        S->cfg_dirty = 0u;
+        (void)ft8_cfg_save(&S->cfg);
+    }
+
+    /* Dirty-driven redraw with 800 ms coalesced + proactive refresh during active decode:
+     * keeps UI visibly alive and responsive to user input while avoiding ~127 ms per-station
+     * uncached VRAM full-screen repaints preempting ft8-dec. */
+    uint8_t worker_busy = (uint8_t)(ft8_dsp_worker_busy(S->dsp) ? 1u : 0u);
+    if (S->prev_worker_busy && !worker_busy) {
+        S->ui_dirty = 1u;
+        S->ui_urgent = 1u;
+    }
+    S->prev_worker_busy = worker_busy;
+
+    uint8_t cur_tx = __atomic_load_n(&S->tx_phase, __ATOMIC_ACQUIRE);
+#if defined(FT8_TX_DIAG_LOG) && !defined(FT8_SIM_TEST)
+    if ((cur_tx == FT8_TX_SENDING || cur_tx == FT8_TX_DRAINING) &&
+        g_tx_diag_polls < 10u &&
+        (uint32_t)(now_ms - g_tx_diag_last_poll_ms) >= 100u) {
+        g_tx_diag_last_poll_ms = now_ms;
+        ++g_tx_diag_polls;
+        int32_t tst = (S->has_audio_tx && K->tx.state) ? K->tx.state() : -1;
+        ft8_tx_diag_dump("POLL", tst, g_tx_diag_polls);
+    }
+#endif
+    int tx_anim = (cur_tx == FT8_TX_SENDING || cur_tx == FT8_TX_DRAINING || S->align_state == ALIGN_WAIT);
+    uint32_t draw_age = (uint32_t)(now_ms - S->last_draw_ms);
+    int need_draw;
+    if (worker_busy) {
+        need_draw = S->ui_urgent || (draw_age >= FT8_DECODE_UI_THROTTLE_MS);
+    } else {
+        need_draw = S->ui_dirty || S->ui_urgent || (tx_anim && draw_age >= 200u);
+    }
+    if (S->running && need_draw) {
         S->ui_dirty = 0u;
+        S->ui_urgent = 0u;
         ft8_core_render_and_present();
-        S->last_draw_ms = now_ms;
+        S->last_draw_ms = ft8_app_now_ms();
     }
 }
 
@@ -2847,18 +3390,15 @@ static void ft8_core_shutdown(void)
     if (S->has_audio_ring && K->audio.rx_ring_enable)
         (void)K->audio.rx_ring_enable(0u);
 
+    /* Signal stop first so any in-flight decode or audio loop aborts immediately. */
+    __atomic_store_n(&S->stop_req, 1, __ATOMIC_RELEASE);
     uint8_t prev_tx = __atomic_exchange_n(&S->tx_phase, FT8_TX_IDLE, __ATOMIC_ACQ_REL);
     if (prev_tx != FT8_TX_IDLE ||
         (S->has_audio_tx && K->tx.state && K->tx.state() != FSX_V3_TX_IDLE)) {
         if (S->has_audio_tx && K->tx.abort)
             K->tx.abort();
     }
-    if (S->tx_split_active) {
-        (void)ft8_app_radio_set_split(0, S->tx_split_rx_hz);
-        S->tx_split_active = 0u;
-    }
 
-    __atomic_store_n(&S->stop_req, 1, __ATOMIC_RELEASE);
     if (S->aud_task != 0u && K->rtos.task_request_stop)
         (void)K->rtos.task_request_stop(S->aud_task);
     if (S->dec_task != 0u && K->rtos.task_request_stop)
@@ -2875,15 +3415,6 @@ static void ft8_core_shutdown(void)
     if (!dec_joined && K->rtos.task_wait)
         dec_joined = (K->rtos.task_wait(S->dec_task, 5000u) == FSX_V3_OK);
 
-    if (aud_joined && dec_joined) {
-        if (S->aud_flg != 0u && K->rtos.flg_delete)   (void)K->rtos.flg_delete(S->aud_flg);
-        if (S->dec_flg != 0u && K->rtos.flg_delete)   (void)K->rtos.flg_delete(S->dec_flg);
-        if (S->state_sem != 0u && K->rtos.sem_delete) (void)K->rtos.sem_delete(S->state_sem);
-        release_all_leases();
-    }
-
-    (void)ft8_cfg_save(&S->cfg);
-
     if (K->input.encoder_claim)
         (void)K->input.encoder_claim(0u);
     if (K->input.set_key_passthrough)
@@ -2891,8 +3422,27 @@ static void ft8_core_shutdown(void)
     if (K->input.set_back_mode)
         (void)K->input.set_back_mode(FSX_V3_BACK_MODE_EXIT);
 
-    S = NULL;
-    K = NULL;
+    /* Never touch shared SD/sync/leases or null S/K if a worker task failed to join. */
+    if (aud_joined && dec_joined) {
+        (void)tx_wait_or_clear_idle(500u);
+        if (S->tx_split_active) {
+            (void)ft8_app_radio_set_split(0, S->tx_split_rx_hz);
+            S->tx_split_active = 0u;
+        }
+        if (S->cfg_dirty) {
+            (void)ft8_cfg_save(&S->cfg);
+            S->cfg_dirty = 0u;
+        }
+#if FT8_HAS_JS8
+        js8_dict_cache_reset();
+#endif
+        if (S->aud_flg != 0u && K->rtos.flg_delete)   (void)K->rtos.flg_delete(S->aud_flg);
+        if (S->dec_flg != 0u && K->rtos.flg_delete)   (void)K->rtos.flg_delete(S->dec_flg);
+        if (S->state_sem != 0u && K->rtos.sem_delete) (void)K->rtos.sem_delete(S->state_sem);
+        release_all_leases();
+        S = NULL;
+        K = NULL;
+    }
 }
 
 /* ============================================================================
@@ -2905,10 +3455,10 @@ int app_main(const fsx_v3_ctx *k)
     if (rc != FSX_V3_OK)
         return rc;
 
-    /* Drain any residual touch from launcher icon tap (max 250 ms) */
+    /* Drain any residual touch from launcher icon tap (max 80 ms) */
     if (k->input.poll_touch && k->time.delay_ticks) {
         int32_t tx = 0, ty = 0;
-        for (int i = 0; i < 25; ++i) {
+        for (int i = 0; i < 8; ++i) {
             if (k->input.poll_touch(&tx, &ty) == 0u)
                 break;
             k->time.delay_ticks(1);
@@ -2918,6 +3468,7 @@ int app_main(const fsx_v3_ctx *k)
     ft8_core_render_and_present();
     S->last_draw_ms = ft8_app_now_ms();
     S->ui_dirty = 0u;
+    S->ui_urgent = 0u;
 
     while (S->running && (!k->sys.exit_requested || k->sys.exit_requested() == 0u)) {
         ft8_core_step();
@@ -2941,6 +3492,7 @@ int ft8_sim_init(const fsx_v3_ctx *k)
         ft8_core_render_and_present();
         S->last_draw_ms = ft8_app_now_ms();
         S->ui_dirty = 0u;
+        S->ui_urgent = 0u;
     }
     return rc;
 }
@@ -3096,4 +3648,19 @@ void           ft8_sim_set_my_call(const char *call) { if (S && call) ft8_rt_str
 void           ft8_sim_set_js8_text(const char *txt) { if (S && txt) ft8_rt_strlcpy(S->js8_text, txt, sizeof(S->js8_text)); }
 void           ft8_sim_arm_tx(unsigned sel)   { if (S) ft8_app_arm_tx(sel); }
 void           ft8_sim_halt_tx(void)          { if (S) ft8_app_halt_tx(); }
+size_t         ft8_sim_fast_pool_avail(void)  { return (S && S->has_fast_pool) ? ft8_tlsf_avail(&S->fast_pool) : 0u; }
+size_t         ft8_sim_fast_pool_used(void)   { return (S && S->has_fast_pool) ? ft8_tlsf_used(&S->fast_pool) : 0u; }
+int            ft8_sim_ptr_in_fast(const void *p) { return (S && S->has_fast_pool && p) ? ptr_in_pool(&S->fast_pool, p) : 0; }
+int            ft8_sim_deep_in_fast(void)
+{
+    extern int ft8_dsp_sim_deep_in_fast(const struct ft8_dsp_ctx *d);
+    return (S && S->dsp) ? ft8_dsp_sim_deep_in_fast(S->dsp) : 0;
+}
+void           ft8_sim_set_worker_busy(int busy)
+{
+    extern void ft8_dsp_sim_set_worker_busy(struct ft8_dsp_ctx *d, int busy);
+    if (S && S->dsp)
+        ft8_dsp_sim_set_worker_busy(S->dsp, busy);
+}
+void           ft8_sim_mark_ui_dirty(void)    { if (S) S->ui_dirty = 1u; }
 #endif
