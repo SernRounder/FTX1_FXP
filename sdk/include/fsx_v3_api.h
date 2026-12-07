@@ -7,7 +7,7 @@
 #define FSX_V3_ABI_VERSION       0x0301u
 #define FSX_V3_API_VERSION       3u
 #define FSX_V3_TX_API_VERSION    4u
-#define FSX_V3_PLATFORM_VERSION  0x00030001u
+#define FSX_V3_PLATFORM_VERSION  0x00030002u
 #define FSX_V3_SCREEN_W          800u
 #define FSX_V3_SCREEN_H          480u
 #define FSX_V3_WAIT_FOREVER      0xFFFFFFFFu
@@ -51,6 +51,7 @@ enum fsx_v3_beep_type {
 enum fsx_v3_flg_wait_mode {
     FSX_V3_TWF_ANDW = 0u,
     FSX_V3_TWF_ORW  = 2u,
+    FSX_V3_TWF_CLR  = 4u,
 };
 
 typedef struct {

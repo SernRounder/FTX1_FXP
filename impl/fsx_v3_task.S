@@ -7,7 +7,7 @@
 .global fsx_v3_task_entry
 .type fsx_v3_task_entry,%function
 fsx_v3_task_entry:
-    push {r4, r5, lr}
+    push {r4, r5, r6, lr}
     sub sp, sp, #8
     mov r4, r0
     mov r1, sp
@@ -26,7 +26,7 @@ fsx_v3_task_entry:
     mov r0, r4
     bl fsx_v3_task_finish
     add sp, sp, #8
-    pop {r4, r5, lr}
+    pop {r4, r5, r6, lr}
     ldr pc, =0x60479894
 .size fsx_v3_task_entry, .-fsx_v3_task_entry
 

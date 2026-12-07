@@ -21,6 +21,10 @@
 #define FTX_GLYPH_MISSING 0u
 #define FTX_GLYPH_READY 1u
 #define FTX_GLYPH_UNAVAILABLE 2u
+#define FTX_RAW_FAT_FOPEN  0x6046995Cu
+#define FTX_RAW_FAT_FCLOSE 0x60469E90u
+#define FTX_RAW_FAT_FSEEK  0x6046B5F0u
+#define FTX_RAW_FAT_FTELL  0x6046B660u
 
 typedef struct {
     uint32_t start_cp;
@@ -689,6 +693,36 @@ static uint32_t load_glyph_locked(ftx_source_t *source, uint32_t source_id,
 }
 
 /* Caller holds the module resource lock while accessing the shared glyph LRU. */
+static void *font_raw_fopen(const char *path, const char *mode)
+{
+    if (!path || !mode || !g_font.legacy ||
+        (g_font.legacy->sd_is_mounted && g_font.legacy->sd_is_mounted() == 0u))
+        return 0;
+    return ((void *(*)(const char *, const char *))(uintptr_t)FTX_RAW_FAT_FOPEN)(path, mode);
+}
+
+static int32_t font_raw_fclose(void *fp)
+{
+    if (!fp)
+        return -1;
+    return ((int32_t (*)(void *))(uintptr_t)FTX_RAW_FAT_FCLOSE)(fp);
+}
+
+static uint32_t font_raw_fsize(void *fp)
+{
+    if (!fp)
+        return 0u;
+    int32_t (*fseek_fn)(void *, int32_t, int32_t) =
+        (int32_t (*)(void *, int32_t, int32_t))(uintptr_t)FTX_RAW_FAT_FSEEK;
+    int32_t (*ftell_fn)(void *) =
+        (int32_t (*)(void *))(uintptr_t)FTX_RAW_FAT_FTELL;
+    if (fseek_fn(fp, 0, 2) != 0)
+        return 0u;
+    int32_t sz = ftell_fn(fp);
+    (void)fseek_fn(fp, 0, 0);
+    return (sz > 0) ? (uint32_t)sz : 0u;
+}
+
 static uint32_t find_glyph_locked(uint32_t cp, uint32_t size_id,
                                   ftx_glyph_t *glyph_out, const uint8_t **bitmap_out)
 {
@@ -718,10 +752,10 @@ static uint32_t find_glyph_locked(uint32_t cp, uint32_t size_id,
                         return FTX_GLYPH_UNAVAILABLE;
                     if (!source->file) {
                         if (source != &g_font.system || !fsx_v3_font_can_reopen_locked() ||
-                            !g_font.legacy || !g_font.legacy->sd_fopen ||
+                            !g_font.legacy ||
                             (g_font.legacy->sd_is_mounted && g_font.legacy->sd_is_mounted() == 0u))
                             return FTX_GLYPH_UNAVAILABLE;
-                        source->file = g_font.legacy->sd_fopen(g_font_path, "rb");
+                        source->file = font_raw_fopen(g_font_path, "rb");
                         if (!source->file)
                             return FTX_GLYPH_UNAVAILABLE;
                     }
@@ -752,11 +786,18 @@ static void draw_box(uint32_t fb, int32_t x, int32_t y, uint32_t cp,
                      uint16_t color, uint32_t scale)
 {
     static const char hex[] = "0123456789ABCDEF";
+    if (fb == 0u)
+        return;
+    if (color == 0u)
+        color = 0x0841u;
+    if (scale == 0u)
+        scale = 1u;
+    if (scale > 8u)
+        scale = 8u;
     uint32_t digits = cp > 0xFFFFu ? 6u : 4u;
     uint32_t width = digits * 8u + 4u;
     uint32_t height = 18u;
     uint16_t *dst = (uint16_t *)(uintptr_t)fb;
-    if (scale == 0u) scale = 1u;
     width *= scale;
     height *= scale;
     for (uint32_t i = 0u; i < width; ++i) {
@@ -794,7 +835,10 @@ static uint32_t font_draw_glyph_status(uint32_t fb, int32_t x, int32_t y, uint32
     const uint8_t *bits = 0;
     uint16_t *dst;
     if (advance) *advance = 0u;
+    if (fb == 0u)
+        return FTX_GLYPH_UNAVAILABLE;
     if (scale == 0u) scale = 1u;
+    if (scale > 8u) scale = 8u;
     if (fsx_v3_font_lock() != 0)
         return FTX_GLYPH_UNAVAILABLE;
     uint32_t found = find_glyph_locked(cp, size_id, &glyph, &bits);
@@ -886,8 +930,9 @@ static void font_draw_text(uint32_t fb, int32_t x, int32_t y, const char *text,
                            uint16_t color, uint32_t size_id, uint32_t scale)
 {
     const uint8_t *p = (const uint8_t *)text;
-    if (!text) return;
+    if (fb == 0u || !text) return;
     if (scale == 0u) scale = 1u;
+    if (scale > 8u) scale = 8u;
     while (*p != 0u && x < FTX_DISPLAY_W) {
         uint32_t cp = decode_utf8(&p);
         uint32_t advance = 0u;
@@ -931,8 +976,8 @@ static uint32_t mount_system(const fsx_api_t *legacy, void *workspace,
                              void (*draw_ascii)(uint32_t, int32_t, int32_t,
                                                 uint8_t, uint16_t, uint32_t))
 {
-    if (g_font.system.file && g_font.legacy && g_font.legacy->sd_fclose)
-        (void)g_font.legacy->sd_fclose(g_font.system.file);
+    if (g_font.system.file)
+        (void)font_raw_fclose(g_font.system.file);
     for (uint32_t i = 0u; i < sizeof(g_font); ++i)
         ((uint8_t *)&g_font)[i] = 0u;
     if (!legacy || !workspace || workspace_bytes < FSX_FONT_WORKSPACE_BYTES ||
@@ -948,22 +993,23 @@ static uint32_t mount_system(const fsx_api_t *legacy, void *workspace,
         return 0u;
     if (legacy->sd_is_mounted && legacy->sd_is_mounted() == 0u)
         return 0u;
-    g_font.system.file = legacy->sd_fopen(g_font_path, "rb");
+    g_font.system.file = font_raw_fopen(g_font_path, "rb");
     if (!g_font.system.file)
         return 0u;
-    g_font.system.file_size = 0x7FFFFFFFu;
+    uint32_t actual_size = font_raw_fsize(g_font.system.file);
+    g_font.system.file_size = (actual_size >= FTX_HEADER_BYTES) ? actual_size : 0x7FFFFFFFu;
     g_font.system.file_base = 0u;
     g_font.system.is_external = 1u;
     if (!parse_source(&g_font.system, g_font.workspace,
                       FSX_FONT_INDEX_BYTES, 0u)) {
-        (void)legacy->sd_fclose(g_font.system.file);
+        (void)font_raw_fclose(g_font.system.file);
         g_font.system.file = 0;
         g_font.system.valid = 0u;
         return 0u;
     }
     g_font.index_used = g_font.system.index_bytes;
     if (!cache_configure()) {
-        (void)legacy->sd_fclose(g_font.system.file);
+        (void)font_raw_fclose(g_font.system.file);
         g_font.system.file = 0;
         g_font.system.valid = 0u;
         return 0u;
@@ -1039,27 +1085,34 @@ static uint32_t mount_supplement(void *app_file, uint32_t offset,
     return valid;
 }
 
-static void unmount_supplement(void)
+static void unmount_supplement_locked(void)
 {
-    if (fsx_v3_font_lock() != 0)
-        return;
+    uint32_t had_supp = g_font.supplement.valid;
     g_font.supplement.valid = 0u;
     g_font.supplement.file = 0;
     g_font.supplement.mem_data = 0;
     g_font.supplement.index = 0;
     g_font.index_used = g_font.system.valid ? g_font.system.index_bytes : 0u;
-    (void)cache_configure();
+    if (had_supp != 0u)
+        (void)cache_configure();
+}
+
+static void unmount_supplement(void)
+{
+    if (fsx_v3_font_lock() != 0)
+        return;
+    unmount_supplement_locked();
     fsx_v3_font_unlock();
 }
 
 static void font_shutdown(void)
 {
-    const fsx_api_t *legacy = g_font.legacy;
+    int32_t locked = fsx_v3_font_lock();
     void *system_file = g_font.system.file;
-    unmount_supplement();
-    if (legacy && legacy->sd_fclose && system_file)
-        (void)legacy->sd_fclose(system_file);
     g_font.system.file = 0;
+    unmount_supplement_locked();
+    if (system_file)
+        (void)font_raw_fclose(system_file);
     g_font.system.valid = 0u;
     g_font.cache = 0;
     g_font.cache_entries = 0;
@@ -1067,6 +1120,8 @@ static void font_shutdown(void)
     g_font.cache_bytes = 0u;
     g_font.cache_used = 0u;
     g_font.legacy = 0;
+    if (locked == 0)
+        fsx_v3_font_unlock();
 }
 
 static uint32_t font_stats(uint32_t *hits, uint32_t *misses, uint32_t *evictions,
@@ -1131,12 +1186,10 @@ uint32_t fsx_v3_font_suspend_file_locked(void)
 {
     if (!g_font.system.file)
         return 1u;
-    if (!g_font.legacy || !g_font.legacy->sd_fclose)
-        return 0u;
-    if (g_font.legacy->sd_fclose(g_font.system.file) != 0)
-        return 0u;
+    void *fp = g_font.system.file;
+    /* Always clear handle even if FAT_FCLOSE fails so we never double-close or use-after-close. */
     g_font.system.file = 0;
-    return 1u;
+    return (font_raw_fclose(fp) == 0) ? 1u : 0u;
 }
 
 static uint32_t font_suspend_file(void)

@@ -2232,7 +2232,12 @@ static void FSX_AUX check_poweroff_pending(uint32_t dt_ticks)
         fsx.pwr_armed = 0u;
         return;
     }
-    if (fsx.swap_ready != 0u) {
+    /* Never jump noreturn into swap_restore while a V3 app or plugin is active:
+     * background V3 tasks, VFP slots, and FAT FDs must unwind cleanly first. */
+    if (fsx_v3_app_active != 0u || fsx.in_plugin != 0u) {
+        fsx_tx_force_stop_all();
+        fsx_back_pending = 1u;
+    } else if (fsx.swap_ready != 0u) {
         /* T7-2 root fix: restore stock RAM & return to root so stock DISPLAY
          * finishes its normal shutdown handshake with MAIN! */
         fsx_pwr_long_pending = 0u;
@@ -2249,6 +2254,10 @@ static void FSX_AUX check_poweroff_pending(uint32_t dt_ticks)
         return;
     }
     fsx.pwr_arm_ticks += dt_ticks;
+    if ((fsx_v3_app_active != 0u || fsx.in_plugin != 0u) && fsx.pwr_arm_ticks >= 250u) {
+        /* Fail-closed if an active app does not unwind within 2.5s of long-press POWER. */
+        render_poweroff_and_shutdown();
+    }
     if (sig != fsx.pwr_last_sig) {
         fsx.pwr_last_sig = sig;
         fsx.pwr_silent_ticks = 0u;
@@ -2984,10 +2993,21 @@ static int32_t FSX_COLD v3_screenshot_request(void)
         fsx.in_poweroff != 0u || !fsx_shell_service ||
         !fsx_shell_service->handle_pending_capture)
         return -1;
+    /* Defer actual BMP capture to the foreground UI task under g_resource_sem so
+     * worker tasks never overflow a 2 KiB stack or race non-reentrant FAT I/O. */
     fsx_capture_pending = 1u;
-    /* app_main runs on the foreground root task, so capture before it yields. */
-    fsx_shell_service->handle_pending_capture();
     return 0;
+}
+
+static void FSX_AUX v3_heartbeat_tick(void)
+{
+    if (fsx_ui_tid != 0u &&
+        (uint32_t)(*(const volatile uint8_t *)(uintptr_t)0x608BFE10u) != fsx_ui_tid)
+        return;
+    fsx.uptime_ticks += 1u;
+    fsx_platform_heartbeat += 1u;
+    fsx_last_heartbeat_cycles = pmccntr_read();
+    fsx_tx_poll();
 }
 
 static const fsx_api_t g_fsx_api_template FSX_RODATA = {
@@ -3143,6 +3163,7 @@ static const fsx_shell_host_t g_shell_host FSX_RODATA = {
     .sd_remove = api_sd_remove,
     .sd_rename = api_sd_rename,
     .sd_ftell = api_sd_ftell,
+    .heartbeat_tick = v3_heartbeat_tick,
 };
 
 static uint32_t FSX_AUX load_v3_font_module(void)
@@ -3639,6 +3660,10 @@ static void FSX_EXT swap_finish_restore_on_temp(void *fp)
     fsx_capture_pending = 0u;
     fsx_capture_deferred_shown = 0u;
     fsx_capture_toast_ticks = 0u;
+    fsx_capture_toast_saved = 0u;
+    fsx_capture_toast_fb = 0u;
+    fsx_v3_app_active = 0u;
+    fsx_v3_canvas_acquired = 0u;
     fsx_pwr_long_pending = 0u;
     fsx.in_anim = 0u;
     fsx.in_plugin = 0u;
@@ -3663,12 +3688,30 @@ static void FSX_EXT swap_restore_on_temp(void *arg) __attribute__((noreturn));
 static void FSX_EXT swap_restore_on_temp(void *arg)
 {
     (void)arg;
+    if (fsx_shell_service &&
+        fsx_shell_service->struct_size >= offsetof(fsx_shell_service_t, cancel_io) + sizeof(fsx_shell_service->cancel_io) &&
+        fsx_shell_service->cancel_io)
+        fsx_shell_service->cancel_io();
     if (fsx_font_service && fsx_font_service->shutdown)
         fsx_font_service->shutdown();
+    (void)close_all_plugin_fds();
     fsx.font_atlas_ok = 0u;
     fsx_font_service = 0;
     fsx_shell_service = 0;
     fsx_v3_module_loaded = 0u;
+    fsx_v3_app_active = 0u;
+    fsx_v3_canvas_acquired = 0u;
+    {
+        uint32_t cpsr;
+        __asm__ volatile("mrs %0, cpsr\n\tcpsid i" : "=r"(cpsr) :: "memory");
+        fsx_vfp_state.active_cnt = 0u;
+        fsx_vfp_state.owner_tid = 0u;
+        for (uint32_t i = 0u; i < FSX_VFP_MAX_SLOTS; ++i)
+            fsx_vfp_state.slot_used[i] = 0u;
+        for (uint32_t i = 0u; i < 256u; ++i)
+            fsx_vfp_state.tid_to_slot[i] = 0xFFu;
+        __asm__ volatile("dmb ish\n\tmsr cpsr_c, %0" :: "r"(cpsr) : "memory");
+    }
     if (fsx.swap_ready == 0u) {
         swap_restore_reboot_fallback();
     }
@@ -3760,6 +3803,8 @@ static void FSX_AUX check_back_force_reenter(void)
 {
     if (fsx.in_plugin != 0u && fsx.in_anim == 0u && fsx.in_poweroff == 0u && fsx.swap_busy == 0u &&
         fsx_back_pending != 0u && fsx_back_grace_ticks >= BACK_GRACE_TICKS) {
+        if (fsx_pwr_long_pending != 0u)
+            render_poweroff_and_shutdown();
         if (fsx_v3_app_active != 0u || !fsx_shell_service || !fsx_shell_service->desktop_reenter)
             render_exit_and_shutdown();
         fsx_enter_on_stack_noreturn(fsx_shell_service->desktop_reenter, 0, FSX_STACK_TOP);

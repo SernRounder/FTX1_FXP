@@ -280,6 +280,7 @@ typedef struct {
     int32_t  (*sd_remove)(const char *path);
     int32_t  (*sd_rename)(const char *old_path, const char *new_path);
     int32_t  (*sd_ftell)(void *fp);
+    void     (*heartbeat_tick)(void);
 } fsx_shell_host_t;
 
 typedef struct {
@@ -307,6 +308,7 @@ typedef struct {
     void (*draw_text_aa)(uint32_t fb, int32_t x, int32_t y,
                          const char *utf8, uint16_t color, uint32_t size_id);
     uint32_t (*measure_text_aa)(const char *utf8, uint32_t size_id);
+    void (*cancel_io)(void);
 } fsx_shell_service_t;
 
 fsx_shell_service_t *fsx_v3_get_shell_service(const fsx_shell_host_t *host);

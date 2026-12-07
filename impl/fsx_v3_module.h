@@ -68,6 +68,7 @@ typedef struct {
     int32_t  (*sd_remove)(const char *path);
     int32_t  (*sd_rename)(const char *old_path, const char *new_path);
     int32_t  (*sd_ftell)(void *fp);
+    void     (*heartbeat_tick)(void);
 } fsx_v3_host_t;
 
 typedef int32_t (*fsx_v3_module_entry_fn)(const fsx_v3_host_t *host,
