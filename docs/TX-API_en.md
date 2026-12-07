@@ -2,7 +2,7 @@
 
 Transmit interface: on-radio link behavior remains to be verified; developers who need transmit should adapt their apps using this document.
 
-This document describes the v3 TX API in `apps/fsx_v3_api.h` (ABI `0x0300`). The interface is available when its capability bits and the MAIN E8/F8 link handshake are active. The `tx` table version is `FSX_V3_TX_API_VERSION == 4`. Before handshake, `tx.version` is 0 and `FSX_V3_CAP_TX`, `FSX_V3_CAP_CW`, `FSX_V3_CAP_SWR_SCAN`, and `FSX_V3_CAP_RADIO_CONTROL` are clear.
+This document describes the v3 TX and CAT RPC APIs in `apps/fsx_v3_api.h` (ABI `0x0301`). The interface is available when its capability bits and the MAIN E8/F8 link handshake are active. The `tx` table version is `FSX_V3_TX_API_VERSION == 4`. Before handshake, `tx.version` is 0 and `FSX_V3_CAP_TX`, `FSX_V3_CAP_CW`, `FSX_V3_CAP_SWR_SCAN`, `FSX_V3_CAP_RADIO_CONTROL`, and `FSX_V3_CAP_CAT_RPC` are clear.
 
 ## Call sequence
 
@@ -22,14 +22,16 @@ Before transmitting, an app can use `radio.set_tx_power_dw()` to set the request
 | `target_utc_us` | 0 requests immediate transmit; a nonzero value schedules the transmit boundary at a UTC time. |
 | `ptt_lead_ms` | PTT lead time before the requested boundary, in milliseconds. |
 | `hang_ms` | PA hang interval after the PCM buffer empties, in milliseconds. |
-| `max_lease_ms` | Duration of one lease, in milliseconds. A value of 0 uses the current implementation's 30,000 ms default; a nonzero value is used as supplied by the caller. TXTEST explicitly supplies 5,000 ms. |
+| `max_lease_ms` | Duration of one lease, in milliseconds. A value of 0 defaults to 30,000 ms; a nonzero value is clamped hard to `<= 30,000 ms` (`impl/fsx_tx.c`). TXTEST explicitly supplies 5,000 ms. |
 | `max_swr_x100` | Automatic SWR-protection threshold in hundredths; 0 selects the default value of 300 (3.00). |
 
 `tx.start()` returns a status and writes a start identifier through `out_token`. The current TX operation table does not require later calls to pass that token. `tx.write()` returns the number of accepted samples; check `tx.space()` before writing. `tx.end()` ends input and starts the drain/hang sequence; `tx.abort()` requests an immediate abort.
 
-When the paired MAIN firmware is ready, DISPLAY and MAIN communicate using nine-byte E8/F8 command frames. After FSX enters its main screen and the intro animation ends, the platform sends `MODE_CTRL(1)`. It sends a `MODE_CTRL(2)` heartbeat every 400 ms while running and sends `MODE_CTRL(0)` when FSX exits. Lease renewal is handled automatically by the platform at the half-lease point. The state-frame hook reads the FXP fields at offsets 9, 32, and 33 and restores the checksum byte.
+When the paired MAIN firmware is ready, DISPLAY and MAIN communicate using nine-byte E8/F8 command frames. After FSX enters its main screen and the intro animation ends, the platform sends `MODE_CTRL(1)`. It sends a `MODE_CTRL(2)` heartbeat every 400 ms while running and sends `MODE_CTRL(0)` when FSX exits. Lease renewal is handled automatically by the platform at the half-lease point. The state-frame hook reads the FXP fields at offsets 9, 32, and 33 and restores the checksum byte; during TX, offset 32 multiplexes live PO meter (`101..126`, mapped to `po_meter_raw`/`po_meter_valid`), live SWR (`0xA0..0xBF`), and target power (`0..100`).
 
-BACK sets the platform's pending-exit state. The app should leave its loop and return when it observes the exit request; the module exit path invokes unified transmit cleanup. If the app does not return within the platform's BACK grace period, the platform uses its forced-reboot fallback. Normal app return, shutdown, system reboot, SD-card removal, and forced reboot paths invoke unified TX/CW/SWR cleanup.
+V3.0.1 also adds the unified ASCII CAT RPC channel `radio.cat_rpc(cmd, resp, resp_cap, timeout_ms)` (requiring `FSX_V3_CAP_CAT_RPC`, bit 18): DISPLAY chunks ASCII CAT commands in `FSX_OP_CAT_REQ (0x0C)` frames to MAIN (keeping replies internal without USB/RS-232 leakage and blocking voice-memory TX `PB`). MAIN forwards all other valid ASCII CAT commands directly to stock `stock_cat_dispatch()` without platform filtering (note: configuration CAT commands such as `EX...;` can alter radio settings/EEPROM; see X3 in `CONTRACT-V3_en.md`) and returns chunked 35-byte `0x43` responses.
+
+In default mode (`FSX_V3_BACK_MODE_EXIT`), short BACK sets the pending-exit state; apps can call `input.set_back_mode(FSX_V3_BACK_MODE_KEY)` to route short BACK to the key ring while long BACK stays reserved for forced exit, with a **200-tick (2.0 s)** grace period. Normal app return, shutdown, system reboot, SD-card removal, and forced reboot paths invoke unified TX/CW/SWR/Scope cleanup.
 
 ## States and fault codes
 

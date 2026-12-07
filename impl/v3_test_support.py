@@ -1,26 +1,137 @@
 """Shared NORTi service stubs for v3 applications running in R9Machine."""
 from __future__ import annotations
 
+import hashlib
 import json
+import os
+import shutil
 import subprocess
 import struct
 import sys as _sys
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE, Uc as _Uc
-from unicorn.arm_const import UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0, UC_ARM_REG_R1
+from unicorn.arm_const import (UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC, UC_ARM_REG_R0,
+                               UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
+                               UC_ARM_REG_SP)
 
 _ROOT_APPS = Path(__file__).resolve().parents[1] / "apps"
 if str(_ROOT_APPS) not in _sys.path:
     _sys.path.insert(0, str(_ROOT_APPS))
-from fsx_v3_pack import Elf32  # noqa: E402
+from fsx_v3_pack import CAPS_STAGE1, Elf32  # noqa: E402
+
+SQ9PD_DISPLAY_SHA256 = "82bee0eb41937819ec03be5a7528c595365850dad9cdf0582c9df7473849be7c"
+
+
+def resolve_repo_root(start: Path | None = None) -> Path:
+    return (start or Path(__file__)).resolve().parents[1]
+
+
+def resolve_stock_display_sfl(repo_root: Path | None = None) -> Path | None:
+    root = repo_root or resolve_repo_root()
+    candidates: list[Path] = []
+    if os.environ.get("FSX_STOCK_BASELINE_SFL"):
+        candidates.append(Path(os.environ["FSX_STOCK_BASELINE_SFL"]).expanduser())
+    candidates.extend([
+        root / "release-inputs" / "official" / "FTX-1_DISPLAY_V0110.SFL",
+        root / "inputs" / "FTX-1_DISPLAY_V0110.SFL",
+    ])
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def resolve_zh_baseline_sfl(repo_root: Path | None = None) -> Path | None:
+    root = repo_root or resolve_repo_root()
+    candidates: list[Path] = []
+    if os.environ.get("FSX_ZH_BASELINE_SFL"):
+        candidates.append(Path(os.environ["FSX_ZH_BASELINE_SFL"]).expanduser())
+    candidates.append(root / "release-inputs" / "baselines" / "zh" / "FTX-1_DISPLAY_V0110.SFL")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def resolve_fonts_dir(repo_root: Path | None = None) -> Path | None:
+    root = repo_root or resolve_repo_root()
+    if os.environ.get("FSX_FONTS_DIR"):
+        p = Path(os.environ["FSX_FONTS_DIR"]).expanduser()
+        if p.is_dir():
+            return p
+    if (root / "fonts").is_dir():
+        return root / "fonts"
+    return None
+
+
+def resolve_zig(repo_root: Path | None = None) -> Path | None:
+    root = repo_root or resolve_repo_root()
+    for env_key in ("FSX_ZIG", "FXP_ZIG", "ZIG"):
+        raw = os.environ.get(env_key)
+        if raw:
+            p = Path(raw).expanduser().resolve()
+            if p.is_file():
+                return p
+    for rel in (root / "tools" / "zig" / "zig", root / "tools" / "zig" / "zig.exe"):
+        if rel.is_file():
+            return rel
+    found = shutil.which("zig")
+    return Path(found).resolve() if found else None
+
+
+def ensure_sq9pd_display_sfl(repo_root: Path | None = None,
+                             target_path: Path | None = None) -> Path | None:
+    root = repo_root or resolve_repo_root()
+    env_val = os.environ.get("FSX_EN_BASELINE_SFL")
+    if env_val:
+        p = Path(env_val).expanduser()
+        if p.is_file():
+            return p
+    for existing in (
+        root / "apps" / "tmp" / "sq9pd-v35" / "FTX-1_DISPLAY_V0110.SFL",
+        root / "tmp" / "sq9pd-v35" / "FTX-1_DISPLAY_V0110.SFL",
+    ):
+        if existing.is_file():
+            return existing
+    stock = resolve_stock_display_sfl(root)
+    if stock is None:
+        return None
+    out = target_path or (root / "tmp" / "sq9pd-v35" / "FTX-1_DISPLAY_V0110.SFL")
+    if out.is_file():
+        return out
+    tools_dir = str(root / "tools")
+    fxp_tools_dir = str(root / "release-inputs" / "vendor" / "fxp" / "tools")
+    for d in (tools_dir, fxp_tools_dir):
+        if d not in _sys.path:
+            _sys.path.insert(0, d)
+    import sq9pd_apply  # noqa: E402
+    from sfl_tool import pack_sfl, unpack_sfl  # noqa: E402
+
+    official = stock.read_bytes()
+    payload, info = unpack_sfl(official)
+    if not info.get("crc_matches"):
+        raise ValueError(f"Official DISPLAY SFL CRC mismatch: {stock}")
+    image = bytearray(payload)
+    sq9pd_apply.apply_sq9pd_display(image)
+    result = pack_sfl(official[:576], bytes(image), info["tag"])
+    digest = hashlib.sha256(result).hexdigest()
+    if digest != SQ9PD_DISPLAY_SHA256:
+        raise ValueError(f"SQ9PD V35 DISPLAY hash mismatch: {digest} != {SQ9PD_DISPLAY_SHA256}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp_out = out.with_name(f"{out.name}.{os.getpid()}.tmp")
+    tmp_out.write_bytes(result)
+    os.replace(tmp_out, out)
+    return out
 
 
 def build_inline_v3_pkg(build_dir: Path, slug: str, c_src: str, *,
                         name_zh: str, name_en: str,
                         summary_zh: str, summary_en: str,
+                        capabilities: int = CAPS_STAGE1,
                         font_package: Path | None = None,
-                        icon_path: Path | None = None) -> bytes:
+                        icon_path: Path | None = None,
+                        handles_back: bool = False) -> bytes:
     """Compile a C source fragment into a minimal v3 package for one contract probe."""
     root = Path(__file__).resolve().parents[1]
     build_dir.mkdir(parents=True, exist_ok=True)
@@ -38,10 +149,14 @@ def build_inline_v3_pkg(build_dir: Path, slug: str, c_src: str, *,
         "ld.lld", "-T", str(root / "impl" / "demo_v3.ld"), "--gc-sections",
         "--no-undefined", str(obj), "-o", str(elf),
     ], check=True)
+    import inspect
     from fsx_v3_pack import pack_app
-    pack_app(elf, pkg, name_zh=name_zh, name_en=name_en,
-             summary_zh=summary_zh, summary_en=summary_en, icon_path=icon_path,
-             font_package=font_package)
+    pack_kwargs = dict(name_zh=name_zh, name_en=name_en,
+                       summary_zh=summary_zh, summary_en=summary_en, capabilities=capabilities,
+                       icon_path=icon_path, font_package=font_package)
+    if "handles_back" in inspect.signature(pack_app).parameters:
+        pack_kwargs["handles_back"] = handles_back
+    pack_app(elf, pkg, **pack_kwargs)
     return pkg.read_bytes()
 
 ROM_RETURNS = {
@@ -57,6 +172,7 @@ V3_TASK_SLOT_BYTES = 568
 V3_TASK_RUNNING_OFFSET = 8
 
 SEM_SERVICES = frozenset({"cre_sem", "del_sem", "twai_sem", "sig_sem"})
+FLAG_SERVICES = frozenset({"cre_flg", "set_flg", "clr_flg", "twai_flg"})
 
 # NORTi/uITRON error codes
 E_OK = 0
@@ -107,7 +223,7 @@ def _format_site(addr: int, syms: dict[str, int] | None = None) -> str:
 class NortiSemaphoreTracker:
     """Real counting-semaphore model with single-task infinite-wait deadlock detection."""
 
-    def __init__(self, syms: dict[str, int] | None = None, max_sems: int = 8) -> None:
+    def __init__(self, syms: dict[str, int] | None = None, max_sems: int = 16) -> None:
         self.syms = syms or {}
         self.max_sems = max_sems
         self.sems: dict[int, dict[str, object]] = {}
@@ -194,6 +310,78 @@ class NortiSemaphoreTracker:
         uc.reg_write(UC_ARM_REG_PC, lr)
 
 
+class NortiFlagTracker:
+    """Small NORTi event-flag model for inline v3.1 API probes."""
+
+    def __init__(self, max_flags: int = 8) -> None:
+        self.max_flags = max_flags
+        self.flags: dict[int, dict[str, object]] = {}
+        self.next_id = 1
+        self.created_count = 0
+
+    def reset(self) -> None:
+        self.flags.clear()
+        self.next_id = 1
+        self.created_count = 0
+
+    def handle(self, uc, name: str) -> None:
+        r0 = uc.reg_read(UC_ARM_REG_R0)
+        r1 = uc.reg_read(UC_ARM_REG_R1)
+        r2 = uc.reg_read(UC_ARM_REG_R2)
+        r3 = uc.reg_read(UC_ARM_REG_R3)
+        lr = uc.reg_read(UC_ARM_REG_LR)
+        if name == "cre_flg":
+            if not r1:
+                ret = E_PAR
+            elif len(self.flags) >= self.max_flags:
+                ret = E_NOID
+            else:
+                _attr, pattern, name_ptr = struct.unpack("<III", uc.mem_read(r1, 12))
+                flag_id = self.next_id
+                self.next_id += 1
+                self.created_count += 1
+                self.flags[flag_id] = {"pattern": pattern, "name": _read_cstr(uc, name_ptr)}
+                ret = flag_id
+        elif name == "set_flg":
+            flag = self.flags.get(r0)
+            if flag is None:
+                ret = E_NOEXS
+            else:
+                flag["pattern"] = int(flag["pattern"]) | r1
+                ret = E_OK
+        elif name == "clr_flg":
+            flag = self.flags.get(r0)
+            if flag is None:
+                ret = E_NOEXS
+            else:
+                flag["pattern"] = int(flag["pattern"]) & r1
+                ret = E_OK
+        elif name == "twai_flg":
+            flag = self.flags.get(r0)
+            wait_ptr = r3
+            sp = uc.reg_read(UC_ARM_REG_SP)
+            timeout = struct.unpack("<i", uc.mem_read(sp, 4))[0]
+            if flag is None:
+                ret = E_NOEXS
+            else:
+                pattern = int(flag["pattern"])
+                matched = (pattern & r1) == r1 if (r2 & 2) else (pattern & r1) != 0
+                if matched:
+                    if wait_ptr:
+                        uc.mem_write(wait_ptr, struct.pack("<I", pattern))
+                    if r2 & 4:
+                        flag["pattern"] = pattern & ~r1
+                    ret = E_OK
+                elif timeout == 0:
+                    ret = E_TMOUT
+                else:
+                    ret = E_TMOUT
+        else:
+            raise ValueError(f"Unknown flag service: {name}")
+        uc.reg_write(UC_ARM_REG_R0, ret & 0xFFFFFFFF)
+        uc.reg_write(UC_ARM_REG_PC, lr)
+
+
 def _load_module_syms(root: Path, fallback: dict[str, int] | None = None) -> dict[str, int]:
     merged = dict(fallback or {})
     for lang in ("zh", "en"):
@@ -220,27 +408,46 @@ def install_norti_stubs(machine) -> None:
         tracker.reset()
         machine._norti_sem_tracker = tracker
         machine.mu._norti_sem_tracker = tracker
-        return
+    else:
+        tracker = NortiSemaphoreTracker(syms=syms)
+        machine._norti_sem_tracker = tracker
+        machine.mu._norti_sem_tracker = tracker
 
-    tracker = NortiSemaphoreTracker(syms=syms)
-    machine._norti_sem_tracker = tracker
-    machine.mu._norti_sem_tracker = tracker
+    flag_tracker = getattr(machine.mu, "_norti_flag_tracker", None)
+    if flag_tracker is None:
+        flag_tracker = NortiFlagTracker()
+        machine.mu._norti_flag_tracker = flag_tracker
+        flag_tracker.reset()
+        machine.mu._norti_flag_hooks = set()
+    else:
+        flag_tracker.reset()
+    machine._norti_flag_tracker = flag_tracker
 
     registry_path = Path(__file__).with_name("fsx_v3_rom_signatures.json")
     registry = json.loads(registry_path.read_text(encoding="utf-8"))
     complete_tasks_on_start = bool(getattr(machine, "simulate_task_completion", False))
     for row in registry["signatures"]:
         name = row["name"]
-        if name not in ROM_RETURNS and name not in SEM_SERVICES:
+        if name not in ROM_RETURNS and name not in SEM_SERVICES and name not in FLAG_SERVICES:
             continue
         address = int(row["address"], 0)
         machine.mu.mem_write(address, bytes.fromhex(row["bytes"]))
 
         if name in SEM_SERVICES:
+            if tracker is not machine.mu._norti_sem_tracker or getattr(machine.mu, "_norti_sem_hooks_installed", False):
+                continue
             def sem_stub(uc, _pc, _size, _ud, svc=name, trk=tracker):
                 trk.handle(uc, svc)
 
             machine.mu.hook_add(UC_HOOK_CODE, sem_stub, begin=address, end=address)
+        elif name in FLAG_SERVICES:
+            installed = machine.mu._norti_flag_hooks
+            if address in installed:
+                continue
+            def flag_stub(uc, _pc, _size, _ud, svc=name, trk=flag_tracker):
+                trk.handle(uc, svc)
+            machine.mu.hook_add(UC_HOOK_CODE, flag_stub, begin=address, end=address)
+            installed.add(address)
         else:
             task_start_model = row.get("simulator", {}).get("task_start")
             def return_from_rom(uc, _pc, _size, _user_data, value=ROM_RETURNS[name],
@@ -257,6 +464,7 @@ def install_norti_stubs(machine) -> None:
 
             machine.mu.hook_add(UC_HOOK_CODE, return_from_rom,
                                 begin=address, end=address)
+    machine.mu._norti_sem_hooks_installed = True
 
 
 def package_bytes(path: Path) -> tuple[bytes, bytes, int, int, int, int]:
@@ -288,6 +496,7 @@ def run_r9_desktop_lifecycle(machine, package: bytes, filename: str,
         raise ValueError("desktop lifecycle fixture must contain an FXV3 package")
     machine.vfs[filename] = package
     machine.touch_queue.clear()
+    handles_back = bool(struct.unpack_from("<I", package, 12)[0] & (1 << 3))
     state: dict[str, int | bool] = {"started": False, "ticks": 0, "present_flips": 0,
                                    "returned": False}
 
@@ -319,12 +528,32 @@ def run_r9_desktop_lifecycle(machine, package: bytes, filename: str,
             elif filename.upper().startswith("DEMO3"):
                 mach.touch_queue.extend([(2, 60, 400), (1, 0, 0), (0, 0, 0)])
                 mach.write_u32(mach.syms["fsx_back_pending"], 1)
+            elif handles_back or mach.read_u32(mach.syms["fsx_back_mode"]) == 1:
+                def send_back(mm):
+                    from test_fsx_r9 import KEY_SLOTS
+                    mm.mu.mem_write(KEY_SLOTS, struct.pack("<H", 0x030A))
+                    mm.invoke_sender(0x030A, 1)
+                    mm.invoke_sender(0x030A, 0)
+                    mm.mu.mem_write(KEY_SLOTS, b"\0\0")
+                mach._pending_actions.append(send_back)
+                mach.mu.emu_stop()
             else:
                 mach.write_u32(mach.syms["fsx_back_pending"], 1)
 
     machine.on_flip_cb = on_flip
     machine.on_delay_cb = on_delay
+    machine._pending_actions = []
     machine.run_from_root_hook(max_ticks=back_after_ticks + 24)
+    while machine._pending_actions:
+        actions = list(machine._pending_actions)
+        machine._pending_actions.clear()
+        ctx = machine.mu.context_save()
+        for action in actions:
+            action(machine)
+        machine.mu.context_restore(ctx)
+        pc = machine.mu.reg_read(UC_ARM_REG_PC) | (
+            1 if (machine.mu.reg_read(UC_ARM_REG_CPSR) & 0x20) else 0)
+        machine.mu.emu_start(pc, 0, count=3_000_000_000)
     tracker = getattr(machine, "_norti_sem_tracker", None)
     if tracker is not None and tracker.deadlock_error is not None:
         raise tracker.deadlock_error

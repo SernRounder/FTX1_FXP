@@ -35,6 +35,7 @@ typedef struct {
     uint32_t (*cache_info)(uint32_t *resident_glyphs, uint32_t *bytes_used,
                            uint32_t *bytes_capacity);
     uint32_t (*suspend_file)(void);
+    uint32_t (*recover_system)(void);
 } fsx_v3_font_service_t;
 
 int32_t fsx_v3_font_lock(void);

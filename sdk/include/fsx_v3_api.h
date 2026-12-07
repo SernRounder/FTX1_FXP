@@ -7,7 +7,7 @@
 #define FSX_V3_ABI_VERSION       0x0301u
 #define FSX_V3_API_VERSION       3u
 #define FSX_V3_TX_API_VERSION    4u
-#define FSX_V3_PLATFORM_VERSION  0x00030001u
+#define FSX_V3_PLATFORM_VERSION  0x00030100u
 #define FSX_V3_SCREEN_W          800u
 #define FSX_V3_SCREEN_H          480u
 #define FSX_V3_WAIT_FOREVER      0xFFFFFFFFu
@@ -281,6 +281,30 @@ typedef struct {
     uint8_t sub_s_raw, sub_s_cal, sub_meter_raw, last_opcode;
 } fsx_v3_radio_state_t;
 
+enum fsx_v31_radio_valid {
+    FSX_V31_RADIO_VALID_CACHE       = 1u << 0,
+    FSX_V31_RADIO_VALID_ACTIVE_VFO  = 1u << 1,
+    FSX_V31_RADIO_VALID_FREQUENCIES = 1u << 2,
+    FSX_V31_RADIO_VALID_MODES       = 1u << 3,
+    FSX_V31_RADIO_VALID_S_METERS    = 1u << 4,
+    FSX_V31_RADIO_VALID_TX_STATE    = 1u << 5,
+    FSX_V31_RADIO_VALID_TX_POWER    = 1u << 6,
+    FSX_V31_RADIO_VALID_ALC         = 1u << 7,
+    FSX_V31_RADIO_VALID_SWR         = 1u << 8,
+    FSX_V31_RADIO_VALID_CW_WPM      = 1u << 9,
+    FSX_V31_RADIO_VALID_VDD         = 1u << 10,
+    FSX_V31_RADIO_VALID_MY_CALL     = 1u << 11,
+    FSX_V31_RADIO_VALID_TX_FREQ     = 1u << 12,
+    FSX_V31_RADIO_VALID_SPA         = 1u << 13,
+};
+
+typedef struct {
+    uint32_t valid_mask;
+    uint32_t last_update_ms;
+    fsx_v3_radio_state_t state;
+    fsx_v3_radio_state_ex_t extended;
+} fsx_v31_radio_state_t;
+
 typedef struct {
     uint32_t struct_size;
     uint32_t version;
@@ -292,7 +316,8 @@ typedef struct {
     int32_t (*set_tx_power_dw)(uint16_t deciwatts);
     int32_t (*set_split_hz)(int32_t enabled, uint64_t tx_vfo_hz);
     int32_t (*cat_rpc)(const char *cmd, char *resp, uint32_t resp_cap, uint32_t timeout_ms);
-    void *reserved[3];
+    int32_t (*get_live_state)(fsx_v31_radio_state_t *out);
+    void *reserved[2];
 } fsx_v3_radio_api_t;
 
 typedef struct {

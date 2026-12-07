@@ -2,7 +2,7 @@
 
 > **供 BD8DIN（SernRounder）或其 agent 使用。FSX 维护方不修改 FXP 插件；迁移由插件作者自行完成。**
 
-本文按上游 `src/fxp/plugins/` 和 `src/fxp/docs/FEATURES.md` 列出待迁移插件，并给出 FXP2 到 FXV3 的接口对应关系。FXP v2 的 `FXP2` 插件不会由 FSX v3 桌面加载；v3 插件使用 FXV3 容器、ABI `0x0300` 和 `.ftx1app` 扩展名。
+本文按上游 `src/fxp/plugins/` 和 `src/fxp/docs/FEATURES.md` 列出插件清单，并给出 FXP2 到 FXV3 的接口对应关系。当前 `v3.1.0`（ABI `0x0301`，兼容自 `v3.0.1` 起构建的包）已完成 **CW Skimmer**（`apps/cw_skimmer/`）与 **FT8 / FT4 / JS8**（`apps/ft8/`）迁移；FXP v2 的 `FXP2` 插件不会由 FSX v3 桌面加载。
 
 ## 插件清单
 
@@ -19,7 +19,7 @@
 
 | 项目 / 操作组 | FXP v2 | FSX v3 | 迁移工作 |
 |---|---|---|---|
-| 包头 | `.FXP`，`FXP2`，format 3，ABI `0x0200`，512 B `fxp_manifest` | `.ftx1app`，`FXV3`，format 2，ABI `0x0300`，272 B `fsx_v3_app_header_t` | 提供中英文名称和摘要、`required_capabilities`、平台版本、可选 64×64 `ICO1` 图标；由 `sdk/tools/build_app.py` 打包。 |
+| 包头 | `.FXP`，`FXP2`，format 3，ABI `0x0200`，512 B `fxp_manifest` | `.ftx1app`，`FXV3`，format 2，ABI `0x0301`，272 B `fsx_v3_app_header_t` | 提供中英文名称和摘要、`required_capabilities`、平台版本、可选 64×64 `ICO1` 图标；由 `sdk/tools/build_app.py` 打包。 |
 | 入口与上下文 | `FXP_DECLARE_PLUGIN(main)`、`plugin_main(const struct fxp_v2_ctx *k)`；函数表由 `pump()` 驱动 | `app_main(const fsx_v3_ctx *k)`；各表带 `struct_size` 与 `version`，使用前检查 | 移除 v2 入口表和直接读写上下文的假设；循环中检查 `sys.exit_requested()`、`input.back_pending()`，并用 `time.delay_ticks()` 让出执行。 |
 | `gfx` | `acquire_back`、`present`、`fxp_surface` 绘图、点阵文本及 NEON 辅助函数 | `canvas_acquire` / `backbuffer`、`present`、`fill_rect`、`blit_rect`、抗锯齿图元和分页字库文本 | 选择缓存画布或直写 backbuffer；把表面对象改为 framebuffer 地址；重写没有直接对应的滤镜、色彩转换和缩放操作。 |
 | `fs` | 完整路径的 `fopen/fread/fwrite/fclose`、目录操作、remove/rename/mkdir/stat | 句柄式 `open/read/write/seek/close` 与目录 API | 迁移路径、错误码、长度返回值和目录缓冲区；一个 v3 应用同时最多打开一个文件，先关闭当前文件再打开下一个；v3 不提供 remove/rename/mkdir/stat。 |
@@ -66,7 +66,7 @@ TMPDIR="$PWD/tmp" python3 sdk/tools/build_app.py path/to/plugin_entry.c \
 
 > **For BD8DIN (SernRounder) or his agent. FSX maintainers do not modify FXP plugins; the plugin author performs the migration.**
 
-This checklist follows the upstream `src/fxp/plugins/` tree and `src/fxp/docs/FEATURES.md`. FSX v3 does not load FXP2 containers. v3 apps use the FXV3 container, ABI `0x0300`, and `.ftx1app` extension.
+This checklist follows the upstream `src/fxp/plugins/` tree and `src/fxp/docs/FEATURES.md`. FSX v3.1.0 (ABI `0x0301`, compatible with packages targeting `v3.0.1`+) includes migrated source ports for **CW Skimmer** (`apps/cw_skimmer/`) and **FT8 / FT4 / JS8** (`apps/ft8/`). FSX v3 does not load legacy FXP2 containers.
 
 ### Plugin inventory
 
@@ -83,7 +83,7 @@ This inventory follows the three directories under upstream `src/fxp/plugins/` p
 
 | Item / group | FXP v2 | FSX v3 | Migration work |
 |---|---|---|---|
-| Package header | `.FXP`, `FXP2`, format 3, ABI `0x0200`, 512-byte `fxp_manifest` | `.ftx1app`, `FXV3`, format 2, ABI `0x0300`, 272-byte `fsx_v3_app_header_t` | Add bilingual names/summaries, `required_capabilities`, platform version, and optional 64×64 `ICO1` icon; package with `sdk/tools/build_app.py`. |
+| Package header | `.FXP`, `FXP2`, format 3, ABI `0x0200`, 512-byte `fxp_manifest` | `.ftx1app`, `FXV3`, format 2, ABI `0x0301`, 272-byte `fsx_v3_app_header_t` | Add bilingual names/summaries, `required_capabilities`, platform version, and optional 64×64 `ICO1` icon; package with `sdk/tools/build_app.py`. |
 | Entry and context | `FXP_DECLARE_PLUGIN(main)`, `plugin_main(const struct fxp_v2_ctx *k)`; `pump()` drives the function table | `app_main(const fsx_v3_ctx *k)`; versioned tables with `struct_size` and `version` | Remove v2 entry/context assumptions; check `sys.exit_requested()` and `input.back_pending()` and yield with `time.delay_ticks()`. |
 | `gfx` | `acquire_back`, `present`, `fxp_surface` drawing, bitmap text, NEON helpers | `canvas_acquire` / `backbuffer`, `present`, `fill_rect`, `blit_rect`, antialiased primitives and paged-font text | Choose cached canvas or direct backbuffer; use framebuffer addresses instead of surface objects; replace operations without direct v3 equivalents. |
 | `fs` | Full-path `fopen/fread/fwrite/fclose`, directory operations, remove/rename/mkdir/stat | Handle-based `open/read/write/seek/close` and directory API | Port paths, error codes, lengths and directory buffers. A v3 app may keep one file open at a time; close before opening another. v3 has no remove/rename/mkdir/stat. |

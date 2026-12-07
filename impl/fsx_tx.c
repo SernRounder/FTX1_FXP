@@ -9,6 +9,7 @@
 #define FSX_DATA   __attribute__((used, section(".stub_data_ext")))
 #define FSX_RODATA __attribute__((used))
 #define FSX_NOINL  __attribute__((noinline))
+#define FSX_COLD   __attribute__((noinline, section(".second_code")))
 #define CALL(type, addr) ((type)(uintptr_t)(addr))
 
 #define REG8(addr)  (*(volatile uint8_t *)(uintptr_t)(addr))
@@ -184,11 +185,6 @@ static void tx_init_once(void)
     mem_zero_b(&g_tx_rt, (uint32_t)sizeof(g_tx_rt));
     g_tx_rt.s.sample_rate_hz = 16000u;
     g_tx_rt.tx_swr_limit = 300u;
-    g_tx_rt.s.tx_power_tenths = 100u;
-    g_tx_rt.s.cw_wpm = 20u;
-    g_tx_rt.s.vdd_deci_volts = 120u;
-    g_tx_rt.s.swr_x100 = 100u;
-    g_tx_rt.s.filter_hz = 2400u;
     g_tx_rt.prev_us = CALL(uint32_t (*)(void), STOCK_TIME_US)();
     STORE(&g_tx_rt.magic, FSX_TX_MAGIC);
 }
@@ -215,12 +211,12 @@ static uint32_t tx_time_now_ms(void)
     return now;
 }
 
-static int bcd2bin(uint8_t v)
+static FSX_COLD int bcd2bin(uint8_t v)
 {
     return (int)(((v >> 4) & 0x0Fu) * 10u + (v & 0x0Fu));
 }
 
-static uint64_t ymd_hms_to_unix_s(int32_t y, int32_t m, int32_t d,
+static FSX_COLD uint64_t ymd_hms_to_unix_s(int32_t y, int32_t m, int32_t d,
                                   int32_t hh, int32_t mm, int32_t ss)
 {
     int32_t yr = y - (m <= 2);
@@ -237,7 +233,7 @@ static uint64_t ymd_hms_to_unix_s(int32_t y, int32_t m, int32_t d,
            (uint64_t)(uint32_t)ss;
 }
 
-static void sync_rtc_anchor(int force)
+static FSX_COLD void sync_rtc_anchor(int force)
 {
     const uint32_t now_ms = tx_time_now_ms();
     if (!force && LOAD(&g_tx_rt.utc_anchored) &&
@@ -282,7 +278,7 @@ static void sync_rtc_anchor(int force)
     }
 }
 
-static int32_t utc_get_sync(fsx_v3_time_sync_t *out)
+static FSX_COLD int32_t utc_get_sync(fsx_v3_time_sync_t *out)
 {
     if (!out)
         return FSX_V3_E_INVALID;
@@ -321,7 +317,7 @@ static int32_t utc_get_sync(fsx_v3_time_sync_t *out)
     return FSX_V3_OK;
 }
 
-static int32_t utc_adjust_ms(int32_t delta_ms)
+static FSX_COLD int32_t utc_adjust_ms(int32_t delta_ms)
 {
     tx_init_once();
     uint32_t s = g_tx_rt.utc_seq + 1u;
@@ -522,7 +518,7 @@ static void send_link_pkt(uint8_t op, uint8_t b3, uint32_t w4_7, uint8_t b8)
     send_link_pkt_raw(pkt);
 }
 
-static void send_link_cat6(uint8_t op, const char *p6)
+static FSX_COLD void send_link_cat6(uint8_t op, const char *p6)
 {
     uint8_t pkt[FSX_LINK_BYTES];
     pkt[0] = FSX_LINK_COMMAND;
@@ -535,8 +531,32 @@ static void send_link_cat6(uint8_t op, const char *p6)
 
 /* ---- Direct Audio DMA Ring & TX Lease PA Fuse -------------------------- */
 
+static const uint8_t uart_tx_reset_sig[12] FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x00u,0x10u,0xA0u,0xE3u,0xBCu,0x47u,0x1Fu,0xE5u};
+static const uint8_t scope_cb_sig[12]      FSX_RODATA = {0x00u,0x10u,0xA0u,0xE1u,0xC0u,0x01u,0x9Fu,0xE5u,0xE2u,0x7Du,0x01u,0xEAu};
+static const uint8_t uart_tx_commit_sig[12]FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x00u,0x50u,0xA0u,0xE1u,0x54u,0x40u,0x9Fu,0xE5u};
+static const uint8_t sta_alm_sig[12]       FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x00u,0x50u,0xB0u,0xE1u,0x03u,0x00u,0x00u,0x0Au};
+
+static int rom_sig_match(uintptr_t addr, const uint8_t sig[12])
+{
+    const volatile uint8_t *p = (const volatile uint8_t *)addr;
+    for (uint32_t i = 0u; i < 12u; ++i) {
+        if (p[i] != sig[i])
+            return 0;
+    }
+    return 1;
+}
+
+static void uart_tx_reset_if_valid(void)
+{
+    if (rom_sig_match(STOCK_UART_TX_RESET, uart_tx_reset_sig))
+        CALL(void (*)(void), STOCK_UART_TX_RESET)();
+}
+
 uint32_t fsx_tx_link_ready(void)
 {
+    if (!rom_sig_match(0x604C1A1Cu, uart_tx_commit_sig) ||
+        !rom_sig_match(0x6047A748u, sta_alm_sig))
+        return 0u;
     return (g_tx_rt.magic == FSX_TX_MAGIC &&
             g_tx_rt.link_active_mode != 0u &&
             (LOAD(&g_tx_rt.mode_report) & FSX_LINK_MODE_MASK) == FSX_LINK_MODE_FXP) ? 1u : 0u;
@@ -560,7 +580,7 @@ static void tx_dma_reset(void)
     g_tx_rt.s.tx_prev_samp = 0;
 }
 
-static int32_t audio_rx_ring_enable(uint32_t enabled)
+static FSX_COLD int32_t audio_rx_ring_enable(uint32_t enabled)
 {
     tx_init_once();
     if (enabled != 0u) {
@@ -575,7 +595,7 @@ static int32_t audio_rx_ring_enable(uint32_t enabled)
     return FSX_V3_OK;
 }
 
-static int32_t audio_tx_available(void)
+static FSX_COLD int32_t audio_tx_available(void)
 {
     tx_init_once();
     if (!fsx_is_ad_safe() || !fsx_host_sd_is_mounted() ||
@@ -589,7 +609,7 @@ static int32_t audio_tx_available(void)
     return (g_tx_rt.rf_status == 0u || LOAD(&g_tx_rt.s.tx_phase) == FSX_LINK_IDLE) ? 1 : 0;
 }
 
-static void send_tx_start_pkt(void)
+static FSX_COLD void send_tx_start_pkt(void)
 {
     uint32_t sec = (g_tx_rt.tx_lease_ms + 999u) / 1000u;
     if (sec == 0u) sec = 15u;
@@ -606,7 +626,7 @@ static void send_tx_start_pkt(void)
     send_link_pkt(FSX_OP_TX_START, rev_mode, g_tx_rt.s.link_token, (uint8_t)sec);
 }
 
-static int32_t audio_tx_start(const fsx_v3_tx_params_t *params, uint32_t *out_token)
+static FSX_COLD int32_t audio_tx_start(const fsx_v3_tx_params_t *params, uint32_t *out_token)
 {
     if (!audio_tx_available())
         return FSX_V3_E_BUSY;
@@ -619,7 +639,10 @@ static int32_t audio_tx_start(const fsx_v3_tx_params_t *params, uint32_t *out_to
     g_tx_rt.tx_started_by_us = 1u;
     STORE(&g_tx_rt.s.tx_closing, 0u);
     g_tx_rt.tx_hang_ms = params ? params->hang_ms : 0u;
-    g_tx_rt.tx_lease_ms = (params && params->max_lease_ms) ? params->max_lease_ms : 30000u;
+    uint32_t lease_ms = (params && params->max_lease_ms) ? params->max_lease_ms : 30000u;
+    if (lease_ms > 30000u)
+        lease_ms = 30000u;
+    g_tx_rt.tx_lease_ms = lease_ms;
     g_tx_rt.tx_swr_limit = (params && params->max_swr_x100) ? params->max_swr_x100 : 300u;
     g_tx_rt.tx_ptt_lead_ms = (params && params->ptt_lead_ms) ? params->ptt_lead_ms : 40u;
     uint64_t target_utc = params ? params->target_utc_us : 0ull;
@@ -639,7 +662,7 @@ static int32_t audio_tx_start(const fsx_v3_tx_params_t *params, uint32_t *out_to
     return FSX_V3_OK;
 }
 
-static int submit_tx_frame(const int16_t *pcm, uint32_t samples)
+static FSX_COLD int submit_tx_frame(const int16_t *pcm, uint32_t samples)
 {
     if (!fsx_is_ad_safe())
         return 0;
@@ -658,7 +681,7 @@ static int submit_tx_frame(const int16_t *pcm, uint32_t samples)
     return 1;
 }
 
-static uint32_t push_tx_pcm_16k(const int16_t *pcm_16k, uint32_t samples)
+static FSX_COLD uint32_t push_tx_pcm_16k(const int16_t *pcm_16k, uint32_t samples)
 {
     if (!fsx_is_ad_safe())
         return 0u;
@@ -695,7 +718,7 @@ static void begin_tx_stop_drain(void)
         send_link_pkt(FSX_OP_TX_STOP, 0u, g_tx_rt.s.link_token, 0u);
 }
 
-static int32_t audio_tx_end(void)
+static FSX_COLD int32_t audio_tx_end(void)
 {
     const uint8_t st = LOAD(&g_tx_rt.s.tx_lease_state);
     if (st == FSX_V3_TX_ARMED || st == FSX_V3_TX_REQUESTING || LOAD(&g_tx_rt.s.tx_fault))
@@ -705,22 +728,22 @@ static int32_t audio_tx_end(void)
     return FSX_V3_OK;
 }
 
-static void audio_tx_abort(void)
+static FSX_COLD void audio_tx_abort(void)
 {
     begin_tx_stop_drain();
 }
 
-static int32_t audio_tx_state(void)
+static FSX_COLD int32_t audio_tx_state(void)
 {
     return LOAD(&g_tx_rt.s.tx_fault) ? FSX_V3_TX_FAULT : (int32_t)LOAD(&g_tx_rt.s.tx_lease_state);
 }
 
-static int32_t audio_tx_fault_reason(void)
+static FSX_COLD int32_t audio_tx_fault_reason(void)
 {
     return (int32_t)LOAD(&g_tx_rt.s.tx_fault);
 }
 
-static int32_t audio_tx_clear_fault(void)
+static FSX_COLD int32_t audio_tx_clear_fault(void)
 {
     if (LOAD(&g_tx_rt.s.tx_lease_state) != FSX_V3_TX_IDLE)
         return FSX_V3_E_BUSY;
@@ -856,10 +879,15 @@ static FSX_NOINL void fsx_tx_service(void)
 
 /* ---- V3.0.1 Scope Control, Beep & Unified ASCII CAT RPC --------------- */
 
-static int32_t scope_rx_enable(uint32_t enabled)
+static FSX_COLD int32_t scope_rx_enable(uint32_t enabled)
 {
     tx_init_once();
     if (enabled != 0u) {
+        if (!rom_sig_match(0x60461394u, scope_cb_sig)) {
+            STORE(&fsx_scope_enabled, 0u);
+            STORE(&g_tx_rt.s.scope_enabled, 0u);
+            return FSX_V3_E_UNSUPPORTED;
+        }
         if (!fsx_is_ad_safe())
             return FSX_V3_E_BUSY;
         STORE(&g_tx_rt.s.scope_rd, LOAD(&g_tx_rt.s.scope_wr));
@@ -872,7 +900,7 @@ static int32_t scope_rx_enable(uint32_t enabled)
     return FSX_V3_OK;
 }
 
-static int32_t beep_send(uint32_t type)
+static FSX_COLD int32_t beep_send(uint32_t type)
 {
     tx_init_once();
     if (!fsx_tx_link_ready())
@@ -885,7 +913,7 @@ static int32_t beep_send(uint32_t type)
     return FSX_V3_OK;
 }
 
-static int parse_dec_u32(const char *s, uint32_t n, uint32_t *out)
+static FSX_COLD int parse_dec_u32(const char *s, uint32_t n, uint32_t *out)
 {
     uint32_t v = 0u;
     for (uint32_t i = 0u; i < n; ++i) {
@@ -897,7 +925,7 @@ static int parse_dec_u32(const char *s, uint32_t n, uint32_t *out)
     return 1;
 }
 
-static void cat_update_local_cache(const char *cmd, uint32_t len)
+static FSX_COLD void cat_update_local_cache(const char *cmd, uint32_t len)
 {
     const uint8_t c0 = ascii_upper((uint8_t)cmd[0]);
     const uint8_t c1 = ascii_upper((uint8_t)cmd[1]);
@@ -931,7 +959,7 @@ static void cat_update_local_cache(const char *cmd, uint32_t len)
     }
 }
 
-static int32_t cat_rpc(const char *cmd, char *resp, uint32_t resp_cap, uint32_t timeout_ms)
+static FSX_COLD int32_t cat_rpc(const char *cmd, char *resp, uint32_t resp_cap, uint32_t timeout_ms)
 {
     if (!cmd)
         return FSX_V3_E_INVALID;
@@ -1071,7 +1099,31 @@ void fsx_tx_force_stop_all(void)
     fsx_link_pump();
 }
 
-void fsx_tx_enter_mode(void)
+/* BACK may close an app dialog while receiving; stop only TX/CW/SWR and preserve RX ring. */
+void fsx_tx_stop_for_back(void)
+{
+    if (g_tx_rt.magic != FSX_TX_MAGIC)
+        return;
+    const uint8_t lease = LOAD(&g_tx_rt.s.tx_lease_state);
+    if (lease == FSX_V3_TX_REQUESTING || lease == FSX_V3_TX_KEYED ||
+        lease == FSX_V3_TX_HANG)
+        begin_tx_stop_drain();
+    if (g_tx_rt.s.cw_tx_queued != 0u) {
+        g_tx_rt.s.cw_tx_queued = 0u;
+        send_link_pkt(FSX_OP_CW_CTRL, FSX_CW_SUB_ABORT, 0u, 0u);
+    }
+    if (g_tx_rt.s.swr_open != 0u || g_tx_rt.s.swr_owned != 0u) {
+        g_tx_rt.s.swr_open = 0u;
+        g_tx_rt.s.swr_owned = 0u;
+        g_tx_rt.s.swr_closing = 1u;
+        g_tx_rt.s.swr_closing_until_ms = tx_time_now_ms() + 1000u;
+        send_link_pkt(FSX_OP_SWR_CTRL, 3u, 0u, 0u);
+        send_link_pkt(FSX_OP_SWR_CTRL, 0u, 0u, 0u);
+    }
+    fsx_link_pump();
+}
+
+void FSX_COLD fsx_tx_enter_mode(void)
 {
     tx_init_once();
     tx_dma_reset();
@@ -1091,6 +1143,8 @@ void fsx_tx_enter_mode(void)
     g_tx_rt.tx_started_by_us = 0u;
     g_tx_rt.s.cw_tx_queued = 0u;
     g_tx_rt.s.swr_owned = 0u;
+    g_tx_rt.s.my_call[0] = '\0';
+    g_tx_rt.s.telemetry_valid_mask = 0u;
     g_tx_rt.ui_tid = REG8(STOCK_NORTI_CURR_TID);
     g_tx_rt.uart_busy_tracking = 0u;
     STORE(&g_tx_rt.dimmer_wake_needed, 0u);
@@ -1107,7 +1161,7 @@ void fsx_tx_leave_mode(void)
         return;
     /* Never leave a permanently wedged stock UART TX state behind when returning to stock UI. */
     if (REG8(0x607C02BDu) != 0u && REG8(0x607C02BFu) >= 3u && REG8(0x607C02C4u) == 0u)
-        CALL(void (*)(void), STOCK_UART_TX_RESET)();
+        uart_tx_reset_if_valid();
     fsx_tx_force_stop_all();
     g_tx_rt.link_active_mode = 0u;
     STORE(&g_tx_rt.mode_report, 0u);
@@ -1141,7 +1195,7 @@ static void fsx_uart_tx_health_check(uint32_t now)
     const uint32_t stuck_ms = now - g_tx_rt.uart_busy_since_ms;
     const uint32_t main_age_ms = (g_tx_rt.tx_status_ms != 0u) ? (now - g_tx_rt.tx_status_ms) : 99999u;
     if (stuck_ms >= 1500u && main_age_ms < 1000u && REG8(0x607C02C4u) == 0u) {
-        CALL(void (*)(void), STOCK_UART_TX_RESET)();
+        uart_tx_reset_if_valid();
         g_tx_rt.uart_busy_tracking = 0u;
     }
 }
@@ -1347,6 +1401,8 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
             len = (uint32_t)sizeof(g_tx_rt.s.my_call) - 1u;
         mem_copy_b(g_tx_rt.s.my_call, packet + STOCK_CALL_OFFSET, len);
         g_tx_rt.s.my_call[len] = '\0';
+        if (len != 0u)
+            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_CALL;
     }
 
     uint32_t frx = 0u, ftx = 0u, fa = 0u, fb = 0u;
@@ -1357,6 +1413,7 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
     g_tx_rt.s.vfo_a_hz = fa ? bswap32_u(fa) : bswap32_u(frx);
     g_tx_rt.s.tx_freq_hz = bswap32_u(ftx);
     g_tx_rt.s.vfo_b_hz = bswap32_u(fb);
+    g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_TX_FREQ;
     g_tx_rt.s.s_meter_raw = packet[30];
     if (length > STOCK_VFO_FOCUS) {
         g_tx_rt.s.mode_a_raw = packet[STOCK_VFO_MODE] & 0x1Fu;
@@ -1396,10 +1453,12 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
     const uint8_t flags = packet[FSX_LINK_MODE_FLAGS_OFFSET];
 
     g_tx_rt.s.spa_present = (flags & FSX_LINK_SPA) ? 1u : 0u;
+    g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_SPA;
     if ((pwr_or_telem & FSX_TELEM_EXT_BIT) == 0u) {
         if (pwr_or_telem <= 100u) {
             g_tx_rt.s.tx_power_tenths = (uint16_t)(g_tx_rt.s.spa_present
                                                    ? (pwr_or_telem * 10u) : pwr_or_telem);
+            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_POWER;
         } else if (pwr_or_telem >= FSX_TELEM_PO_BASE && pwr_or_telem <= FSX_TELEM_PO_MAX) {
             if (tx_leds != 0u && (!g_tx_rt.po_meter_native ||
                                   (uint32_t)(now - g_tx_rt.po_meter_ms) > TX_METER_HOLD_MS)) {
@@ -1416,9 +1475,10 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
     } else {
         uint8_t ch = (pwr_or_telem >> FSX_TELEM_CH_SHIFT) & FSX_TELEM_CH_MASK;
         uint8_t v5 = pwr_or_telem & FSX_TELEM_VAL_MASK;
-        if (ch == FSX_TELEM_CH_ALC)
+        if (ch == FSX_TELEM_CH_ALC) {
             g_tx_rt.s.alc_percent = (uint8_t)((v5 * 100u) / 31u);
-        else if (ch == FSX_TELEM_CH_SWR) {
+            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_ALC;
+        } else if (ch == FSX_TELEM_CH_SWR) {
             /* Calibrated FTX-1 SWR curve (matches stock meter & FXP v2.2 swr_level_to_x100). */
             uint32_t raw = (uint32_t)v5 << 3;
             uint32_t s = (raw <= 4u) ? 0u : ((raw >= 240u) ? 180u : (1u + ((raw - 4u) * 179u) / 236u));
@@ -1438,11 +1498,16 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
                 }
             }
             g_tx_rt.s.swr_x100 = swr;
+            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_SWR;
         }
-        else if (ch == FSX_TELEM_CH_CW_WPM)
+        else if (ch == FSX_TELEM_CH_CW_WPM) {
             g_tx_rt.s.cw_wpm = (uint8_t)(v5 * 2u);
-        else
+            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_CW_WPM;
+        }
+        else {
             g_tx_rt.s.vdd_deci_volts = (uint8_t)(70u + v5 * 3u);
+            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_VDD;
+        }
     }
 
     if (flags & FSX_LINK_MODE_TAG) {

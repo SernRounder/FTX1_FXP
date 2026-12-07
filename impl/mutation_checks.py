@@ -1,0 +1,856 @@
+#!/usr/bin/env python3
+"""Inject test-harness faults and require the selected regression test to fail."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import resource
+import shutil
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+TARGETS = {
+    "root-register": (
+        "test_fsx_r9.FSXR9FullTests.test_14_r4_root_sleep_return_replays_original_ldr_and_preserves_regs",
+        "root-sleep-return register corruption",
+    ),
+    "swap-byte": (
+        "test_fsx_r9.FSXR9FullTests.test_55_t7_1_swap_roundtrip_entry0_0x60443ae8",
+        "one-byte SWAP-region corruption",
+    ),
+    "nor-write": (
+        "test_dmrdiag.DMRDiagTests.test_02_desktop_launch_render_back_and_nor_safety",
+        "NOR erase/write stub call",
+    ),
+    "ram-write": (
+        "test_fsx_r9.FSXR9FullTests.test_54_root_and_restore_ram_write_watch",
+        "write outside the audited RAM whitelist",
+    ),
+    "app-file-leak": (
+        "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_app_screenshot_request_writes_bmp_in_r9_vfs",
+        "keep .ftx1app open across v3 app execution",
+    ),
+    "demo3-screenshot-deadlock": (
+        "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_demo3_desktop_screenshot_button_writes_bmp_and_returns_on_back",
+        "hold resource_lock across g_host->screenshot_request in DEMO3",
+    ),
+    "v3-sem-leak": (
+        "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_fsx_reentry_preserves_kernel_sem_across_22_cycles",
+        "zero host fsx_v3_kernel_sem_id before FSX module reload so bounded cre_sem exhausts",
+    ),
+    "freqhud-visible-draw": (
+        "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_freqhud_multiframe_no_alternation_and_within_fb_budget",
+        "restore pre-fix FREQHUD static backbuffer selection across flips (draw into visible FB)",
+    ),
+    "dmrdiag-visible-draw": (
+        "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_dmrdiag_multiframe_no_alternation_and_no_visible_draw",
+        "restore pre-fix DMRDIAG stale backbuffer reuse across flips (draw into visible FB)",
+    ),
+    "contract-f1-missed-unmount": (
+        "test_contract_probes.ContractProbeTests.test_contract_F1_sd_removed_during_app_returns_to_desktop",
+        "drop the simulated card-removal callback during app execution",
+    ),
+    "contract-r4-stale-lease": (
+        "test_contract_probes.ContractProbeTests.test_contract_R4_lease_release_invalidates_token",
+        "invert the stale-token check in the lease probe app",
+    ),
+    "contract-r5-pool-budget": (
+        "test_contract_probes.ContractProbeTests.test_contract_R5_pool_exhaustion_returns_null_and_recovers_on_exit",
+        "stop pool allocation before exhausting the 64 KiB block budget",
+    ),
+    "contract-r2-task-signature": (
+        "test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit",
+        "disable checked task-service compatibility in an isolated firmware copy",
+    ),
+    "contract-b15-a2": (
+        "test_batch1_regressions.Batch1RegressionTests.test_contract_A2_protected_system_files_reject_write",
+        "disable protected-file write rejection in an isolated firmware copy",
+    ),
+    "contract-b15-a8": (
+        "test_batch1_regressions.Batch1RegressionTests.test_contract_A8_audio_null_and_overflow_are_rejected",
+        "remove the NULL audio-buffer guard in an isolated firmware copy",
+    ),
+    "contract-b15-f5": (
+        "test_batch1_regressions.Batch1RegressionTests.test_contract_F5_sd_pull_io_errors",
+        "remove SD-mounted checks from read/write in an isolated firmware copy",
+    ),
+    "contract-b15-p1": (
+        "test_batch1_regressions.Batch1RegressionTests.test_contract_P1_launch_magic_rejection_is_logged",
+        "disable launch-rejection logging in an isolated firmware copy",
+    ),
+    "v31-app-return-stop": (
+        "test_v31_contract.V31ControlledTransmitTests.test_v31_app_return_stops_tx_after_keyed_probe",
+        "delete the post-app-return TX force-stop call and rebuild",
+    ),
+    "v31-back-soft-stop": (
+        "test_v31_contract.V31ControlledTransmitTests.test_v31_back_soft_hang_has_stop_barrier",
+        "delete the BACK soft-hang reentry TX force-stop call and rebuild",
+    ),
+    "v31-sd-pull-stop": (
+        "test_v31_contract.V31ControlledTransmitTests.test_v31_sd_back_hang_and_poweroff_stops",
+        "delete the SD-pull TX force-stop call and rebuild",
+    ),
+    "v31-shutdown-stop": (
+        "test_v31_contract.V31ControlledTransmitTests.test_v31_shutdown_stops_keyed_tx",
+        "delete the shutdown TX force-stop call and rebuild",
+    ),
+    "v31-return-radio-stop": (
+        "test_v31_contract.V31ControlledTransmitTests.test_v31_return_radio_stops_keyed_tx",
+        "delete the return-to-radio TX force-stop call and rebuild",
+    ),
+    "v31-module-missing-stop": (
+        "test_v31_contract.V31ControlledTransmitTests.test_v31_module_missing_stops_keyed_tx",
+        "delete the missing-module TX force-stop call and rebuild",
+    ),
+    "v31a-fs-multiopen": (
+        "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_filesystem_multiopen_mutations_and_font_suspend_resume",
+        "restore the one-app-file limit and require the two-handle probe to catch it",
+    ),
+    "v31a-input-reserved": (
+        "test_v31a_contract.V31AContractTests.test_v31a_input_rtos_radio_back_and_lease",
+        "allow an app to pass through reserved BACK/POWER keys",
+    ),
+    "v31a-rtos-flag-reuse": (
+        "test_v31a_contract.V31AContractTests.test_v31a_input_rtos_radio_back_and_lease",
+        "leave deleted event-flag bits set when a pool slot is reused",
+    ),
+    "v31a-back-events": (
+        "test_v31a_contract.V31AContractTests.test_v31a_input_rtos_radio_back_and_lease",
+        "ignore the app-declared short-BACK event mode",
+    ),
+    "v31a-back-stop-scope": (
+        "test_v31a_contract.V31AContractTests.test_back_stops_tx_without_disabling_handled_back_receive",
+        "restore unconditional BACK force-stop and require the receive-ring probe to catch it",
+    ),
+    "v31a-back-long-not-delivered": (
+        "test_v31a_contract.V31AContractTests.test_handles_back_long_press_not_delivered_after_exit",
+        "queue BACK LONG_PRESS for a HANDLES_BACK app and require the exit-drain probe to catch it",
+    ),
+    "v31a-radio-unknown-zero": (
+        "test_v31a_contract.V31AContractTests.test_v31a_input_rtos_radio_back_and_lease",
+        "reintroduce a fabricated filter value before a valid status frame",
+    ),
+    "v31a-lease-cap": (
+        "test_v31a_contract.V31AContractTests.test_v31a_input_rtos_radio_back_and_lease",
+        "remove both 30-second platform lease caps",
+    ),
+    "v31b-sync-exit-wakeup": (
+        "test_v31a_contract.V31AContractTests.test_v31b_sync_exit_wakes_blocked_waiters_without_reboot",
+        "omit release_all_sync_waiters before task join on app exit",
+    ),
+    "w2a-rom-sig-guard": (
+        "test_v31a_contract.V31AContractTests.test_rom_sig_mismatch_degrades_safely",
+        "bypass ROM signature guard before calling STOCK_UART_TX_RESET",
+    ),
+    "w2c-fake-defaults": (
+        "test_v31_contract.V31ControlledTransmitTests.test_v31_app_return_stops_tx_after_keyed_probe",
+        "restore fabricated cw_pitch=900 and filter=2400 defaults in radio.get_state_ex",
+    ),
+    "w2d-exit-resource-recovery": (
+        "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_exit_without_close_recovers_font_and_icons",
+        "skip suspend_file and desktop_recover_resources on app exit",
+    ),
+    "w2e-mkdir-existing-protected": (
+        "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_protected_dir_succeeds_without_log",
+        "restore protected-directory rejection in api_fs_mkdir even when the directory already exists",
+    ),
+    "u2-scan-limit": (
+        "test_fsx_r9.FSXR9FullTests.test_63_u2_scan_limits_sorting_and_header_only_reads",
+        "reduce the registered application limit from 40 to 39",
+    ),
+    "u2-icon-chunk": (
+        "test_fsx_r9.FSXR9FullTests.test_64_u2_page_icon_cache_is_chunked_bounded_and_evictable",
+        "raise the lazy icon read chunk above the 512 B per-step budget",
+    ),
+    "u2-launch-last": (
+        "test_fsx_r9.FSXR9FullTests.test_65_u2_launches_the_40th_sorted_app_after_paging",
+        "reduce the registered application limit so sorted entry 40 is unreachable",
+    ),
+    "u2-case-sort-sensitive": (
+        "test_fsx_r9.FSXR9FullTests.test_66_u2_mixed_case_sort_and_truncation_boundary",
+        "make the U2 filename comparator case-sensitive",
+    ),
+    "u3-page-roundtrip": (
+        "test_fsx_r9.FSXR9FullTests.test_71_u3_secondary_cache_serves_11_and_40_app_page_roundtrips",
+        "skip the secondary-to-primary RGB565 page-cache copy",
+    ),
+    "u3-blank-placeholder": (
+        "test_fsx_r9.FSXR9FullTests.test_72_u3_unloaded_app_slots_render_blank_placeholders",
+        "draw the default icon while a page icon is still loading",
+    ),
+    "u3-app-handoff": (
+        "test_fsx_r9.FSXR9FullTests.test_73_u3_app_pool_handoff_invalidates_secondary_and_keeps_primary",
+        "keep secondary cache entries valid while handing FB1 to an app",
+    ),
+    "u3-secondary-refill": (
+        "test_fsx_r9.FSXR9FullTests.test_74_u3_secondary_refills_in_background_with_512_byte_reads",
+        "raise the background icon refill chunk above 512 B",
+    ),
+    "u4-secondary-present": (
+        "test_fsx_r9.FSXR9FullTests.test_75_u4_11_and_40_app_page_flip_presents_one_complete_frame",
+        "present the page again for each secondary-to-primary cache copy",
+    ),
+    "u4-fast-dial": (
+        "test_fsx_r9.FSXR9FullTests.test_76_u4_fast_func_dial_delta_presents_only_the_last_page",
+        "discard the accumulated FUNC dial delta and advance only one page",
+    ),
+    "u4-full-icon-redraw": (
+        "test_fsx_r9.FSXR9FullTests.test_77_u4_background_icon_refill_changes_only_its_grid_cell",
+        "redraw and present the full launcher after a single icon refill",
+    ),
+    "u5-no-icon-default": (
+        "test_fsx_r9.FSXR9FullTests.test_80_u5_missing_icon_defaults_and_failures_commit_locally",
+        "render a blank placeholder for an app with no icon",
+    ),
+}
+
+FIRMWARE_MUTATIONS = {
+    "contract-r2-task-signature", "contract-b15-a2", "contract-b15-a8",
+    "contract-b15-f5", "contract-b15-p1",
+    "v31-app-return-stop", "v31-back-soft-stop", "v31-sd-pull-stop",
+    "v31-shutdown-stop", "v31-return-radio-stop", "v31-module-missing-stop",
+    "v31a-fs-multiopen", "v31a-input-reserved", "v31a-rtos-flag-reuse",
+    "v31a-back-events", "v31a-back-stop-scope", "v31a-back-long-not-delivered",
+    "v31a-radio-unknown-zero", "v31a-lease-cap",
+    "v31b-sync-exit-wakeup", "w2a-rom-sig-guard", "w2c-fake-defaults",
+    "w2d-exit-resource-recovery", "w2e-mkdir-existing-protected",
+    "u2-scan-limit", "u2-icon-chunk", "u2-launch-last", "u2-case-sort-sensitive",
+    "u3-page-roundtrip", "u3-blank-placeholder", "u3-app-handoff", "u3-secondary-refill",
+    "u4-secondary-present", "u4-fast-dial", "u4-full-icon-redraw",
+    "u5-no-icon-default",
+}
+
+EXPECTED_ASSERTIONS = {
+    "root-register": "self.assertEqual(m.mu.reg_read(UC_ARM_REG_R1), 0x22222222)",
+    "swap-byte": "self.assertEqual(bytes(m.mu.mem_read(B0_START, B0_SIZE)), p_b0)",
+    "nor-write": "DMRDIAG must never issue NOR erase/write services",
+    "ram-write": "FSX wrote outside SWAP-covered regions:",
+    "app-file-leak": "'FSX00001.BMP' not found in {}",
+    "demo3-screenshot-deadlock": "Deadlock: twai_sem",
+    "v3-sem-leak": "platform must retain its single resource-lock semaphore across FSX re-entry",
+    "freqhud-visible-draw": "directly to visible FB before flip",
+    "dmrdiag-visible-draw": "directly to visible FB before flip",
+    "contract-f1-missed-unmount": "the SD card must be removed while the app is active",
+    "contract-r4-stale-lease": "LEASE.TXT",
+    "contract-r5-pool-budget": "one more 64 KiB allocation after exhaustion must return NULL",
+}
+
+
+def _install_mutation(name: str):
+    if name == "contract-f1-missed-unmount":
+        import test_contract_probes as probes
+        original = probes.run_r9_desktop_lifecycle
+        triggered = {"value": False}
+
+        def omit_unmount(machine, package, filename, **kwargs):
+            triggered["value"] = True
+            kwargs.pop("on_delay_extra", None)
+            return original(machine, package, filename, **kwargs)
+
+        probes.run_r9_desktop_lifecycle = omit_unmount
+        return lambda: setattr(probes, "run_r9_desktop_lifecycle", original), triggered
+
+    if name == "contract-r4-stale-lease":
+        import test_contract_probes as probes
+        original = probes._build_inline_v3_pkg
+        triggered = {"value": False}
+
+        def invert_stale_release(build_dir, slug, c_src, **kwargs):
+            if slug == "lease_release":
+                needle = "if (k->mem.release(token) == FSX_V3_OK) return -4;"
+                if needle in c_src:
+                    triggered["value"] = True
+                    c_src = c_src.replace(needle,
+                                          "if (k->mem.release(token) != FSX_V3_OK) return -4;")
+            return original(build_dir, slug, c_src, **kwargs)
+
+        probes._build_inline_v3_pkg = invert_stale_release
+        return lambda: setattr(probes, "_build_inline_v3_pkg", original), triggered
+
+    if name == "contract-r5-pool-budget":
+        import test_contract_probes as probes
+        original = probes._build_inline_v3_pkg
+        triggered = {"value": False}
+
+        def cap_pool(build_dir, slug, c_src, **kwargs):
+            if slug == "pool_exhaustion":
+                needle = "n < 128"
+                if needle in c_src:
+                    triggered["value"] = True
+                    c_src = c_src.replace(needle, "n < 1", 1)
+            return original(build_dir, slug, c_src, **kwargs)
+
+        probes._build_inline_v3_pkg = cap_pool
+        return lambda: setattr(probes, "_build_inline_v3_pkg", original), triggered
+
+    if name == "root-register":
+        import test_fsx_r9 as fsx
+        from unicorn import UC_HOOK_CODE
+        from unicorn.arm_const import UC_ARM_REG_R1
+
+        original_init = fsx.R9Machine.__init__
+        triggered = {"value": False}
+
+        def mutated_init(self, *args, **kwargs):
+            original_init(self, *args, **kwargs)
+
+            def corrupt_return_register(uc, _address, _size, _user_data):
+                triggered["value"] = True
+                uc.reg_write(UC_ARM_REG_R1, 0xDEADBEEF)
+
+            self.mu.hook_add(UC_HOOK_CODE, corrupt_return_register,
+                             begin=0x60443B18, end=0x60443B18)
+
+        fsx.R9Machine.__init__ = mutated_init
+        return lambda: setattr(fsx.R9Machine, "__init__", original_init), triggered
+
+    if name == "swap-byte":
+        import test_fsx_r9 as fsx
+        original = fsx.R9Machine._on_code
+        triggered = {"value": False}
+
+        def corrupt_restored_byte(self, uc, address, size, user_data):
+            original(self, uc, address, size, user_data)
+            if (address == fsx.STOCK_ROOT_TARGET and not triggered["value"]
+                    and any(event[0] == "read" and event[1] == "SWAP.BIN"
+                            for event in self.io_events)):
+                current = uc.mem_read(fsx.B0_START, 1)[0]
+                uc.mem_write(fsx.B0_START, bytes((current ^ 1,)))
+                triggered["value"] = True
+
+        fsx.R9Machine._on_code = corrupt_restored_byte
+        return lambda: setattr(fsx.R9Machine, "_on_code", original), triggered
+
+    if name == "nor-write":
+        import test_dmrdiag as dmr
+        original = dmr.run_r9_desktop_lifecycle
+        triggered = {"value": False}
+
+        def call_nor_stub(machine, *args, **kwargs):
+            result = original(machine, *args, **kwargs)
+            machine.nor_erase_write_calls.append(0x6040580C)
+            triggered["value"] = True
+            return result
+
+        dmr.run_r9_desktop_lifecycle = call_nor_stub
+        return lambda: setattr(dmr, "run_r9_desktop_lifecycle", original), triggered
+
+    if name == "ram-write":
+        import test_fsx_r9 as fsx
+        from unicorn.arm_const import UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_R0, UC_ARM_REG_R1
+        original = fsx.R9Machine.run_from_root_hook
+        triggered = {"value": False}
+
+        def emit_forbidden_store(self, *args, **kwargs):
+            if not triggered["value"]:
+                code = 0x60FF0100
+                self.mu.mem_write(code, bytes.fromhex("000081E51EFF2FE1"))
+                self.mu.reg_write(UC_ARM_REG_CPSR, 0x1F)
+                self.mu.reg_write(UC_ARM_REG_LR, fsx.SENTINEL_RET)
+                self.mu.reg_write(UC_ARM_REG_R0, 0xBAD0C0DE)
+                self.mu.reg_write(UC_ARM_REG_R1, 0x60400000)
+                self.mu.emu_start(code, fsx.SENTINEL_RET, count=8)
+                triggered["value"] = True
+            original(self, *args, **kwargs)
+
+        fsx.R9Machine.run_from_root_hook = emit_forbidden_store
+        return lambda: setattr(fsx.R9Machine, "run_from_root_hook", original), triggered
+
+    if name == "app-file-leak":
+        import test_fsx_r9 as fsx
+        from unicorn.arm_const import UC_ARM_REG_R0
+        original = fsx.R9Machine._on_code
+        triggered = {"value": False}
+
+        def leak_app_handle_on_close(self, uc, address, size, user_data):
+            if address == fsx.FAT_FCLOSE and not self.dir_open:
+                fd = uc.reg_read(UC_ARM_REG_R0)
+                key = self.file_key_by_fd.get(fd, "").upper()
+                entry = self.open_files.get(fd)
+                if entry is not None and key.endswith((".FXA", ".FTX1APP")) and entry[3] > 272:
+                    triggered["value"] = True
+                    self.fclose_calls += 1
+                    self._ret(0)
+                    return
+            original(self, uc, address, size, user_data)
+
+        fsx.R9Machine._on_code = leak_app_handle_on_close
+        return lambda: setattr(fsx.R9Machine, "_on_code", original), triggered
+
+    if name == "demo3-screenshot-deadlock":
+        import test_fsx_r9 as fsx
+        from elf32 import Elf32
+        from unicorn import UC_HOOK_CODE
+
+        module_elf = HERE.parent / "tmp" / "build-zh" / "fsx_v3_module.elf"
+        if not module_elf.is_file():
+            module_elf = HERE.parent / "tmp" / "build-en" / "fsx_v3_module.elf"
+        mod_syms = Elf32(module_elf).symbols()
+        shot_addr = mod_syms["api_gfx_screenshot"] & ~1
+        sem_var = mod_syms["g_resource_sem"]
+        original_init = fsx.R9Machine.__init__
+        triggered = {"value": False}
+
+        def mutated_init(self, *args, **kwargs):
+            original_init(self, *args, **kwargs)
+
+            def hold_lock(_uc, _addr, _size, _ud):
+                sem_id = self.read_u32(sem_var)
+                tracker = self._norti_sem_tracker
+                if sem_id in tracker.sems and int(tracker.sems[sem_id]["count"]) > 0:
+                    tracker.sems[sem_id]["count"] = int(tracker.sems[sem_id]["count"]) - 1
+                    tracker.sems[sem_id]["last_acquire_lr"] = shot_addr
+                    triggered["value"] = True
+
+            self.mu.hook_add(UC_HOOK_CODE, hold_lock, begin=shot_addr, end=shot_addr)
+
+        fsx.R9Machine.__init__ = mutated_init
+        return lambda: setattr(fsx.R9Machine, "__init__", original_init), triggered
+
+    if name == "v3-sem-leak":
+        import test_fsx_r9 as fsx
+        from unicorn import UC_HOOK_CODE
+        original_init = fsx.R9Machine.__init__
+        triggered = {"value": False}
+
+        def mutated_init(self, *args, **kwargs):
+            original_init(self, *args, **kwargs)
+            sem_holder_addr = self.syms["fsx_v3_kernel_sem_id"]
+            load_mod_addr = self.syms["load_v3_font_module"] & ~1
+
+            def drop_sem_on_reload(_uc, _addr, _size, _ud):
+                self.write_u32(sem_holder_addr, 0)
+                triggered["value"] = True
+
+            self.mu.hook_add(UC_HOOK_CODE, drop_sem_on_reload,
+                             begin=load_mod_addr, end=load_mod_addr)
+
+        fsx.R9Machine.__init__ = mutated_init
+        return lambda: setattr(fsx.R9Machine, "__init__", original_init), triggered
+
+    if name in ("freqhud-visible-draw", "dmrdiag-visible-draw"):
+        import test_fsx_r9 as fsx
+        from unicorn import UC_HOOK_CODE
+        original_init = fsx.R9Machine.__init__
+        triggered = {"value": False}
+        deny_offscreen = (name == "freqhud-visible-draw")
+
+        def mutated_init(self, *args, **kwargs):
+            original_init(self, *args, **kwargs)
+            offscreen_addr = self.syms["api_get_offscreen_fb"] & ~1
+            back_addr = self.syms["api_get_back_fb"] & ~1
+            v3_present_addr = self.syms["v3_present_canvas"] & ~1
+            state = {"presents": 0, "latched_fb": None}
+
+            def count_present(_uc, _addr, _size, _ud):
+                if self.read_u32(self.syms["fsx"] + 0x124):
+                    state["presents"] += 1
+
+            def force_zero_offscreen(_uc, _addr, _size, _ud):
+                if self.read_u32(self.syms["fsx"] + 0x124):
+                    self._ret(0)
+
+            def force_stale_back(_uc, _addr, _size, _ud):
+                if not self.read_u32(self.syms["fsx"] + 0x124):
+                    return
+                if state["latched_fb"] is None:
+                    cur_front = self.read_u32(fsx.GR2_SHADOW_PTR)
+                    state["latched_fb"] = fsx.FB3_ADDR if cur_front == fsx.FB0_ADDR else fsx.FB0_ADDR
+                if state["presents"] >= 1:
+                    triggered["value"] = True
+                    self._ret(state["latched_fb"])
+
+            self.mu.hook_add(UC_HOOK_CODE, count_present, begin=v3_present_addr, end=v3_present_addr)
+            if deny_offscreen:
+                self.mu.hook_add(UC_HOOK_CODE, force_zero_offscreen, begin=offscreen_addr, end=offscreen_addr)
+            self.mu.hook_add(UC_HOOK_CODE, force_stale_back, begin=back_addr, end=back_addr)
+
+        fsx.R9Machine.__init__ = mutated_init
+        return lambda: setattr(fsx.R9Machine, "__init__", original_init), triggered
+
+    raise ValueError(f"unknown mutation: {name}")
+
+
+def _run_mutation(name: str) -> dict[str, object]:
+    if name in FIRMWARE_MUTATIONS:
+        return _run_firmware_mutation(name)
+    case, description = TARGETS[name]
+    restore, triggered = _install_mutation(name)
+    try:
+        suite = unittest.defaultTestLoader.loadTestsFromName(case)
+        result = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(suite)
+    finally:
+        restore()
+
+    trace = "\n".join(text for _test, text in result.failures + result.errors)
+    caught = (not result.wasSuccessful() and triggered["value"]
+              and EXPECTED_ASSERTIONS[name] in trace)
+    record = {
+        "mutation": name,
+        "description": description,
+        "case": case,
+        "injected": triggered["value"],
+        "caught": caught,
+        "failure_excerpt": trace[-1200:],
+    }
+    print("MUTATION_RESULT " + json.dumps(record, sort_keys=True), flush=True)
+    return record
+
+
+def _set_memory_limit() -> None:
+    limit = 16_000_000 * 1024
+    resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
+
+
+def _replace_once(path: Path, old: str, new: str, *, count: int = 1) -> None:
+    source = path.read_text(encoding="utf-8")
+    found = source.count(old)
+    if found < count:
+        raise RuntimeError(f"{path}: expected at least {count} mutation sites, found {found}")
+    source = source.replace(old, new, count)
+    path.write_text(source, encoding="utf-8")
+
+
+def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
+    module = copy_root / "impl" / "fsx_v3_module.c"
+    fsx = copy_root / "impl" / "fsx.c"
+    if name == "contract-r2-task-signature":
+        _replace_once(module,
+                      "return v3_equal((const volatile uint8_t *)(uintptr_t)(V3_NORTI_BASE + V3_ROM_CREATE), create_sig) &&",
+                      "return 0u && v3_equal((const volatile uint8_t *)(uintptr_t)(V3_NORTI_BASE + V3_ROM_CREATE), create_sig) &&")
+    elif name == "contract-b15-a2":
+        _replace_once(module,
+                      "v3_is_protected_system_path(win_path) || v3_is_protected_mutation_path(win_path)",
+                      "(v3_is_protected_system_path(win_path) && 0u) || "
+                      "(v3_is_protected_mutation_path(win_path) && 0u)")
+    elif name == "contract-b15-a8":
+        _replace_once(fsx, "if (!dst_buf || max_samples == 0u || max_samples > 0x7FFFFFFFu ||",
+                      "if (max_samples == 0u || max_samples > 0x7FFFFFFFu ||")
+    elif name == "contract-b15-f5":
+        _replace_once(module, "g_legacy->sd_is_mounted && g_legacy->sd_is_mounted() == 0u", "0u", count=5)
+    elif name == "contract-b15-p1":
+        # Batch 2a moved the launcher (and record_launch_failure) into the shell module.
+        _replace_once(copy_root / "impl" / "fsx_shell.c",
+                      "    set_reject_reason_ex(plugins[idx].filename, detail, 1u);",
+                      "    set_reject_reason_ex(plugins[idx].filename, detail, 0u);")
+    elif name.startswith("v31-"):
+        shell = copy_root / "impl" / "fsx_shell.c"
+        tx = copy_root / "impl" / "fsx_tx.c"
+        if name == "v31-app-return-stop":
+            _replace_once(shell,
+                          "    g_shost->audiocap_disarm();\n    if (g_shost->tx_ops && g_shost->tx_ops->force_stop_all)\n        g_shost->tx_ops->force_stop_all();",
+                          "    g_shost->audiocap_disarm();")
+        elif name == "v31-back-soft-stop":
+            _replace_once(shell,
+                          "    g_shost->init_stack_canary();\n    (void)g_shost->close_all_plugin_fds();\n    g_shost->audiocap_disarm();\n    if (g_shost->tx_ops && g_shost->tx_ops->force_stop_all)\n        g_shost->tx_ops->force_stop_all();",
+                          "    g_shost->init_stack_canary();\n    (void)g_shost->close_all_plugin_fds();\n    g_shost->audiocap_disarm();")
+        elif name == "v31-sd-pull-stop":
+            _replace_once(tx,
+                          "        if (lease != FSX_V3_TX_IDLE || g_tx_rt.s.cw_tx_queued ||\n            g_tx_rt.s.swr_owned || LOAD(&fsx_rx_ring_enabled) || LOAD(&fsx_scope_enabled))\n            fsx_tx_force_stop_all();",
+                          "        if (lease != FSX_V3_TX_IDLE || g_tx_rt.s.cw_tx_queued ||\n            g_tx_rt.s.swr_owned || LOAD(&fsx_rx_ring_enabled) || LOAD(&fsx_scope_enabled))\n            (void)0;")
+        else:
+            _replace_once(tx, "    fsx_tx_force_stop_all();\n    g_tx_rt.link_active_mode = 0u;",
+                          "    g_tx_rt.link_active_mode = 0u;")
+    elif name.startswith("v31a-"):
+        if name == "v31a-fs-multiopen":
+            _replace_once(module,
+                          "if (index >= V3_MAX_FILES || open_files >= 2u)",
+                          "if (index >= V3_MAX_FILES || open_files >= 1u)")
+        elif name == "v31a-input-reserved":
+            _replace_once(fsx,
+                          "            if (code == KEY_BACK) {",
+                          "            if (code == KEY_BACK && (fsx_key_passthrough_mask & (1u << 10u)) == 0u) {")
+        elif name == "v31a-rtos-flag-reuse":
+            _replace_once(module,
+                          "(void)rom_clr_flg((uint32_t)g_flgs[index].flgid, 0u);\n    if (init_ptn != 0u)",
+                          "(void)0;\n    if (init_ptn != 0u)")
+            _replace_once(module,
+                          "    (void)rom_clr_flg((uint32_t)g_flgs[i].flgid, 0u);\n    resource_unlock();",
+                          "    (void)0;\n    resource_unlock();")
+        elif name == "v31a-back-events":
+            _replace_once(fsx, "fsx_back_mode = (mode != 0u) ? 1u : 0u;",
+                          "fsx_back_mode = (mode != 0u) ? 0u : 0u;")
+        elif name == "v31a-back-stop-scope":
+            _replace_once(fsx, "fsx_tx_stop_for_back();", "fsx_tx_force_stop_all();")
+        elif name == "v31a-back-long-not-delivered":
+            _replace_once(
+                fsx,
+                "                        /* Heartbeat advanced: not a hard hang; force exit grace path. */\n"
+                "                        fsx_back_pending = 1u;\n"
+                "                        fsx_back_grace_ticks = 0u;",
+                "                        /* Heartbeat advanced: not a hard hang; force exit grace path. */\n"
+                "                        push_key_ring(code, subtype);\n"
+                "                        fsx_back_pending = 1u;\n"
+                "                        fsx_back_grace_ticks = 0u;",
+            )
+        elif name == "v31a-radio-unknown-zero":
+            _replace_once(module,
+                          "    if (!live_valid)\n        return FSX_V3_OK;",
+                          "    if (!live_valid) {\n        out->filter_hz = 2400u;\n        return FSX_V3_OK;\n    }")
+        elif name == "v31a-lease-cap":
+            _replace_once(module,
+                          "if (clamped.max_lease_ms == 0u || clamped.max_lease_ms > 30000u)",
+                          "if (clamped.max_lease_ms == 0u)")
+            _replace_once(copy_root / "impl" / "fsx_tx.c",
+                          "if (lease_ms > 30000u)",
+                          "if (0u && lease_ms > 30000u)")
+    elif name == "v31b-sync-exit-wakeup":
+        _replace_once(module,
+                      "static void release_all_sync_waiters(void)\n{\n    if (!g_rom_sync_ok)\n        return;",
+                      "static void release_all_sync_waiters(void)\n{\n    if (1 || !g_rom_sync_ok)\n        return;")
+    elif name == "w2a-rom-sig-guard":
+        _replace_once(copy_root / "impl" / "fsx_tx.c",
+                      "if (rom_sig_match(STOCK_UART_TX_RESET, uart_tx_reset_sig))",
+                      "if (1 || rom_sig_match(STOCK_UART_TX_RESET, uart_tx_reset_sig))")
+    elif name == "w2c-fake-defaults":
+        _replace_once(module,
+                      "    out->my_grid[0] = '\\0';\n",
+                      "    out->my_grid[0] = '\\0';\n"
+                      "    out->cw_pitch_hz = 900u;\n"
+                      "    out->filter_hz = 2400u;\n")
+    elif name == "w2d-exit-resource-recovery":
+        _replace_once(copy_root / "impl" / "fsx_shell.c",
+                      "if (fs && fs->struct_size >= offsetof(fsx_v3_font_service_t, suspend_file) + sizeof(fs->suspend_file) &&\n"
+                      "        fs->suspend_file)\n"
+                      "        (void)fs->suspend_file();",
+                      "(void)0;")
+        _replace_once(copy_root / "impl" / "fsx_shell.c",
+                      "desktop_recover_resources();",
+                      "(void)0;")
+        _replace_once(copy_root / "impl" / "fsx_v3_module.c",
+                      "(void)fsx_v3_font_suspend_file_locked();",
+                      "(void)0;")
+    elif name == "w2e-mkdir-existing-protected":
+        _replace_once(module,
+                      "    if (g_legacy && g_legacy->sd_opendir && g_legacy->sd_closedir) {\n"
+                      "        void *dp = g_legacy->sd_opendir(win_path);\n"
+                      "        if (dp) {\n"
+                      "            (void)g_legacy->sd_closedir(dp);\n"
+                      "            g_fs_last_error = FSX_V3_OK;\n"
+                      "            resource_unlock();\n"
+                      "            return FSX_V3_OK;\n"
+                      "        }\n"
+                      "    }\n",
+                      "    /* mutated: reject already-existing protected dirs */\n")
+    elif name.startswith(("u2-", "u3-", "u4-", "u5-")):
+        shell = copy_root / "impl" / "fsx_shell.c"
+        abi = copy_root / "impl" / "fsx_shell_abi.h"
+        if name in ("u2-scan-limit", "u2-launch-last"):
+            _replace_once(abi, "#define MAX_PLUGINS         40u",
+                          "#define MAX_PLUGINS         39u")
+        elif name == "u2-icon-chunk":
+            _replace_once(shell, "#define ICON_PREFETCH_CHUNK_BYTES 512u",
+                          "#define ICON_PREFETCH_CHUNK_BYTES 1024u")
+        elif name == "u2-case-sort-sensitive":
+            _replace_once(shell,
+                          "        char la = sh_ascii_tolower(*pa);\n"
+                          "        char lb = sh_ascii_tolower(*pb);",
+                          "        char la = *pa;\n"
+                          "        char lb = *pb;")
+        elif name == "u3-page-roundtrip":
+            _replace_once(shell,
+                          "    sh_copy_bytes((uint8_t *)icon_rgb_ptr(slot), (const volatile uint8_t *)src,\n"
+                          "                  FXA_ICON_PIXELS * 2u);",
+                          "    (void)src; /* injected: omit RGB565 primary-cache copy */")
+        elif name == "u3-blank-placeholder":
+            _replace_once(shell,
+                          "        draw_icon_placeholder(target, dx, dy, sz);",
+                          "                draw_default_icon(target, dx, dy, sz, idx, is_pressed ? 215u : 255u);")
+        elif name == "u3-app-handoff":
+            _replace_once(shell, "        icon_secondary_valid[i] = 0u;",
+                          "        icon_secondary_valid[i] = 1u;")
+        elif name == "u3-secondary-refill":
+            _replace_once(shell, "#define ICON_PREFETCH_CHUNK_BYTES 512u",
+                          "#define ICON_PREFETCH_CHUNK_BYTES 1024u")
+        elif name == "u4-secondary-present":
+            _replace_once(shell,
+                          "                icon_primary_copy_from_secondary(idx);\n"
+                          "                /* Secondary pixels were already drawn on the page; this copy is invisible. */\n"
+                          "                return 0u;",
+                          "                icon_primary_copy_from_secondary(idx);\n"
+                          "                /* injected: redraw after cache copy */\n"
+                          "                return ICON_PREFETCH_FULL_REDRAW;")
+        elif name == "u4-fast-dial":
+            _replace_once(shell,
+                          "            int32_t next_page = (int32_t)g_shost->fsx->cur_page + page_delta;",
+                          "            int32_t next_page = (int32_t)g_shost->fsx->cur_page +\n"
+                          "                                ((page_delta > 0) ? 1 : -1);")
+        elif name == "u4-full-icon-redraw":
+            _replace_once(shell,
+                          "            render_and_present_launcher_icon(icon_ready_idx);",
+                          "            render_and_present_launcher(0u); /* injected full redraw */")
+        elif name == "u5-no-icon-default":
+            _replace_once(shell,
+                          "        draw_default_icon(target, dx, dy, sz, idx, is_pressed ? 215u : 255u);",
+                          "        draw_icon_placeholder(target, dx, dy, sz);")
+    else:
+        raise ValueError(f"unknown firmware mutation: {name}")
+
+
+def _run_firmware_mutation(name: str) -> dict[str, object]:
+    from v3_test_support import (
+        ensure_sq9pd_display_sfl,
+        resolve_fonts_dir,
+        resolve_stock_display_sfl,
+        resolve_zh_baseline_sfl,
+        resolve_zig,
+    )
+    case, description = TARGETS[name]
+    stock_sfl = resolve_stock_display_sfl(HERE.parent)
+    en_sfl = ensure_sq9pd_display_sfl(HERE.parent)
+    zh_sfl = resolve_zh_baseline_sfl(HERE.parent)
+    if stock_sfl is None or en_sfl is None or zh_sfl is None:
+        raise RuntimeError(
+            "Missing official/baseline DISPLAY SFL for firmware mutation; "
+            "set FSX_STOCK_BASELINE_SFL and FSX_ZH_BASELINE_SFL"
+        )
+    copy_root = HERE.parent / "tmp" / "mutation-checks" / name
+    if copy_root.exists():
+        shutil.rmtree(copy_root)
+    shutil.copytree(HERE.parent, copy_root,
+                    ignore=shutil.ignore_patterns("tmp", "out", "__pycache__", ".git", "release-root"))
+    stock_dst = copy_root / "apps" / "tmp" / "sq9pd-v35" / "FTX-1_DISPLAY_V0110.SFL"
+    stock_dst.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(en_sfl, stock_dst)
+    (copy_root / "tmp").mkdir(exist_ok=True)
+    _mutate_firmware_copy(name, copy_root)
+
+    env = os.environ.copy()
+    env["TMPDIR"] = str(copy_root / "tmp")
+    env["FSX_TMP_BUILD_ROOT"] = str(copy_root / "tmp")
+    env.setdefault("FSX_FXP_ROOT", str(copy_root / "release-inputs" / "vendor" / "fxp"))
+    zig = resolve_zig(HERE.parent)
+    if zig is not None:
+        env.setdefault("FXP_ZIG", str(zig))
+    if not env.get("FXP_RX_TOOLCHAIN"):
+        rx_gcc = shutil.which("rx-elf-gcc")
+        if rx_gcc:
+            env["FXP_RX_TOOLCHAIN"] = str(Path(rx_gcc).resolve().parent)
+    fonts_dir = resolve_fonts_dir(HERE.parent)
+    if fonts_dir is not None:
+        env.setdefault("FSX_FONTS_DIR", str(fonts_dir))
+    env["FSX_STOCK_BASELINE_SFL"] = str(stock_sfl.resolve())
+    env["FSX_ZH_BASELINE_SFL"] = str(zh_sfl.resolve())
+    env["FSX_EN_BASELINE_SFL"] = str(stock_dst)
+    env["PYTHONPATH"] = os.pathsep.join((str(copy_root / "impl"), str(copy_root / "apps"),
+                                         env.get("PYTHONPATH", "")))
+    build_log = copy_root / "tmp" / "mutation-build.log"
+    py = sys.executable
+    with build_log.open("w", encoding="utf-8") as log:
+        build = subprocess.run(
+            [py, "-u", "impl/build_r9.py"],
+            cwd=copy_root, env=env, stdout=log, stderr=subprocess.STDOUT,
+            timeout=900, preexec_fn=_set_memory_limit,
+        )
+    if build.returncode != 0:
+        raise RuntimeError(f"mutated firmware build failed; see {build_log}")
+    proc = subprocess.run(
+        [py, "-m", "unittest", "-v", case],
+        cwd=copy_root / "impl", env=env, stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT, text=True, timeout=900, preexec_fn=_set_memory_limit,
+    )
+    output = proc.stdout
+    expected = {
+        "contract-r2-task-signature": "probe did not start",
+        "contract-b15-a2": "Expected all 12 checks",
+        "contract-b15-a8": "api_audiocap_arm(NULL) must return 0",
+        "contract-b15-f5": "Pull read must return",
+        "contract-b15-p1": "launch rejection must write FSX.LOG",
+        "v31-app-return-stop": "application return handler must force-stop TX",
+        "v31-back-soft-stop": "desktop soft-hang reentry must stop TX",
+        "v31-sd-pull-stop": "SD card removal path must force-stop active TX",
+        "v31-shutdown-stop": "shutdown: active TX must send TX_STOP",
+        "v31-return-radio-stop": "return-radio: active TX must send TX_STOP",
+        "v31-module-missing-stop": "module-missing: active TX must send TX_STOP",
+        "v31a-fs-multiopen": "v3.1 filesystem operations or font handle restoration failed",
+        "v31a-input-reserved": "reserved BACK key must never be bypassed to stock E0",
+        "v31a-rtos-flag-reuse": "app did not reach delay",
+        "v31a-back-events": "app-declared short BACK mode must be active while the app runs",
+        "v31a-back-stop-scope": "handled BACK must leave the receive ring enabled",
+        "v31a-back-long-not-delivered": "HANDLES_BACK app must not receive LONG_PRESS after exit",
+        "v31a-radio-unknown-zero": "app did not reach delay",
+        "v31a-lease-cap": "a requested 180 s lease must be capped at 30 s",
+        "v31b-sync-exit-wakeup": "sync exit wakeup must unblock waiters and return cleanly",
+        "w2a-rom-sig-guard": "mismatched ROM signature must skip STOCK_UART_TX_RESET",
+        "w2c-fake-defaults": "Unknown CW pitch must be zero until a valid source is available",
+        "w2d-exit-resource-recovery": "desktop exit recovery must reload current page icons synchronously",
+        "w2e-mkdir-existing-protected": "mkdir on already-existing protected dir must return FSX_V3_OK without deny log",
+        "u2-scan-limit": "U2 cap mismatch for 40 files",
+        "u2-icon-chunk": "A slow-card read step exceeded its 512 B frame budget.",
+        "u2-launch-last": "The shell launched an app other than sorted entry 40.",
+        "u2-case-sort-sensitive": "U2 filenames must be sorted case-insensitively.",
+        "u3-page-roundtrip": "Secondary-cached page icon had the wrong primary RGB565 pixels.",
+        "u3-blank-placeholder": "Unloaded app slots must use the blank placeholder.",
+        "u3-app-handoff": "Secondary icon valid bit survived app-pool handoff.",
+        "u3-secondary-refill": "A background secondary refill read exceeded 512 B.",
+        "u4-secondary-present": "must produce exactly one present.",
+        "u4-fast-dial": "The first presented frame was not the final page.",
+        "u4-full-icon-redraw": "Background icon completion must use the single-cell renderer.",
+        "u5-no-icon-default": "No-icon app must render default icon pixels in the first frame.",
+    }[name]
+    caught = proc.returncode != 0 and expected in output
+    record = {"mutation": name, "description": description, "case": case,
+              "injected": True, "caught": caught, "mutated_copy": str(copy_root),
+              "build_log": str(build_log), "failure_excerpt": output[-1200:]}
+    print("MUTATION_RESULT " + json.dumps(record, sort_keys=True), flush=True)
+    return record
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mutation", nargs="?", choices=(*TARGETS, "all"))
+    parser.add_argument("--result-file", type=Path)
+    parser.add_argument("--worker", choices=tuple(TARGETS), help=argparse.SUPPRESS)
+    args = parser.parse_args()
+
+    if args.worker:
+        result = _run_mutation(args.worker)
+        return 0 if result["caught"] else 1
+    if args.mutation is None:
+        parser.error("mutation must be one of the named checks or all")
+
+    names = list(TARGETS) if args.mutation == "all" else [args.mutation]
+    if args.mutation == "all":
+        results_by_name = {}
+        for batch_start in range(0, len(names), 2):
+            batch = names[batch_start:batch_start + 2]
+            children = {
+                name: subprocess.Popen(
+                    ["bash", "-c", "ulimit -v 16000000; exec \"$@\"", "mutation-ulimit",
+                     sys.executable, str(Path(__file__).resolve()), "--worker", name],
+                    cwd=HERE, env=os.environ.copy(), stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT, text=True,
+                )
+                for name in batch
+            }
+            for name in batch:
+                proc = children[name]
+                output, _ = proc.communicate()
+                print(output, end="")
+                record = None
+                for line in output.splitlines():
+                    if line.startswith("MUTATION_RESULT "):
+                        record = json.loads(line[len("MUTATION_RESULT "):])
+                if record is None:
+                    record = {"mutation": name, "description": TARGETS[name][1],
+                              "case": TARGETS[name][0], "injected": False, "caught": False,
+                              "failure_excerpt": f"worker exited {proc.returncode} without a result"}
+                results_by_name[name] = record
+        results = [results_by_name[name] for name in names]
+    else:
+        results = [_run_mutation(name) for name in names]
+    if args.result_file:
+        args.result_file.parent.mkdir(parents=True, exist_ok=True)
+        args.result_file.write_text(json.dumps(results, indent=2, sort_keys=True) + "\n",
+                                    encoding="utf-8")
+    return 0 if all(item["caught"] for item in results) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

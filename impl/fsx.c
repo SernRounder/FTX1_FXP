@@ -188,6 +188,8 @@ volatile uint32_t fsx_back_grace_ticks FSX_DATA = 0u;
 volatile uint32_t fsx_back_press_heartbeat FSX_DATA = 0u;
 volatile uint32_t fsx_platform_heartbeat FSX_DATA = 0u;
 volatile uint32_t fsx_last_heartbeat_cycles FSX_DATA = 0u;
+volatile uint32_t fsx_radio_update_ms FSX_DATA = 0u;
+volatile uint32_t fsx_radio_live_valid FSX_DATA = 0u;
 volatile uint32_t fsx_capture_pending FSX_DATA = 0u;
 volatile uint32_t fsx_capture_deferred_shown FSX_DATA = 0u;
 volatile uint32_t fsx_capture_toast_ticks FSX_DATA = 0u;
@@ -376,7 +378,31 @@ volatile uint32_t fsx_anim_io_stop_reason FSX_DATA = 0u;
 volatile uint32_t fsx_anim_io_budget_cycles FSX_DATA = 0u;
 volatile uint32_t fsx_anim_io_elapsed_cycles FSX_DATA = 0u;
 
-static void FSX_AUX detect_platform_language(void)
+static const uint8_t fat_mkdir_sig[12]  FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x00u,0x50u,0xA0u,0xE1u,0x87u,0x08u,0x00u,0xEBu};
+static const uint8_t fat_remove_sig[12] FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x00u,0x50u,0xA0u,0xE1u,0x70u,0x2Bu,0x00u,0xEBu};
+static const uint8_t fat_rename_sig[12] FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x01u,0x50u,0xA0u,0xE1u,0x00u,0x60u,0xA0u,0xE1u};
+static const uint8_t fat_move_sig[12]   FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x01u,0x50u,0xA0u,0xE1u,0x00u,0x60u,0xA0u,0xE1u};
+static const uint8_t fat_ftell_sig[12]  FSX_RODATA = {0x10u,0x40u,0x2Du,0xE9u,0x00u,0x40u,0xA0u,0xE1u,0xE5u,0x1Cu,0x00u,0xEBu};
+volatile uint32_t fsx_allow_rmdir FSX_DATA = 0u;
+
+static uint32_t FSX_AUX rom_sig_equal(uintptr_t addr, const uint8_t sig[12])
+{
+    const volatile uint8_t *p = (const volatile uint8_t *)addr;
+    for (uint32_t i = 0u; i < 12u; ++i) {
+        if (p[i] != sig[i])
+            return 0u;
+    }
+    return 1u;
+}
+
+static int32_t FSX_AUX verified_fat_ftell(void *fp)
+{
+    if (!rom_sig_equal(FAT_FTELL, fat_ftell_sig))
+        return -1;
+    return CALL(int32_t (*)(void *), FAT_FTELL)(fp);
+}
+
+static void FSX_COLD detect_platform_language(void)
 {
     static const uint8_t zh_sig[8] = {0x80u, 0xA1u, 0x80u, 0x7Cu, 0x9Fu, 0x46u, 0x9Fu, 0x35u};
     static const uint8_t en_sig[8] = {'E', 'X', 'T', 'E', 'N', 'S', 'I', 'O'};
@@ -417,7 +443,7 @@ extern uint8_t __fsx_second_start[];
 extern uint8_t __fsx_second_end[];
 
 static void FSX_AUX swap_anim_io_step(void);
-static void FSX_AUX swap_save_finalize_on_b1(void);
+static void FSX_COLD swap_save_finalize_on_b1(void);
 static void FSX_AUX clear_cold_code(void);
 static uint32_t FSX_AUX load_cold_code(void);
 static void FSX_AUX check_back_force_reenter(void);
@@ -611,7 +637,7 @@ static void FSX_AUX append_fsx_log(const char *level, const char *code,
     if (!fp)
         return;
     (void)CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, FSX_SEEK_END);
-    int32_t cur_sz = CALL(int32_t (*)(void *), FAT_FTELL)(fp);
+    int32_t cur_sz = verified_fat_ftell(fp);
     if (cur_sz >= 65536) {
         (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
         fp = CALL(void *(*)(const char *, const char *), FAT_FOPEN)(fsx_log_path, fopen_wb);
@@ -673,6 +699,7 @@ uint32_t FSX_EXT fsx_key_event(uint32_t code, uint32_t subtype)
             uint32_t anim_busy = (fsx.in_anim != 0u || fsx.swap_busy != 0u ||
                                   swap_ctx.anim_io_mode != 0u || fsx.in_poweroff != 0u) ? 1u : 0u;
             if (code == KEY_BACK) {
+                fsx_tx_stop_for_back();
                 if (anim_busy != 0u) {
                     fsx_back_pressed = 0u;
                 } else if (subtype == FSX_KEY_PRESS) {
@@ -883,7 +910,7 @@ static void FSX_EXT draw_emergency_text(uint32_t frame, uint32_t x, uint32_t y,
 static uint32_t FSX_AUX crc32_ieee(const uint8_t *data, uint32_t size);
 static void FSX_AUX copy_bytes(uint8_t *dst, const volatile uint8_t *src, uint32_t n);
 static void FSX_AUX delay_ticks(int32_t ticks);
-static void FSX_AUX load_sd_font_atlas(void);
+static void FSX_COLD load_sd_font_atlas(void);
 
 /* IEEE 802.3 CRC-32 (4-bit nibble table: 64 B rodata, ~4x faster SWAP CRC) */
 static uint32_t FSX_AUX crc32_update(uint32_t crc, const uint8_t *data, uint32_t size)
@@ -925,7 +952,7 @@ static void FSX_AUX gf2_matrix_square(uint32_t *square, const uint32_t *mat)
         square[n] = gf2_matrix_times(mat, mat[n]);
 }
 
-static uint32_t FSX_AUX crc32_combine(uint32_t crc1, uint32_t crc2, uint32_t len2)
+static uint32_t FSX_COLD crc32_combine(uint32_t crc1, uint32_t crc2, uint32_t len2)
 {
     uint32_t even[32];
     uint32_t odd[32];
@@ -986,7 +1013,7 @@ static uint32_t FSX_AUX load_cold_code(void)
     }
 
     uint32_t size_ok = CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, FSX_SEEK_END) == 0;
-    int32_t file_size = size_ok ? CALL(int32_t (*)(void *), FAT_FTELL)(fp) : -1;
+    int32_t file_size = size_ok ? verified_fat_ftell(fp) : -1;
     size_ok = file_size >= 0 && (uint32_t)file_size >= SWAP_MIN_FILE_BYTES;
     uint32_t ok = size_ok &&
         CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, (int32_t)COLD_META_OFFSET, FSX_SEEK_SET) == 0 &&
@@ -1035,7 +1062,7 @@ uint32_t FSX_EXT fsx_current_framebuffer(void)
     return 0u;
 }
 
-static uint32_t FSX_AUX select_gr2_framebuffer(uint32_t *src_out)
+static uint32_t FSX_COLD select_gr2_framebuffer(uint32_t *src_out)
 {
     uint32_t addr = *(const volatile uint32_t *)(uintptr_t)GR2_SHADOW_PTR;
     if (addr == FB0_ADDR || addr == FB3_ADDR) {
@@ -1053,7 +1080,7 @@ static uint32_t FSX_AUX select_gr2_framebuffer(uint32_t *src_out)
     return FB0_ADDR;
 }
 
-static void FSX_AUX clear_gr2_overlay(void);
+static void clear_gr2_overlay(void);
 
 static void FSX_AUX vdc_layer_disable(uint32_t layer)
 {
@@ -1081,7 +1108,7 @@ static void FSX_AUX vdc_commit_single_layer(void)
     fsx_layers_committed = 1u;
 }
 
-static void FSX_AUX vdc_enter_plugin_mode(void)
+static void FSX_COLD vdc_enter_plugin_mode(void)
 {
     fsx.gr1_front = swap_ctx.saved_gr1_front;
     fsx.gr1_back = swap_ctx.saved_gr1_back;
@@ -1099,7 +1126,7 @@ static void FSX_AUX vdc_enter_plugin_mode(void)
     fsx_splash_first_pending = 1u;
 }
 
-static void FSX_AUX vdc_begin_return_animation(void)
+static void FSX_COLD vdc_begin_return_animation(void)
 {
     fsx.desktop_visible = 0u;
     fsx.gr1_front = swap_ctx.saved_gr1_front;
@@ -1114,7 +1141,7 @@ static void FSX_AUX vdc_begin_return_animation(void)
     fsx.gr1_synced = 0u;
 }
 
-static void FSX_AUX vdc_restore_radio_layers(void)
+static void FSX_COLD vdc_restore_radio_layers(void)
 {
     fsx.desktop_visible = 0u;
     vdc_layer_enable(3u, 2u);
@@ -1126,7 +1153,7 @@ static void FSX_AUX vdc_restore_radio_layers(void)
     fsx_single_layer = 0u;
 }
 
-static void FSX_AUX clear_gr2_overlay(void)
+static void clear_gr2_overlay(void)
 {
     uint16_t clear = (fsx_single_layer != 0u) ? 0x0000u : COLOR_TRANSPARENT;
     uint32_t back = (fsx.gr2_frame == FB0_ADDR) ? FB3_ADDR : FB0_ADDR;
@@ -1176,7 +1203,7 @@ static void FSX_AUX flip_gr1_to_back(void)
     ++fsx.flip_count;
 }
 
-static void FSX_AUX present_splash_first_frame_if_ready(void)
+static void FSX_COLD present_splash_first_frame_if_ready(void)
 {
     /* saved GR2 back was saved synchronously; switching the display to it does
        not touch the still-saving GR2 front, so present it as soon as frame 0 is ready. */
@@ -1419,6 +1446,8 @@ static uint32_t FSX_AUX api_get_radio_state(fsx_radio_state_t *out)
     if (is_status_opcode(op)) {
         copy_bytes(radio_cache, live, RADIO_PAGE_SIZE);
         fsx.last_radio_opcode = op;
+        fsx_radio_update_ms = fsx.uptime_ticks * 10u;
+        fsx_radio_live_valid = 1u;
     }
     if (!out)
         return fsx.radio_cache_valid;
@@ -1440,6 +1469,16 @@ static uint32_t FSX_AUX api_get_radio_state(fsx_radio_state_t *out)
     out->sub_meter_raw = radio_cache[0xD0u];
     out->last_opcode = (uint8_t)fsx.last_radio_opcode;
     return out->valid;
+}
+
+static uint32_t FSX_AUX api_get_radio_update_ms(void)
+{
+    return fsx_radio_update_ms;
+}
+
+static uint32_t FSX_AUX api_get_radio_live_valid(void)
+{
+    return fsx_radio_live_valid;
 }
 
 /* --- Input & timing --- */
@@ -1958,9 +1997,9 @@ static int32_t FSX_COLD api_sd_closedir(void *dp)
     return rc;
 }
 
-static int32_t FSX_COLD api_sd_mkdir(const char *path)
+static int32_t FSX_AUX api_sd_mkdir(const char *path)
 {
-    if (!path || !api_sd_is_mounted())
+    if (!path || !api_sd_is_mounted() || !rom_sig_equal(FAT_MKDIR, fat_mkdir_sig))
         return -1;
     ++fsx_platform_heartbeat;
     return CALL(int32_t (*)(const char *), FAT_MKDIR)(path);
@@ -1968,10 +2007,26 @@ static int32_t FSX_COLD api_sd_mkdir(const char *path)
 
 static int32_t FSX_COLD api_sd_remove(const char *path)
 {
-    if (!path || !api_sd_is_mounted())
+    if (!path || !api_sd_is_mounted() || !rom_sig_equal(FAT_REMOVE, fat_remove_sig))
         return -1;
     ++fsx_platform_heartbeat;
     return CALL(int32_t (*)(const char *), FAT_REMOVE)(path);
+}
+
+static int32_t FSX_COLD api_sd_rmdir(const char *path)
+{
+    if (!path || !api_sd_is_mounted() || !rom_sig_equal(FAT_REMOVE, fat_remove_sig))
+        return -1;
+    ++fsx_platform_heartbeat;
+    fsx_allow_rmdir = 1u;
+    int32_t rc = CALL(int32_t (*)(const char *), FAT_REMOVE)(path);
+    fsx_allow_rmdir = 0u;
+    return rc;
+}
+
+static char FSX_COLD sd_ascii_tolower(char c)
+{
+    return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
 }
 
 static int32_t FSX_COLD api_sd_rename(const char *old_path, const char *new_path)
@@ -1979,7 +2034,47 @@ static int32_t FSX_COLD api_sd_rename(const char *old_path, const char *new_path
     if (!old_path || !new_path || !api_sd_is_mounted())
         return -1;
     ++fsx_platform_heartbeat;
-    return CALL(int32_t (*)(const char *, const char *), FAT_RENAME)(old_path, new_path);
+    const char *old_last = 0;
+    const char *new_sep = 0;
+    uint32_t has_path_sep = 0u;
+    for (const char *p = old_path; *p != '\0'; ++p) {
+        if (*p == '\\' || *p == '/')
+            old_last = p;
+    }
+    for (const char *p = new_path; *p != '\0'; ++p) {
+        if (*p == '\\' || *p == '/') {
+            new_sep = p;
+            has_path_sep = 1u;
+        } else if (*p == ':') {
+            has_path_sep = 1u;
+        }
+    }
+    if (has_path_sep == 0u) {
+        if (!rom_sig_equal(FAT_RENAME, fat_rename_sig))
+            return -1;
+        return CALL(int32_t (*)(const char *, const char *), FAT_RENAME)(old_path, new_path);
+    }
+    if (old_last && new_sep) {
+        uint32_t old_dir_len = (uint32_t)(old_last - old_path);
+        uint32_t new_dir_len = (uint32_t)(new_sep - new_path);
+        if (old_dir_len == new_dir_len) {
+            uint32_t same = 1u;
+            for (uint32_t i = 0u; i < old_dir_len; ++i) {
+                if (sd_ascii_tolower(old_path[i]) != sd_ascii_tolower(new_path[i])) {
+                    same = 0u;
+                    break;
+                }
+            }
+            if (same != 0u && new_sep[1] != '\0') {
+                if (!rom_sig_equal(FAT_RENAME, fat_rename_sig))
+                    return -1;
+                return CALL(int32_t (*)(const char *, const char *), FAT_RENAME)(old_path, new_sep + 1);
+            }
+        }
+    }
+    if (!rom_sig_equal(FAT_MOVE, fat_move_sig))
+        return -1;
+    return CALL(int32_t (*)(const char *, const char *), FAT_MOVE)(old_path, new_path);
 }
 
 static int32_t FSX_COLD api_sd_ftell(void *fp)
@@ -1988,7 +2083,7 @@ static int32_t FSX_COLD api_sd_ftell(void *fp)
         return -1;
     if (!fp || !api_sd_is_mounted())
         return -1;
-    return CALL(int32_t (*)(void *), FAT_FTELL)(fp);
+    return verified_fat_ftell(fp);
 }
 
 /* Read-only audio capture tap (IRQ4 @ 0x60445170) */
@@ -2331,7 +2426,7 @@ static uint32_t FSX_COLD file_size_and_rewind(void *fp, uint32_t *size_out)
 {
     if (!fp || !size_out || CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, 2) != 0)
         return 0u;
-    int32_t size = CALL(int32_t (*)(void *), FAT_FTELL)(fp);
+    int32_t size = verified_fat_ftell(fp);
     if (size < 0 || CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, 0) != 0)
         return 0u;
     *size_out = (uint32_t)size;
@@ -2501,7 +2596,7 @@ static uint32_t FSX_COLD anim_validate_file(void *fp, anim_header_t *hdr, anim_s
     uint32_t pixels;
     if (CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, FSX_SEEK_END) != 0)
         return 0u;
-    file_size = CALL(int32_t (*)(void *), FAT_FTELL)(fp);
+    file_size = verified_fat_ftell(fp);
     if (file_size < (int32_t)ANIM_HEADER_SIZE ||
         (uint32_t)file_size > ANIM_MAX_FILE_BYTES ||
         CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, FSX_SEEK_SET) != 0 ||
@@ -2858,7 +2953,7 @@ static void FSX_COLD run_exit_anim(void)
 
 /* --- Resident runtime & shell module loader (FSX.ftx1sys) --- */
 
-static uint32_t FSX_AUX v3_module_open_and_check_header(void **out_fp,
+static uint32_t FSX_COLD v3_module_open_and_check_header(void **out_fp,
                                                          fsx_v3_module_header_t *header)
 {
     fsx_v3_module_header_t check;
@@ -2898,7 +2993,7 @@ static uint32_t FSX_AUX v3_module_open_and_check_header(void **out_fp,
 }
 
 __attribute__((used))
-uint32_t FSX_AUX verify_v3_module_file(fsx_v3_module_header_t *out_header)
+uint32_t FSX_COLD verify_v3_module_file(fsx_v3_module_header_t *out_header)
 {
     fsx_v3_module_header_t header;
     uint8_t buffer[256];
@@ -3043,7 +3138,7 @@ static const fsx_api_t g_fsx_api_template FSX_RODATA = {
     .mem_regions        = api_mem_regions,
 };
 
-static void FSX_AUX init_api_tables(void)
+static void FSX_COLD init_api_tables(void)
 {
     copy_bytes((uint8_t *)&g_fsx_api_v2, (const volatile uint8_t *)&g_fsx_api_template, sizeof(fsx_api_t));
     g_fsx_api_v2.vfp_enabled = fsx.vfp_enabled;
@@ -3056,7 +3151,7 @@ static uint32_t FSX_COLD font_sd_io_allowed(void)
             (*(const volatile uint32_t *)(uintptr_t)FAT_MOUNT_FLAGS & 0xC0u) == 0xC0u) ? 1u : 0u;
 }
 
-static void FSX_AUX load_sd_font_atlas(void)
+static void FSX_COLD load_sd_font_atlas(void)
 {
     fsx.font_atlas_ok = 0u;
     launcher_font_prepared = 0u;
@@ -3143,9 +3238,12 @@ static const fsx_shell_host_t g_shell_host FSX_RODATA = {
     .sd_remove = api_sd_remove,
     .sd_rename = api_sd_rename,
     .sd_ftell = api_sd_ftell,
+    .get_radio_update_ms = api_get_radio_update_ms,
+    .get_radio_live_valid = api_get_radio_live_valid,
+    .sd_rmdir = api_sd_rmdir,
 };
 
-static uint32_t FSX_AUX load_v3_font_module(void)
+static uint32_t FSX_COLD load_v3_font_module(void)
 {
     fsx_v3_module_header_t header;
     fsx_v3_font_service_t *(*get_service)(void);
@@ -3405,7 +3503,7 @@ static void FSX_AUX swap_setup_region_layout(swap_header_t *h)
 }
 
 /* Phase 1 save on GR1_BACK temp stack: open SWAP.BIN ("r+b"), verify size, save B1 before touching B1! */
-static void FSX_AUX swap_save_begin_on_temp(void)
+static void FSX_COLD swap_save_begin_on_temp(void)
 {
     fsx.swap_ready = 0u;
     fsx.swap_busy = 1u;
@@ -3437,7 +3535,7 @@ static void FSX_AUX swap_save_begin_on_temp(void)
         (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
         return;
     }
-    int32_t fsz_s = CALL(int32_t (*)(void *), FAT_FTELL)(fp);
+    int32_t fsz_s = verified_fat_ftell(fp);
     if (fsz_s < (int32_t)SWAP_MIN_FILE_BYTES ||
         CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, (int32_t)SWAP_MIN_FILE_BYTES, FSX_SEEK_SET) != 0 ||
         CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp, 0, FSX_SEEK_SET) != 0) {
@@ -3497,7 +3595,7 @@ static void FSX_AUX swap_save_begin_on_temp(void)
 }
 
 /* Save only GR2 back synchronously before SPLASH can paint frame 0 into it. */
-static void FSX_AUX swap_save_finish_on_b1(void)
+static void FSX_COLD swap_save_finish_on_b1(void)
 {
     if (swap_ctx.save_open == 0u || !swap_ctx.fp) {
         swap_ctx.anim_io_mode = 0u;
@@ -3522,7 +3620,7 @@ static void FSX_AUX swap_save_finish_on_b1(void)
     swap_ctx.anim_io_mode = 1u;
 }
 
-static void FSX_AUX swap_save_finalize_on_b1(void)
+static void FSX_COLD swap_save_finalize_on_b1(void)
 {
     void *fp = swap_ctx.fp;
     if (swap_ctx.save_open == 0u || !fp) {
@@ -3647,6 +3745,8 @@ static void FSX_EXT swap_finish_restore_on_temp(void *fp)
     fsx.in_poweroff = 0u;
     fsx.return_radio_requested = 0u;
     fsx.radio_cache_valid = 0u;
+    fsx_radio_live_valid = 0u;
+    fsx_radio_update_ms = 0u;
     fsx.font_atlas_ok = 0u;
     fsx_splash_first_pending = 0u;
     fsx_exit_first_pending = 0u;
@@ -3852,7 +3952,7 @@ static void FSX_AUX show_cold_code_mismatch(uint32_t frame)
     (void)CALL(int32_t (*)(int32_t), FSX_DLY_TSK)(100);
 }
 
-static void FSX_AUX init_vfp_state_once(void)
+static void FSX_COLD init_vfp_state_once(void)
 {
     if (fsx_vfp_state.magic == FSX_VFP_MAGIC)
         return;
@@ -3885,6 +3985,8 @@ void FSX_EXT fsx_main(uint32_t frame, uint32_t entry_cpsr)
     fsx_platform_heartbeat = 0u;
     fsx_last_heartbeat_cycles = pmccntr_read();
     fsx_back_press_heartbeat = 0u;
+    fsx_radio_live_valid = 0u;
+    fsx_radio_update_ms = 0u;
     api_audiocap_disarm();
     fsx_key_ring_head = 0u;
     fsx_key_ring_tail = 0u;

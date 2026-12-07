@@ -6,8 +6,8 @@
 
 ## 插件迁移清单
 
-- [ ] [CW Skimmer / `plugins/cw/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#插件清单)：接收译码、音频 TX、CW 键控、BACK/退出清理。
-- [ ] [FT8 / FT4 / JS8 / `plugins/ft8/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#插件清单)：RX 环、UTC、时隙调度、取消、文件句柄管理。
+- [x] [CW Skimmer / `plugins/cw/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#插件清单)：已迁至 `apps/cw_skimmer/`（FSX v3.0.1 / ABI `0x0301`，双瀑布图、RX/TX、CW 键控、BACK/退出清理）。
+- [x] [FT8 / FT4 / JS8 / `plugins/ft8/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#插件清单)：已迁至 `apps/ft8/`（FSX v3.0.1 / ABI `0x0301`，RX 环、UTC、时隙调度、CAT RPC、JSC 词典生成器与主机端仿真）。
 - [ ] [SWR Scanner / `plugins/swr_scan/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#插件清单)：`tx.swr_*` 生命周期、调谐、CSV 与退出清理。
 - [ ] [Spectrum Modem 参考示例 / `examples/spectrum_modem/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#插件清单)：按需更新示例；此项不属于发布插件包。
 
@@ -30,11 +30,11 @@
 
 ## `main` 切换安排
 
-当前 `main` 仍是 FXP v2，v3 位于 `v3.0.0` 分支根目录。插件迁移和发布复核完成后，由 BD8DIN 决定并执行切换：
+当前 `main` 仍是 FXP v2，v3 位于 `v3.1.0` 分支根目录。插件迁移和发布复核完成后，由 BD8DIN 决定并执行切换：
 
-1. 选择保留历史的合并方式，将 `v3.0.0` 合入 `main`；或在 `main` 上提交一次保留提交历史的目录替换。
+1. 选择保留历史的合并方式，将 `v3.1.0` 合入 `main`；或在 `main` 上提交一次保留提交历史的目录替换。
 2. 合并前确认根目录的 README、许可证、`RELEASE-FILE-LIST.txt`、发布包和文档；确认原有 v2 历史可追溯。
-3. 合并后复核 `main` 与 `v3.0.0` 的差异及附件；是否在 `main` 上创建 `v3.x` 标签由 BD8DIN 决定。不要创建与 `v3.0.0` 分支同名的标签。
+3. 合并后复核 `main` 与 `v3.1.0` 的差异及附件；是否在 `main` 上创建 `v3.x` 标签由 BD8DIN 决定。不要创建与 `v3.1.0` 分支同名的标签。
 
 ## 需要与 FSX 维护方协调
 
@@ -53,8 +53,8 @@ See the [`FXP v2 to v3 plugin migration guide`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md
 
 ### Plugin migration list
 
-- [ ] [CW Skimmer / `plugins/cw/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#plugin-inventory): RX decoder, audio TX, CW keying, BACK/exit cleanup.
-- [ ] [FT8 / FT4 / JS8 / `plugins/ft8/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#plugin-inventory): RX ring, UTC, slot scheduling, cancellation, file-handle management.
+- [x] [CW Skimmer / `plugins/cw/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#plugin-inventory): migrated to `apps/cw_skimmer/` (FSX v3.0.1 / ABI `0x0301`, dual waterfall, RX/TX, CW keying, BACK/exit cleanup).
+- [x] [FT8 / FT4 / JS8 / `plugins/ft8/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#plugin-inventory): migrated to `apps/ft8/` (FSX v3.0.1 / ABI `0x0301`, RX ring, UTC, slot scheduling, CAT RPC, JSC dictionary builder, and host simulation).
 - [ ] [SWR Scanner / `plugins/swr_scan/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#plugin-inventory): `tx.swr_*` lifecycle, tuning, CSV, and exit cleanup.
 - [ ] [Spectrum Modem reference example / `examples/spectrum_modem/`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md#plugin-inventory): update as useful; this is not a release plugin package.
 
@@ -77,11 +77,11 @@ See the [`FXP v2 to v3 plugin migration guide`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md
 
 ### Plan for switching `main`
 
-`main` currently remains FXP v2; v3 is at the root of the `v3.0.0` branch. After plugin migration and release review, BD8DIN decides and performs the switch:
+`main` currently remains FXP v2; v3 is at the root of the `v3.1.0` branch. After plugin migration and release review, BD8DIN decides and performs the switch:
 
-1. Preserve history by merging `v3.0.0` into `main`, or make a history-preserving directory-replacement commit on `main`.
+1. Preserve history by merging `v3.1.0` into `main`, or make a history-preserving directory-replacement commit on `main`.
 2. Before merging, confirm the root README, license, `RELEASE-FILE-LIST.txt`, release packages, and docs; keep the original v2 history reachable.
-3. After merging, review the `main`/`v3.0.0` diff and attachments. BD8DIN decides whether to create a `v3.x` tag on `main`. Do not create a tag with the same name as the `v3.0.0` branch.
+3. After merging, review the `main`/`v3.1.0` diff and attachments. BD8DIN decides whether to create a `v3.x` tag on `main`. Do not create a tag with the same name as the `v3.1.0` branch.
 
 ### Items to coordinate with FSX maintainers
 

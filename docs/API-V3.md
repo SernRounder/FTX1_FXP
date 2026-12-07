@@ -4,7 +4,7 @@
 
 ## 入口与分派
 
-v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`、`input`、`time`、`mem`、`rtos`、`dsp`、`audio`、`radio`、`sys`、`tx`、`utc` 和 `scope` 等带版本操作组。每组均以 `struct_size` 和 `version` 开始，并在末尾预留 `reserved[]` 槽位以便后续小版本扩展；插件使用可选操作前必须检查两者。V3.0.1（ABI `0x0301`）采用原地修订布局，`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`；`tx` 表版本为 `FSX_V3_TX_API_VERSION == 4`。上下文自身还包含 `abi_version`、`struct_size`、能力位图、有效语言和平台版本（`0x00030001`）。[I]
+v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`、`input`、`time`、`mem`、`rtos`、`dsp`、`audio`、`radio`、`sys`、`tx`、`utc` 和 `scope` 等带版本操作组。每组均以 `struct_size` 和 `version` 开始，并在末尾预留 `reserved[]` 槽位以便后续小版本扩展；插件使用可选操作前必须检查两者。FSX v3.1.0（ABI `0x0301`）采用原地修订布局，`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`；`tx` 表版本为 `FSX_V3_TX_API_VERSION == 4`。上下文自身还包含 `abi_version`、`struct_size`、能力位图、有效语言和平台版本（`0x00030100`）。[I]
 
 应用仍使用 `.ftx1app` 扩展名。分派器先读取前四字节，再根据完整 magic 和 ABI 处理：
 
@@ -29,7 +29,7 @@ v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`�
 | 8 | u32 | `abi_version` | `0x0301` |
 | 12 | u32 | `flags` | bit 0 Thumb 入口、bit 1 固定加载、bit 2 受信任诊断；其他位拒绝 |
 | 16 | u64 | `required_capabilities` | 必须是实际提供能力的子集 |
-| 24 | u32 | `min_platform_version` | 必须 ≤ `0x00030001` |
+| 24 | u32 | `min_platform_version` | 必须 ≤ `0x00030100`（`0x00030001`/`0x00030000` 兼容） |
 | 28 | u32 | `load_addr` | 固定为 B0 `0x607E8B40`；不支持重定位记录 |
 | 32 | u32 | `entry_offset` | 必须指向代码映像内部 |
 | 36 | u32 | `code_offset` | 不小于 272；指向平坦代码/数据映像 |
@@ -62,10 +62,10 @@ v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`�
 
 ## 操作组
 
-| 操作组 | V3.0.1 契约 |
+| 操作组 | v3.1.0（ABI `0x0301`）契约 |
 |---|---|
 | `gfx` | 提供缓存画布获取/呈递、无缓存 backbuffer 地址、blit、填充/渐变/抗锯齿图元、文本和同步截图请求。应用取得画布后，`gfx.present()` 从 `0x607ED340`（`FXA_OFFSCREEN_B0_ADDR`）复制到 backbuffer 并翻页；若应用直接画到 `gfx.backbuffer()` 或先 blit 到该缓冲，则直接翻页，不从 B0 覆盖。截图在前台应用线程调用，与 v3 文件操作串行，并在回调返回前完成。 |
-| `fs` | 文件使用 `fsx_v3_file_t`，支持 `open`/`read`/`write`/`seek`/`close`/`tell`；目录使用 `fsx_v3_dir_t`，支持 `opendir`/`readdir`/`closedir`；另提供 `mkdir`、`remove`、`rename` 和 `stat`（通过 `opendir`/`readdir` 读取 FAT 目录项大小与属性，不消耗任何文件句柄）。`remove` 及 `rename` 的源/目标路径均受系统受保护路径安全检查约束。**v3.0.1 应用同时最多打开 2 个文件**：原厂 MiSPO NORTi FAT 最多同时打开 2 个句柄；当应用请求第 2 个并发文件句柄时，运行时自动临时让出 `UI/FONT.FXF` 句柄（保留 RAM 索引与字形 LRU 缓存），待并发文件数回落至 `< 2` 且发生字形缓存未命中时再按需重新打开（2 个文件均打开期间的未命中按 F2 优雅降级返回 `FTX_GLYPH_UNAVAILABLE`）。并发超过 2 个文件时 `fs.open()` 返回 `0`，`sys.fs_last_error()` 为 `FSX_V3_E_TOO_MANY_OPEN`（`-9`）。运行时跟踪所有文件与目录句柄，并在应用返回时关闭。 |
+| `fs` | 文件使用 `fsx_v3_file_t`，支持 `open`/`read`/`write`/`seek`/`close`/`tell`；目录使用 `fsx_v3_dir_t`，支持 `opendir`/`readdir`/`closedir`；另提供 `mkdir`（已存在目录直接返回 `FSX_V3_OK` 且不写拒绝日志）、`remove`（拒绝删除打开中的文件并支持删除空目录，非空目录拒绝）、`rename`（支持同目录 `FAT_RENAME` 与跨目录 `FAT_MOVE`）和 `stat`（对打开中的文件读取 RAM `FILE* + 0x2C` 长度，其余经 `opendir`/`readdir` 读取且不消耗文件句柄）。所有路径统一规范化为 `I:\...` 且受受保护路径检查约束。**v3.1.0（含 v3.0.1 起）应用同时最多打开 2 个文件**：原厂 MiSPO NORTi FAT 最多同时打开 2 个句柄；当应用请求第 2 个并发文件句柄时，运行时自动临时让出 `UI/FONT.FXF` 句柄（保留 RAM 索引与字形 LRU 缓存），并发数回落至 `< 2` 且发生字形缓存未命中时再按需重开（2 个文件均打开期间按 F2 优雅降级返回 `FTX_GLYPH_UNAVAILABLE`）；退出应用时平台双重挂起 `FONT.FXF` 并在回桌面时校验恢复。并发超过 2 个文件时 `fs.open()` 返回 `0`，`sys.fs_last_error()` 为 `FSX_V3_E_TOO_MANY_OPEN`（`-9`）。运行时跟踪所有文件与目录句柄，并在应用返回时关闭。 |
 | `input` | 触摸、按键状态/事件、触摸校准诊断、旋钮增量、旋钮独占申请、平台 BACK 待处理状态，以及 V3.0.1 新增的 `set_back_mode(mode)`（`0`=短按 BACK 请求退出、`1`=短按 `KEY_BACK` 送入按键环，长按 BACK 始终保留为平台强退）、`set_key_passthrough(mask)`（透传指定按键给原厂；`KEY_POWER`、长按 `KEY_BACK`、长按 `KEY_SDX` 始终由平台保留）与 `beep(type)`（`1`=按键音、`2`=确认音、`3`=错误音）。应用进出时自动复位 `back_mode = 0` 和 `key_passthrough = 0`。 |
 | `time` | PMCCNTR、FSX 运行时钟节拍（10 ms）、延时、RTC BCD 和时区索引。不会推断或伪造 GPS 锁定质量。 |
 | `mem` | 列出带权限与缓存属性标志的 FSX 内存区域，支持池分配，并可租借可读/可写非代码内存。可租借未激活帧缓冲作临时静态画布；当前 GR2 backbuffer 会被拒绝。仍供任务栈使用的租约，在任务 join 或结束前不得释放或重叠。应用退出时令租约 token 失效。 |
@@ -78,7 +78,7 @@ v3 入口为 `int app_main(const fsx_v3_ctx *k)`。上下文包含 `gfx`、`fs`�
 | `utc` | 微秒/毫秒单调时钟及 Seqlock UTC 时间同步（`now_ms`/`now_us`/`get_utc_sync`/`adjust_utc_ms`）；V3.0.1 自动扣除原厂时区偏移（`0x607C01C4`）并将 I2C RTC 轮询节流至 ~1 Hz，确保 `get_utc_sync()` 无锁安全。[A] |
 | `scope` | V3.0.1 新增 RSPI2 800-bin 频谱采集环（`rx_enable`/`rx_read`/`stream_info`，需 `FSX_V3_CAP_SCOPE`，bit 17）；4 槽环形缓冲位于 `AD` 保留区，应用退出或急停时自动关闭。[A] |
 
-### V3.0.1 能力位与发射安全契约
+### v3.1.0 能力位与发射安全契约
 
 1. **能力位定义**：
    - `bit 12`（`FSX_V3_CAP_RADIO_CONTROL`）：电台频率/模式/滤波器/功率/异频控制。

@@ -4,7 +4,7 @@ This SDK is for applications running on the Yaesu FTX-1 DISPLAY side under FSX v
 
 ## Contents
 
-- `include/fsx_v3_api.h`: application API, ABI `0x0300`, minimum platform version `0x00030000`.
+- `include/fsx_v3_api.h`: application API (platform v3.1.0, ABI `0x0301`, platform version `0x00030100`; apps targeting v3.0.1 or v3.0 base APIs may specify `--min-platform 0x00030001` or `0x00030000`).
 - `impl/fsx_v3_format.h`: app and module file-format definitions.
 - `ld/app_v3.ld`: B0 linker script at `0x607E8B40`, with a 768 KiB code-plus-BSS limit.
 - `tools/build_app.py`: compile C with Clang and LLD, then package a `.ftx1app`.

@@ -193,7 +193,19 @@ typedef struct {
     uint8_t  cat_rpc_ready;
     uint8_t  scope_enabled;
     char     my_call[16];
+    uint32_t telemetry_valid_mask;
 } fsx_tx_shared_t;
+
+enum fsx_tx_telemetry_valid {
+    FSX_TX_VALID_POWER   = 1u << 0,
+    FSX_TX_VALID_ALC     = 1u << 1,
+    FSX_TX_VALID_SWR     = 1u << 2,
+    FSX_TX_VALID_CW_WPM  = 1u << 3,
+    FSX_TX_VALID_VDD     = 1u << 4,
+    FSX_TX_VALID_CALL    = 1u << 5,
+    FSX_TX_VALID_TX_FREQ = 1u << 6,
+    FSX_TX_VALID_SPA     = 1u << 7,
+};
 
 /* Compact ops table exported by resident DISPLAY core to FSX.ftx1sys. */
 typedef struct {
@@ -237,6 +249,7 @@ void     fsx_scope_capture(const volatile uint8_t *frame);
 void     fsx_tx_enter_mode(void);
 void     fsx_tx_leave_mode(void);
 void     fsx_tx_force_stop_all(void);
+void     fsx_tx_stop_for_back(void);
 void     fsx_tx_emergency_shutdown(void);
 void     fsx_tx_poll(void);
 uint32_t fsx_tx_link_ready(void);

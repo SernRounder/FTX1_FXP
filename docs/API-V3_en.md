@@ -4,14 +4,14 @@ Status: v3 ABI and loader contract. The interface runs trusted native code in th
 
 ## Entry point and dispatch
 
-The v3 entry point is `int app_main(const fsx_v3_ctx *k)`. The context contains versioned operation groups including `gfx`, `fs`, `input`, `time`, `mem`, `rtos`, `dsp`, `audio`, `radio`, `sys`, `tx`, and `utc`. Each group starts with `struct_size` and `version`; an app must check both before using optional operations. V3-1 extends `audio` and `radio` within their existing 40-byte tables and preserves `offsetof(fsx_v3_ctx, sys) == 368`. `tx` (`FSX_V3_TX_API_VERSION == 4`) and `utc` are appended after `sys`. The context also contains `abi_version`, `struct_size`, the capability bitmap, the active language, and the platform version. [I]
+The v3 entry point is `int app_main(const fsx_v3_ctx *k)`. The context contains versioned operation groups including `gfx`, `fs`, `input`, `time`, `mem`, `rtos`, `dsp`, `audio`, `radio`, `sys`, `tx`, `utc`, and `scope`. Each group starts with `struct_size` and `version` and reserves trailing `reserved[]` slots for minor forward extensions; an app must check both before using optional operations. FSX v3.1.0 (ABI `0x0301`) uses in-place table slots with `offsetof(fsx_v3_ctx, sys) == 556` and `offsetof(fsx_v3_ctx, scope) == 784`; `tx` uses `FSX_V3_TX_API_VERSION == 4`. The context also contains `abi_version`, `struct_size`, the capability bitmap, the active language, and the platform version (`0x00030100`). [I]
 
 Applications continue to use the `.ftx1app` extension. The dispatcher reads the first four bytes and then dispatches by the full magic and ABI:
 
 | Magic | Meaning | Handling |
 |---|---|---|
 | `FXA1` | Retired FSX v1 container | Show a localized unsupported-format message and reject it |
-| `FXV3` | This v3 application format, ABI `0x0300` | Parse it and pass it to the v3 runtime loaded from the SD card |
+| `FXV3` | This v3 application format, ABI `0x0301` | Parse it and pass it to the v3 runtime loaded from the SD card |
 | `FXP2` | Retired BD8DIN FXP V2 container | Show a localized upgrade-to-v3 message and reject it |
 | Other | Unknown container | Reject before execution |
 
@@ -26,10 +26,10 @@ All integers are little-endian. The fixed header is 272 bytes. CRC-32 uses the I
 | 0 | 4 B | `magic` | ASCII `FXV3` |
 | 4 | u16 | `format_version` | `2` |
 | 6 | u16 | `header_size` | `272` |
-| 8 | u32 | `abi_version` | `0x0300` |
+| 8 | u32 | `abi_version` | `0x0301` |
 | 12 | u32 | `flags` | bit 0 Thumb entry, bit 1 fixed load, bit 2 trusted diagnostic; reject other bits |
 | 16 | u64 | `required_capabilities` | Must be a subset of capabilities actually provided |
-| 24 | u32 | `min_platform_version` | Must be ≤ `0x00030000` |
+| 24 | u32 | `min_platform_version` | Must be ≤ `0x00030100` (`0x00030001`/`0x00030000` compatible) |
 | 28 | u32 | `load_addr` | Fixed at B0 `0x607E8B40`; relocation records are unsupported |
 | 32 | u32 | `entry_offset` | Must point inside the code image |
 | 36 | u32 | `code_offset` | At least 272; points to the flat code/data image |
@@ -52,32 +52,33 @@ Before copying, the cold-start path checks the file, the code+BSS range, and ent
 
 Applications load at `0x607E8B40` and may use the full 768 KiB B0 region through `0x608A8B40`. The off-screen canvas is `[0x607ED340, 0x608A8B40)`. A v3 app can obtain it only when the end of code+BSS is below `0x607ED340`; otherwise `gfx.canvas_acquire()` returns null, and the app can draw to the FSX backbuffer instead. [A]
 
-The system font uses a 64 KiB B1 workspace at `[0x608E278C, 0x608F278C)`. The runtime module immediately follows in a 32 KiB reserved region `[0x608F278C, 0x608FA78C)`. The B1 plugin pool and v3 `mem_regions()` begin at `0x608FA78C`, so app allocations do not overlap the module. The B1 staging region is 118,772 B (`0x6091C780 - 0x608FA78C`). The module is outside B0 and the off-screen canvas. [A/B]
+The system font uses a 64 KiB B1 workspace at `[0x608E278C, 0x608F278C)`. The runtime module occupies a reserved 96 KiB B1 slot `[0x60904780, 0x6091C780)` immediately below the 32 KiB FSX main stack. The B1 plugin pool and v3 `mem.regions()` strictly exclude this module slot, so app allocations do not overlap the module. The module is outside B0 and the off-screen canvas. [A/B]
 
 ## Runtime module (`FSX.ftx1sys`, format 1)
 
-After the entry animation, `FTX-1/APP/UI/FSX.ftx1sys` loads into the reserved B1 module slot. The file contains a 40-byte `F3SY` header and a flat image. The header contains the format, ABI, load address, entry offset, image size, BSS size, image CRC, and header CRC. The firmware build writes the IEEE CRC-32 of the complete module file into SFL code. Before calling the module, the loader rejects a missing or invalid module, a bad header/CRC, an oversized image, an incorrect load address, or an invalid entry. It then copies the image, clears BSS, cleans D-cache, invalidates I-cache, and executes DSB/ISB before entry. [A]
+After the entry animation, `FTX-1/APP/UI/FSX.ftx1sys` loads into the reserved B1 module slot. The file contains a 40-byte `F3SY` header (module ABI `0x0301`) and a flat image. The header contains the format, ABI, load address, entry offset, image size, BSS size, image CRC, and header CRC. The firmware build writes the IEEE CRC-32 of the complete module file into SFL code. Before calling the module, the loader rejects a missing or invalid module, a bad header/CRC, an oversized image, an incorrect load address, or an invalid entry. It then copies the image, clears BSS, cleans D-cache, invalidates I-cache, and executes DSB/ISB before entry. [A]
 
-The module loads from the SD card independently, but its expected checksum is bound into the firmware image. It is not placed in the 5 KiB firmware tail or the 10,970-byte cold-code loading window. The cold image reserves at least 512 B, so the linked payload may be at most 10,458 B. Build reports list the actual module file/image/BSS sizes and the 32 KiB reserved slot. [A]
+The module loads from the SD card independently, but its expected checksum is bound into the firmware image. It is not placed in the 5 KiB firmware tail or the 10,970-byte cold-code loading window. Build reports list the actual module file/image/BSS sizes and the 96 KiB reserved slot. [A]
 
 ## Operation groups
 
-| Group | Stage-one contract |
+| Group | v3.1.0 (ABI `0x0301`) contract |
 |---|---|
 | `gfx` | Provides cacheable canvas acquire/present, an uncached backbuffer address, blit, fill/gradient/antialiased primitives, text, and synchronous screenshot requests. After an app acquires the canvas, `gfx.present()` copies from `0x607ED340` (`FXA_OFFSCREEN_B0_ADDR`) to the backbuffer and flips. If the app draws directly to `gfx.backbuffer()` or blits into it first, present flips without copying over it from B0. Screenshots run on the foreground app thread, serialize with v3 file operations, and complete before the callback returns. |
-| `fs` | Files use `fsx_v3_file_t` and support open/read/write/seek/close. Directories use `fsx_v3_dir_t` and support `opendir`/`readdir`/`closedir`. Handles are 32-bit values with generation tags. `readdir` writes to the caller's name buffer and attribute byte, returning `1` for an entry, `0` for EOF, or a negative value for an error. `mounted()` reports host FAT status. **A v3 app may have at most one file open at a time**: stock MiSPO NORTi FAT allows two concurrent handles, and `UI/FONT.FXF` holds one open during FSX for paged reads. The loader has closed `.ftx1app` and loaded any optional font of at most 12 KiB before `app_main`. If a second concurrent open exceeds the quota, `fs.open()` returns `0`; query `FSX_V3_E_TOO_MANY_OPEN` (`-9`) with `sys.fs_last_error()`, or get “Too many open files” from `sys.fs_error_string()`. The runtime tracks all file and directory handles and closes them when the app returns. Paths and access remain subject to the host FAT wrapper. |
-| `input` | Touch, key state/events, touch-calibration diagnostics, encoder deltas, exclusive encoder claims, and the platform BACK-pending state. |
+| `fs` | Files use `fsx_v3_file_t` (`open`/`read`/`write`/`seek`/`close`/`tell`); directories use `fsx_v3_dir_t` (`opendir`/`readdir`/`closedir`); plus `mkdir` (returns `FSX_V3_OK` without logging a denial when the target already exists as a directory), `remove` (refuses currently open files and removes empty directories while rejecting non-empty ones), `rename` (handles same-directory `FAT_RENAME` and cross-directory `FAT_MOVE`), and `stat` (reads RAM `FILE* + 0x2C` size for open files, or FAT directory entries without consuming a file handle otherwise). All paths are normalized to `I:\...` and checked against protected-path rules. **A v3.1.0 app (from v3.0.1 onward) may have up to two files open concurrently:** stock MiSPO NORTi FAT allows two handles; opening a second concurrent app file lazily suspends `UI/FONT.FXF` (retaining its RAM index and glyph LRU cache) and reopens it on demand once open files drop below 2 and a cache miss occurs (misses while 2 files are open degrade gracefully per F2 to `FTX_GLYPH_UNAVAILABLE`); app exit suspends `FONT.FXF` and verifies/recovers it on desktop return. Exceeding 2 files returns `0` with `FSX_V3_E_TOO_MANY_OPEN` (`-9`). The runtime tracks all handles and closes them on exit. |
+| `input` | Touch, key state/events, touch-calibration diagnostics, encoder deltas, exclusive encoder claims, BACK-pending state, and V3.0.1's `set_back_mode(mode)` (`0`=EXIT, `1`=deliver short `KEY_BACK` to key ring; long BACK stays forced exit), `set_key_passthrough(mask)` (`KEY_POWER`, long `KEY_BACK`, long `KEY_SDX` permanently reserved), and `beep(type)` (`1`..`3`). `back_mode` and `key_passthrough` reset on app entry/exit. |
 | `time` | PMCCNTR, the FSX runtime clock (10 ms ticks), delay, RTC BCD, and the time-zone index. It does not infer or fabricate GPS lock quality. |
 | `mem` | Lists FSX regions with permission and cache-attribute flags, supports pool allocation, and leases readable/writable non-code memory. An inactive framebuffer may be leased as a temporary static canvas; the current GR2 backbuffer is rejected. A lease used by a task stack must not be released or overlapped before the task joins or exits. The runtime invalidates lease tokens when the app exits. |
-| `rtos` | Registers up to four tasks with caller-provided leased stacks and priorities 4–8; supports cooperative stop requests and timed waits from the foreground thread. FSX reserves four dormant NORTi task objects and reuses them across runtime-module reloads. When an app returns, callbacks, stacks, and handles are reclaimed. NORTi task calls are enabled only when the prologues of the nine used create/start/delay/priority/exit/semaphore entry points match checked V01-10 bytes. |
-| `dsp` | Reserved version-0 table; DSP operations are not implemented in stage one. |
-| `audio` | Read-only receive capture (`arm_rx`/`disarm_rx`/`rx_status`) and the V3-1 continuous DMA ring (`set_sample_rate(8000/12000/16000)`, `rx_ring_enable`, `rx_read`, `stream_info`). It uses a 16 kHz ring and zero-phase polyphase decimation. [A] |
-| `radio` | Read-only snapshots and V3-1 E8/F8 UART-driven extended status and controls (`get_state_ex`, `set_freq_hz`, `set_mode`, `set_filter_hz`, `set_tx_power_dw`, `set_split_hz`). Controls require `FSX_V3_CAP_RADIO_CONTROL` (bit 12). [A] |
-| `sys` | Language/platform information, exit request and reboot, VFP/FPSID, MAIN message counters, memory diagnostics, canary status, capabilities, bilingual metadata, and `fs_last_error()`/`fs_error_string()` to identify file-quota failures. `trusted_diagnostic` reports the explicit container flag; PROBE must check it before calling its app-local diagnostic routines that read platform ROM/RAM. |
-| `tx` | V3-1 controlled transmit core (requires capability bits 13–15 and an active MAIN E8/F8 link): lease-based audio transmit with an eight-state machine (`start`/`space`/`write`/`end`/`abort`/`state`/`fault_reason`/`clear_fault`), hardware CW keying/text transmission (`cw_key`/`cw_send_text`/`cw_abort`), and SWR scanning (`swr_open`/`swr_start`/`swr_stop`/`swr_close`/`swr_poll`). [A] |
-| `utc` | V3-1 monotonic microsecond/millisecond clock and Seqlock UTC synchronization (`now_ms`/`now_us`/`get_utc_sync`/`adjust_utc_ms`). [A] |
+| `rtos` | Registers up to four tasks (leased stacks, priorities 4–8, cooperative stop, timed waits) and saves/restores full 32-register VFPv3-D32/NEON (`d0-d31` + `fpscr`) context via the three-point NORTi switch hook. V3.0.1 adds 4-slot generation-tagged semaphores (`sem_create`/`delete`/`wait`/`signal`) and event flags (`flg_create`/`delete`/`set`/`clear`/`wait`, `FSX_V3_TWF_ANDW=0`, `FSX_V3_TWF_ORW=2`), gated by `FSX_V3_CAP_RTOS_SYNC` (bit 19) after verifying all 13 `*_tsk`/`*_sem`/`*_flg` ROM prologues. Event flags are lazily allocated and reused across reloads. All app sync objects are cleaned up after the task-join barrier. |
+| `dsp` | Reserved version-0 table; DSP operations are not implemented. |
+| `audio` | Read-only receive capture (`arm_rx`/`disarm_rx`/`rx_status`) and the continuous DMA ring (`set_sample_rate(8000/12000/16000)`, `rx_ring_enable`, `rx_read`, `stream_info`). It uses a 16 kHz ring and zero-phase polyphase decimation. [A] |
+| `radio` | Read-only `snapshot`, `get_state_ex` (correct VFO-A/B mode selection via `active_vfo`, empty `my_grid` without GPS, live `po_meter_raw`/`po_meter_valid`), controls (`set_freq_hz`/`set_mode`/`set_filter_hz`/`set_tx_power_dw`/`set_split_hz` requiring `FSX_V3_CAP_RADIO_CONTROL`), and V3.0.1 unified ASCII CAT RPC `cat_rpc()` (requiring `FSX_V3_CAP_CAT_RPC`, bit 18). [A] |
+| `sys` | Language/platform information, exit request and reboot, VFP/FPSID, MAIN message counters, memory diagnostics, canary status, capabilities, bilingual metadata, and `fs_last_error()`/`fs_error_string()`. `trusted_diagnostic` reports the explicit container flag. |
+| `tx` | Controlled transmit core (requires capability bits 13–15 and an active MAIN E8/F8 link): eight-state audio TX (`start`/`space`/`write`/`end`/`abort`/`state`/`fault_reason`/`clear_fault`), CW keying/text (`cw_key`/`cw_send_text`/`cw_abort`), and SWR scan (`swr_open`/`swr_start`/`swr_stop`/`swr_close`/`swr_poll`). [A] |
+| `utc` | Monotonic microsecond/millisecond clock and Seqlock UTC synchronization (`now_ms`/`now_us`/`get_utc_sync`/`adjust_utc_ms`). V3.0.1 subtracts the stock timezone offset (`0x607C01C4`) and throttles I2C RTC polling to ~1 Hz for lock-free `get_utc_sync()` reads. [A] |
+| `scope` | V3.0.1 RSPI2 800-bin RF spectrum capture ring (`rx_enable`/`rx_read`/`stream_info`, gated by `FSX_V3_CAP_SCOPE` bit 17) in the reserved `AD` area; stops automatically on app exit or emergency stop. [A] |
 
-### V3-1 capabilities and transmit safety contract
+### v3.1.0 capabilities and transmit safety contract
 
 1. **Capability definitions:**
    - `bit 12` (`FSX_V3_CAP_RADIO_CONTROL`): radio frequency, mode, filter, power, and split controls.
@@ -85,7 +86,10 @@ The module loads from the SD card independently, but its expected checksum is bo
    - `bit 14` (`FSX_V3_CAP_CW`): hardware CW keying and automatic transmission.
    - `bit 15` (`FSX_V3_CAP_SWR_SCAN`): antenna SWR scan control.
    - `bit 16` (`FSX_V3_CAP_AUDIO_RING`): continuous RX audio ring at 8/12/16 kHz.
-   - Bits 12–15 and `tx.version = 4` are provided only when the MAIN `E8/F8` link probe is active (`tx_ops->link_ready() != 0`). Otherwise bits 12–15 are cleared and `tx.version = 0` for single-ended compatibility; local audio-ring bit 16 is unaffected.
+   - `bit 17` (`FSX_V3_CAP_SCOPE`): RSPI2 800-bin RF spectrum capture ring.
+   - `bit 18` (`FSX_V3_CAP_CAT_RPC`): unified DISPLAY↔MAIN ASCII CAT RPC channel (part of `FSX_V3_CAPS_TX_GROUP`).
+   - `bit 19` (`FSX_V3_CAP_RTOS_SYNC`): managed NORTi semaphores and event flags (requires all `*_sem`/`*_flg` ROM prologue checks).
+   - `FSX_V3_CAPS_TX_GROUP` (bits 12–15 and bit 18) and `tx.version = 4` are provided only when the MAIN `E8/F8` link probe is active (`tx_ops->link_ready() != 0`). Otherwise those bits are cleared and `tx.version = 0` for single-ended compatibility; local audio-ring bit 16 and scope bit 17 are unaffected.
 2. **E8/F8 UART protocol and active handshake:**
    - DISPLAY-to-MAIN command frames are fixed at 9 bytes (`[0]=0xE8, [1]=len, [2]=0xF8, [3]=op, [4..8]=payload`) and sent on three queue priorities: P0 (emergency stop/PTT OFF/MODE_CTRL/CW abort), P1 (ordinary control), and P2 (heartbeat). The state-frame hook at `0x604C9D00` reads fields at offsets 9/32/33 and restores the checksum byte.
    - After FSX enters its main screen and the startup animation ends (`swap_ctx.anim_io_mode == 0`), it actively sends `MODE_CTRL(1)`. It sends a `MODE_CTRL(2)` heartbeat every 400 ms while running, and `MODE_CTRL(0)` on FSX exit, shutdown, reboot, or forced reboot after a hang. MAIN state frames no longer directly enter or exit FSX.
@@ -96,11 +100,11 @@ The module loads from the SD card independently, but its expected checksum is bo
    - On normal app exit, soft/hard BACK, task-timeout forced reboot, SD-card removal, shutdown, or system reboot, the kernel immediately stops TX/CW/SWR and sends an emergency stop command.
 4. **Pointer and bounds protection:** Every pointer to caller buffers or structures must pass `v3_ptr_valid()`. It rejects `NULL`, MMIO (`>= 0x68000000`), ROM, kernel memory, the `AD` ring `[0x60217000, 0x60232800)`, the runtime module slot, and stack-canary regions.
 
-The v3 context does not expose raw ROM entry points. Original NORTi addresses remain in the runtime adapter and are checked with read-only signatures; a mismatch prevents calls. Checked task services include create `0x60478FB0`, start `0x6047A830`, delay `0x604797C8`, priority `0x60477740`, and task exit `0x60479894`; semaphore create/delete/wait/signal services are also checked before tasks are exposed. Offline checks compare the prologues of 13 registered task, flag, and semaphore entry points byte-for-byte, using FXP V01-10 source and two R14 DISPLAY baselines. The stage-one context retains event flags but does not expose them to apps. [A/B]
+The v3 context does not expose raw ROM entry points. Original NORTi addresses remain in the runtime adapter and are checked with read-only signatures; a mismatch prevents calls. Checked services cover all 13 task, semaphore, and event-flag entry points (`cre_tsk`/`sta_tsk`/`dly_tsk`/`chg_pri`/`ext_tsk`, `cre_sem`/`del_sem`/`twai_sem`/`sig_sem`, `cre_flg`/`clr_flg`/`set_flg`/`twai_flg`). [A/B]
 
 ## Task and resource return barrier
 
-When `app_main` returns, the runtime requests cooperative shutdown from each registered task and waits up to five seconds per task. It then closes every v3 file handle, invalidates memory-lease tokens, and releases exclusive encoder claims. This release does not have a verified NORTi forced-task-termination operation. If a task is still active or a file cannot be closed safely, the runtime uses the existing stock shutdown path; resources are not reused while a task might still reference code, stacks, or leased memory. The platform retains four dormant kernel TCBs for reuse by later apps. A wrapper yields once and replaces its callback and stack references only after the NORTi task exits. Semaphores, event flags, and audio handles remain in the contract but are not exposed until create/delete and ownership paths are implemented. If the platform exhausts the foreground app's forced BACK grace period, FSX reboots rather than bypassing the task-join barrier. [A/I]
+When `app_main` returns, the runtime requests cooperative shutdown from each registered task and waits up to five seconds per task. After tasks exit, it cleans up all held semaphores (`del_sem`) and event flags (`clr_flg(id, 0)`), stops controlled TX/scope/CW/SWR, resets `back_mode` and `key_passthrough`, unmounts supplemental fonts, closes every v3 file and directory handle, invalidates memory-lease tokens, and releases exclusive encoder claims. There is no verified NORTi forced-task-termination operation. If a task is still active or a file cannot be closed safely, the runtime uses the existing stock shutdown path; resources are not reused while a task might still reference code, stacks, or leased memory. The platform retains four dormant kernel TCBs and four event-flag objects for reuse across reloads. If the platform exhausts the foreground app's BACK grace period (200 ticks / 2.0 s), FSX reboots rather than bypassing the task-join barrier. [A/I]
 
 ## App-local migration bridge
 
@@ -108,7 +112,7 @@ Migrated FREQHUD, SYSINFO, AUDIOCAP, DMRDIAG, and PROBE packages use app-local a
 
 ## Retired v1 and v2 containers
 
-The scanner dispatches by magic rather than by a numeric format/version field: FXV3 uses `FXV3`, format 2, ABI `0x0300`. FSX v1 (`FXA1`) and BD8DIN FXP V2 (`FXP2`, format 3, ABI `0x0200`) are retired and will not execute. When an `FXP2` file is found on the SD card, the desktop skips it safely and shows “FXP V2 is no longer supported; upgrade to v3”. See [`docs/MIGRATE-FXP-V2-TO-V3.md`](MIGRATE-FXP-V2-TO-V3.md) for migrating FXP V2 plugins to FXV3. [A]
+The scanner dispatches by magic rather than by a numeric format/version field: FXV3 uses `FXV3`, format 2, ABI `0x0301`. FSX v1 (`FXA1`) and BD8DIN FXP V2 (`FXP2`, format 3, ABI `0x0200`) are retired and will not execute. When an `FXP2` file is found on the SD card, the desktop skips it safely and shows “FXP V2 is no longer supported; upgrade to v3”. See [`docs/MIGRATE-FXP-V2-TO-V3.md`](MIGRATE-FXP-V2-TO-V3.md) for migrating FXP V2 plugins to FXV3. [A]
 
 ## Evidence and limits
 

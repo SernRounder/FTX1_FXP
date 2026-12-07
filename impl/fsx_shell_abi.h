@@ -58,6 +58,7 @@
 #define FAT_MKDIR           0x60474C24u
 #define FAT_REMOVE          0x6046C080u
 #define FAT_RENAME          0x6046BCB8u
+#define FAT_MOVE            0x60473914u
 
 /* Stock ARMv7-A cache maintenance helpers (A32) */
 #define CACHE_CLEAN_DCACHE  0x60402FA8u
@@ -280,6 +281,9 @@ typedef struct {
     int32_t  (*sd_remove)(const char *path);
     int32_t  (*sd_rename)(const char *old_path, const char *new_path);
     int32_t  (*sd_ftell)(void *fp);
+    uint32_t (*get_radio_update_ms)(void);
+    uint32_t (*get_radio_live_valid)(void);
+    int32_t  (*sd_rmdir)(const char *path);
 } fsx_shell_host_t;
 
 typedef struct {

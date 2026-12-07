@@ -1,7 +1,7 @@
 # FSX v3 Platform Contract (CONTRACT-V3)
 
-- **Platform version:** `FSX_V3_PLATFORM_VERSION = 0x00030000` (FSX v3.0.0).
-- **Applicable baseline:** FSX v3.0.0 release sources (platform source, application SDK headers, and registered tests).
+- **Platform version:** `FSX_V3_PLATFORM_VERSION = 0x00030100` (FSX v3.1.0, ABI `0x0301`).
+- **Applicable baseline:** FSX v3.1.0 release sources (platform source, application SDK headers, and registered tests).
 - **Evidence levels:** `[A]` is directly established by source, headers, static assertions, or build manifests; `[B]` is corroborated by source and platform simulation tests; `[I]` is an inference from code boundaries or an item not yet confirmed on hardware.
 - **Status meanings:** **Implemented** means the current baseline contains an implementation for the stated guarantee; **Partially implemented** means this document identifies a boundary or execution gap; **Not implemented** means the interface or feature is currently unavailable. A platform simulation test passing does not constitute hardware validation.
 - **General app requirements:** Apps must check compatibility using `abi_version`, `platform_version`, capability bits, and each interface table's `struct_size` / `version`. They must not depend on memory layouts marked as implementation details or pass invalid pointers to platform interfaces.
@@ -76,23 +76,23 @@
 
 ### R1: File and directory handles
 
-- An app may have **one file** and up to **four directories** open at a time. File/directory handles carry generation tags; stale handles or repeated closes are rejected. The platform closes residual handles when an app returns. There are eight file slots internally, but the system font and stock FAT concurrency limits keep the public app quota at one file. [A]
+- An app may have up to **two files** and **four directories** open concurrently. File/directory handles carry generation tags; stale handles or repeated closes are rejected. The platform closes residual handles when an app returns. Stock MiSPO NORTi FAT allows two concurrent file handles; when an app opens a second concurrent file, the runtime temporarily suspends the `UI/FONT.FXF` handle (retaining its RAM index and glyph LRU cache) and reopens it on demand once open app files drop below 2 and a glyph cache miss occurs (misses while 2 app files are open degrade gracefully to `FTX_GLYPH_UNAVAILABLE` per F2). On app exit, the platform suspends `UI/FONT.FXF` at both module return (`fsx_v3_module_entry`) and shell teardown (`finish_plugin_exit_prepare()`), then validates/recovers the system font and current-page icons (`desktop_recover_resources()`) before returning to the desktop so closing app handles never leaves a dangling slot pointer. `stat()` reads the RAM `FILE* + 0x2C` size for currently open files and traverses directory entries without consuming a file handle otherwise. [A]
 - Apps should close handles promptly and release all open files and directories before exit.
-- **Status: Implemented.** Evidence: `V3_MAX_FILES` / `V3_MAX_DIRS`, `api_fs_open()`, `close_all_files()` / `close_all_dirs()` in `impl/fsx_v3_module.c`.
-- **Verification:** `test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir`; `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_loader_closes_app_file_and_enforces_one_file_quota_with_error`. [B]
+- **Status: Implemented.** Evidence: `V3_MAX_FILES` / `V3_MAX_DIRS`, `api_fs_open()` / `api_fs_stat()` / `close_all_files()` / `close_all_dirs()` in `impl/fsx_v3_module.c`, `fsx_v3_font_suspend_file_locked()` / `font_recover_system()` in `impl/fsx_v3_font.c`, and `finish_plugin_exit_prepare()` / `desktop_recover_resources()` in `impl/fsx_shell.c`.
+- **Verification:** `test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir`; `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_loader_closes_app_file_and_enforces_one_file_quota_with_error`; `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_exit_without_close_recovers_font_and_icons`. [B]
 
 ### R2: Background tasks
 
-- At most four background tasks may run concurrently. Each task stack must be exclusively leased with `mem.lease()`, be at least 2,048 B, and be 8-byte aligned. Priorities are restricted to 4 through 8. When the app main function returns, the platform requests all tasks to stop and waits up to 5,000 ms; a timeout enters the platform reboot fallback. [A]
+- At most four background tasks may run concurrently. Each task stack must be exclusively leased with `mem.lease()`, be at least 2,048 B, and be 8-byte aligned. Priorities are restricted to 4 through 8. When the app main function returns, the platform requests all tasks to stop and waits up to 5,000 ms; a timeout enters the platform reboot fallback. V3.0.1 adds a three-point NORTi context-switch hook (`0x604BF700`/`0x604BF880`/`0x604BF9B4`) and a 2 KiB resident state table to save and restore full VFPv3-D32/NEON (`d0-d31` + `fpscr`) context for up to six concurrent tasks. [A]
 - Apps should check `task_should_stop()` periodically and stop background work before exit; do not release a stack lease while its task is still running.
-- **Status: Implemented** (NORTi scheduling on an actual device still requires hardware confirmation `[I]`). Evidence: `V3_MAX_TASKS` / `V3_TASK_JOIN_MS`, `api_task_create()` / `api_task_wait()` in `impl/fsx_v3_module.c`.
+- **Status: Implemented** (NORTi scheduling on an actual device still requires hardware confirmation `[I]`). Evidence: `V3_MAX_TASKS` / `V3_TASK_JOIN_MS`, `api_task_create()` / `api_task_wait()` in `impl/fsx_v3_module.c`, and VFP context switching in `impl/fsx_v3_task.S` and `impl/hooks.S`.
 - **Verification:** `test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit`; `test_v3_runtime.V3RuntimeTests.test_live_task_timeout_invokes_platform_reboot_fallback`. [B]
 
 ### R3: Resource locks and synchronization
 
-- The platform uses resident synchronization objects to protect shared resource tables and the shared font cache. v3 apps have no public interface for creating system-level semaphores or event flags. If NORTi service signatures do not match, task capability is disabled. [A]
+- The platform uses resident synchronization objects to protect shared resource tables and the shared font cache. After verifying all 13 NORTi task, semaphore, and event-flag ROM prologues, V3.0.1 exposes 4-slot generation-tagged semaphores (`sem_create`/`delete`/`wait`/`signal`) and 4-slot event flags (`flg_create`/`delete`/`set`/`clear`/`wait`, reusing platform-held `kernel_flg_ids[4]`) via `FSX_V3_CAP_RTOS_SYNC` (bit 19). All app-owned sync objects are cleaned up after the background-task join barrier. If NORTi service signatures do not match, task and sync capabilities are disabled. [A]
 - Apps must not bypass the SDK to acquire stock-kernel synchronization objects.
-- **Status: Implemented.** Evidence: `resource_lock()` / `resource_unlock()`, `v3_rom_tasks_compatible()`, and `populate_context()` in `impl/fsx_v3_module.c`.
+- **Status: Implemented.** Evidence: `resource_lock()` / `resource_unlock()`, `v3_rom_tasks_compatible()` / `v3_rom_flg_compatible()`, `api_rtos_sem_*()` / `api_rtos_flg_*()`, and `cleanup_all_sync_objects()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_fsx_r9.FSXR9FullTests.test_19_r5_radio_state_15_opcode_gate_blocks_0x43`; `test_fsx_r9.FSXR9FullTests.test_69_r14_slow_sd_block_cost_above_frame_budget_still_progresses`. [B]
 
 ### R4: Memory leases
@@ -121,7 +121,7 @@
 
 ### P2: FXV3 header and capability gating
 
-- The header is a 272 B little-endian structure, format version 2, ABI `0x0300`. The fixed-load flag is required, and the minimum platform version must not exceed `0x00030000`. The platform validates header CRC, flags, address, capabilities, language fields, reserved fields, and related offsets; an invalid package does not enter `app_main()`. [A]
+- The header is a 272 B little-endian structure, format version 2, ABI `0x0301`. The fixed-load flag is required, and the minimum platform version must not exceed `0x00030100` (packages targeting earlier floors such as `0x00030001` or `0x00030000` remain compatible). The platform validates header CRC, flags, address, capabilities, language fields, reserved fields, and related offsets; an invalid package does not enter `app_main()`. [A]
 - Header metadata is used first for scanning; the full compatibility check occurs at app load. The current loader first stages code in B0, after which the runtime module rejects invalid packages. Thus, rejection before execution is guaranteed; rejection before copying is not. [A]
 - **Status: Implemented** (execution is gated; preflight before copying to B0 is not guaranteed). Evidence: format constants in `impl/fsx_v3_format.h`; `v3_app_header_valid()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_v3.V3FormatTests.test_bad_magic_and_header_crc_rejected`; `test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`; `test_v3.V3FormatTests.test_fixed_load_flag_is_required`. [B]
@@ -151,9 +151,9 @@
 
 ### T2: BACK notification and soft-hang grace period
 
-- A short BACK press sets the exit-pending flag. The platform gives the app **30 ticks (about 300 ms)** to clean up. If a v3 app has not returned in time, the current path triggers the reboot fallback rather than guaranteeing a return to the desktop. [A]
-- After an exit request, apps should stop background tasks, end audio capture, close files/directories, release leases, and return. Do not rely on the platform preserving the current session if BACK is ignored.
-- **Status: Partially implemented.** Evidence: `fsx_key_event()` / `check_back_force_reenter()` and `BACK_GRACE_TICKS` in `impl/fsx.c`.
+- Under the default mode (`FSX_V3_BACK_MODE_EXIT = 0`), a short BACK press sets the exit-pending flag; calling `input.set_back_mode(FSX_V3_BACK_MODE_KEY)` delivers short `KEY_BACK` presses to the app key ring, while long BACK always remains reserved for forced platform exit. The platform gives the app **200 ticks (about 2.0 s)** to clean up; if a v3 app does not return within the grace period, it triggers the reboot fallback. `back_mode = 0` is reset automatically on app entry and exit. [A]
+- After an exit request, apps should stop background tasks, end audio/spectrum capture, close files/directories, release leases, and return. Do not rely on the platform preserving the current session if BACK is ignored.
+- **Status: Implemented.** Evidence: `fsx_key_event()` / `check_back_force_reenter()` and `BACK_GRACE_TICKS = 200u` in `impl/fsx.c`; `api_input_set_back_mode()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths`; `test_v31_contract.V31ControlledTransmitTests.test_v31_back_soft_hang_has_stop_barrier`. [B]
 
 ### T3: Hard hang and long BACK press
@@ -189,14 +189,14 @@
 
 ### A2: `fs` file interface
 
-- The file interface provides open, read/write, seek, close, and directory iteration. Stale handles, invalid parameters, an unmounted SD card, and exceeding the concurrent-file quota return errors. An app may have at most one file and four directories open concurrently. [A]
-- `fs.open()` refuses write access to protected platform files. Reads/writes and handle close check SD and lower-level I/O status. The app must still provide accessible nonempty buffers and correct capacities; this group does not have a complete pointer allowlist. [A]
-- **Status: Partially implemented.** Evidence: `api_fs_open()` / `api_fs_read()` / `api_fs_write()` / `api_fs_readdir()` in `impl/fsx_v3_module.c`.
-- **Verification:** Protected-file write rejection is covered by `test_batch1_regressions.Batch1RegressionTests.test_contract_A2_protected_system_files_reject_write`; SD file services by `test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir`. The pointer gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A2_rejects_system_pointer`, marked `expectedFailure`. [B]
+- The file interface provides open, read/write, seek, tell (`tell`), close, directory iteration, and `mkdir`/`remove`/`rename`/`stat`. All paths are normalized to `I:\...` via `v3_normalize_path_pair()` before calling stock FAT; stale handles, invalid parameters, an unmounted SD card, and exceeding the concurrent-file quota return errors. An app may have at most **two files** (via lazy `FONT.FXF` release) and **four directories** open concurrently; `stat()` reads `FILE* + 0x2C` from RAM for open files and uses directory traversal without consuming a file handle otherwise. [A]
+- `fs.open()` refuses write access to protected platform files; `fs.mkdir()` returns `FSX_V3_OK` without logging a denial if the target already exists as a directory (including `I:\FTX-1\APP`), while still rejecting nonexistent protected directories and protected files; `fs.rename()` extracts the leaf filename for same-directory `FAT_RENAME` and uses `FAT_MOVE` (`0x60473914`) across directories, rejecting protected source/destination paths or open source files; `fs.remove()` refuses currently open files (`FSX_V3_E_BUSY`) and protected paths, and removes empty directories (via the `fsx_allow_rmdir`-gated hook at `0x6046BF0C`) while rejecting non-empty directories. Reads/writes and handle close check SD and lower-level I/O status. The app must still provide accessible nonempty buffers and correct capacities; this group does not have a complete pointer allowlist. [A]
+- **Status: Partially implemented.** Evidence: `v3_normalize_path_pair()` / `api_fs_open()` / `api_fs_read()` / `api_fs_write()` / `api_fs_readdir()` / `api_fs_mkdir()` / `api_fs_remove()` / `api_fs_rename()` / `api_fs_stat()` / `api_fs_tell()` in `impl/fsx_v3_module.c`, `api_sd_rename()` / `api_sd_rmdir()` in `impl/fsx.c`, and `fsx_fat_remove_dir_hook` in `impl/hooks.S`.
+- **Verification:** Protected-file write rejection is covered by `test_batch1_regressions.Batch1RegressionTests.test_contract_A2_protected_system_files_reject_write` and `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_protected_dir_succeeds_without_log`; SD file services and `stat`/`rename`/`remove`/`rmdir` semantics by `test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir` and `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_v31test_files_page_sequence_and_normalization`. The pointer gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A2_rejects_system_pointer`, marked `expectedFailure`. [B]
 
 ### A3: `input` interface
 
-- The input group provides touch, key state/events, key events, encoder deltas, encoder claims, BACK state, and touch diagnostics. Invalid encoder indices are handled as safe empty values. During exit, apps should stop input processing and honor the BACK flag. [A]
+- The input group provides touch, key state/events, key events, encoder deltas, encoder claims, BACK state, touch diagnostics, and V3.0.1's `set_back_mode()`, `set_key_passthrough()`, and `beep()`. Invalid encoder indices are handled as safe empty values. `KEY_POWER`, long `KEY_BACK`, and long `KEY_SDX` remain permanently reserved by the platform and cannot be passed through; `back_mode` and `key_passthrough_mask` reset automatically on app entry and exit. [A]
 - Null output pointers are handled per function; non-null invalid addresses are not covered by a unified pointer allowlist. Apps must provide valid writable buffers for all non-null outputs. [A]
 - **Status: Partially implemented.** Evidence: `populate_context()` in `impl/fsx_v3_module.c` and input-service functions in `impl/fsx.c`.
 - **Verification:** Input events are covered by `test_fsx_r9.FSXR9FullTests.test_46_t8_3_key_event_ring_and_pop_key_event`; the output-pointer gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A3_rejects_system_pointer`, marked `expectedFailure`. [B]
@@ -225,7 +225,7 @@
 ### A7: `dsp` interface
 
 - The DSP table remains reserved for compatibility, with `version` 0 and null reserved pointers. The platform does not declare `FSX_V3_CAP_DSP`; there are no callable DSP services. [A]
-- Apps may call DSP only when both the capability bit and table version indicate it is available. Do not use reserved slots in v3.0.0.
+- Apps may call DSP only when both the capability bit and table version indicate it is available. Do not use reserved slots in v3.1.0.
 - **Status: Implemented** (the contract goal is to report that DSP is unavailable). Evidence: `fsx_v3_dsp_api_t` in `apps/fsx_v3_api.h`; `populate_context()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`. [B]
 
@@ -238,9 +238,9 @@
 
 ### A9: `radio` state and controls
 
-- `radio` provides read-only state snapshots and optional extended state, plus frequency, mode, filter, power, and split controls. These controls depend on the MAIN link and corresponding capabilities; operations are rejected when the link is unavailable. [A]
+- `radio` provides read-only state snapshots, extended state (`get_state_ex`, distinguishing VFO-A/B mode via `active_vfo`, clearing `my_grid` when GPS is invalid, and reporting live TX power `po_meter_raw`/`po_meter_valid`), frequency/mode/filter/power/split controls, and V3.0.1's unified ASCII CAT RPC `cat_rpc()` (requiring `FSX_V3_CAP_CAT_RPC` and a ready MAIN link). [A]
 - Output structures must be in writable caller-provided buffers. Pointer checks cover only coarse RAM bounds and are not a substitute for complete app-range validation. Actual radio behavior requires hardware confirmation. [I]
-- **Status: Partially implemented.** Evidence: `api_radio_snapshot()` / `api_radio_get_state_ex()` / `api_radio_set_freq_hz()` / `api_radio_set_tx_power_dw()` in `impl/fsx_v3_module.c`.
+- **Status: Partially implemented.** Evidence: `api_radio_snapshot()` / `api_radio_get_state_ex()` / `api_radio_cat_rpc()` / `api_radio_set_freq_hz()` / `api_radio_set_tx_power_dw()` in `impl/fsx_v3_module.c`.
 - **Verification:** Link/state paths are covered by `test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat`; `test_contract_probes.ContractProbeTests.test_contract_A9_rejects_system_pointer`, marked `expectedFailure`, records the general address-allowlist gap. [B]
 
 ### A10: `sys` system information and exit interface
@@ -249,6 +249,11 @@
 - A non-null `memory_info()` output pointer does not receive a complete writable-address allowlist check. The diagnostic flag is not MMU or runtime security isolation. [A]
 - **Status: Partially implemented.** Evidence: `api_sys_memory_info()` / `api_sys_exit_reboot()` / `populate_context()` in `impl/fsx_v3_module.c`.
 - **Verification:** System-information calls are covered by `test_fsx_r9.FSXR9FullTests.test_52_abi_v4_rtc_tz_uptime_main_msg_canary_meminfo`; the output-pointer gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A10_rejects_system_pointer`, marked `expectedFailure`. [B]
+
+### A11: `scope` RF spectrum capture interface
+
+- V3.0.1 adds an RSPI2 800-bin RF spectrum capture ring (`rx_enable`, `rx_read`, `stream_info`), gated by `FSX_V3_CAP_SCOPE` (bit 17). The 4-slot ring resides in the reserved `AD` area; the capture hook (`0x6044500C`) fast-paths directly to stock code when disabled and stops automatically on app exit or emergency stop. [A]
+- **Status: Implemented** (real-hardware RSPI2 timing and display load still require hardware confirmation `[I]`). Evidence: `fsx_scope_hook` in `impl/hooks.S`, `fsx_scope_capture()` in `impl/fsx_tx.c`, and `api_scope_*()` in `impl/fsx_v3_module.c`.
 
 ---
 
@@ -299,7 +304,7 @@
 ### X1: Controlled transmit
 
 - The platform provides a `tx` group and capability bits for transmit audio, CW, SWR, and radio control; the corresponding capabilities are provided when the MAIN E8/F8 handshake is ready. Transmit interface: on-radio link behavior remains to be verified; developers who need transmit should adapt their apps using [`docs/TX-API_en.md`](TX-API_en.md). Transmit features built into FXP apps are outside this clause. [A/I]
-- TXTEST's app-level ARM confirmation expires after **3 seconds**, and the app requests a **5-second** single lease. Generic `tx.start()` uses `max_lease_ms`; the current implementation defaults to 30,000 ms when it is 0 and otherwise uses the caller-supplied value. The platform sends the MAIN heartbeat every **400 ms** and automatically renews at half of the remaining lease. No valid MAIN state readback for **1.5 seconds** enters the heartbeat fault and stops transmit. Fault codes 1–4 mean DMA/keying timeout, MAIN link loss, high SWR, and heartbeat timeout; a fault can be cleared after returning to `IDLE`. [A/B]
+- TXTEST's app-level ARM confirmation expires after **3 seconds**, and the app requests a **5-second** single lease. Generic `tx.start()` uses `max_lease_ms`; it defaults to 30,000 ms when 0 and otherwise uses the caller-supplied value hard-clamped to `<= 30,000 ms` (`impl/fsx_tx.c`). The platform sends the MAIN heartbeat every **400 ms** and automatically renews at half of the remaining lease. No valid MAIN state readback for **1.5 seconds** enters the heartbeat fault and stops transmit. Fault codes 1–4 mean DMA/keying timeout, MAIN link loss, high SWR, and heartbeat timeout; a fault can be cleared after returning to `IDLE`. [A/B]
 - BACK sets the pending-exit state. The module exit path performs unified stop cleanup when the app returns; if the app does not return within the BACK grace period, the platform uses its forced-reboot fallback. Shutdown, system reboot, SD-card removal, and forced-reboot paths also invoke unified stop cleanup. [A/I]
 - **Status: Partially implemented.** Evidence: TX table, states, and fault codes in `apps/fsx_v3_api.h`; heartbeat constants in `impl/fsx_tx.h`; lease renewal and stop paths in `impl/fsx_tx.c`; BACK event in `impl/fsx.c`; TXTEST's 3-second confirmation and 5-second lease request in `apps/txtest/txtest.c`.
 - **Verification:** `test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat`; `test_v31_contract.V31ControlledTransmitTests.test_v31_fsm_all_states_faults_and_clear`; `test_v31_contract.V31ControlledTransmitTests.test_v31_return_radio_stops_keyed_tx`; `test_txtest.TXTestTests.test_txtest_bilingual_package_two_step_lease_and_stop_mutations`. [B]
@@ -313,9 +318,10 @@
 
 ### X3: NVM, EEPROM, and system configuration writes prohibited
 
-- Ordinary apps must not write EEPROM, NVM, system configuration, shutdown guard words, or audio DMA control state. The SDK exposes no corresponding operations, and offline scans block known dangerous addresses and kernel calls. [A]
+- Ordinary apps must not write EEPROM, NVM, system configuration, shutdown guard words, or audio DMA control state. The SDK exposes no low-level NVM/EEPROM write operations, and offline scans block known dangerous addresses and kernel calls. [A]
+- **CAT RPC exception and trust boundary:** V3.0.1's `radio.cat_rpc()` (requiring `FSX_V3_CAP_CAT_RPC` and a ready MAIN E8/F8 link) blocks only voice-memory TX (`PB`) and forwards all other valid ASCII CAT commands directly to the stock MAIN parser `stock_cat_dispatch()` without platform-level command filtering. Configuration-writing CAT commands such as `EX...;` can therefore alter radio settings or EEPROM via stock logic; callers holding `CAP_CAT_RPC` are responsible for such writes. [A]
 - The platform has no MMU isolation and cannot prevent unaudited native code from writing system addresses directly; this relies on app obligations and release audits. [A]
-- **Status: Partially implemented** (the prohibition and offline audit exist; runtime hardware isolation is not implemented). Evidence: `impl/signature_policy_scan.py`, `impl/audit_r9.py`, and public interface tables in `apps/fsx_v3_api.h`.
+- **Status: Partially implemented** (the prohibition and offline audit exist, while `CAT_RPC` has no platform command filtering and runtime hardware isolation is not implemented). Evidence: `impl/signature_policy_scan.py`, `impl/audit_r9.py`, `apps/fsx_v3_api.h`, and `cat_exec_frame()` in `release-inputs/vendor/fxp/firmware/fxp_main.c`.
 - **Verification:** Build audits `impl/audit_r9.py` / `impl/signature_policy_scan.py`; runtime isolation is not applicable. [A]
 
 ---
@@ -324,20 +330,20 @@
 
 ### V1: Platform version
 
-- The platform version is `0x00030000`, FSX v3.0.0. Packages with `min_platform_version` above this value are incompatible and rejected. [A]
+- The platform version is `0x00030100`, FSX v3.1.0. Packages with ABI `0x0301` and `min_platform_version` at or below `0x00030100` (including `0x00030001` and `0x00030000`) are accepted without recompilation; packages with `min_platform_version` above `0x00030100` are incompatible and rejected. [A]
 - **Status: Implemented.** Evidence: `impl/fsx_v3_format.h`, `FSX_V3_PLATFORM_VERSION` in `apps/fsx_v3_api.h`, and `v3_app_header_valid()` in `impl/fsx_v3_module.c`.
-- **Verification:** `impl/contract_checks/verify_06_version_v20.py` (the script name is retained, but its asserted value is `0x00030000`). [B]
+- **Verification:** `impl/contract_checks/verify_06_version_v20.py` (the script name is retained, and its asserted value is `0x00030100`); `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v310_platform`. [B]
 
 ### V2: ABI and structure layout
 
-- The application ABI is `0x0300`; package format version is 2 with a 272 B header. Ordinary API tables use version 3; the TX API table uses version 4. Apps must check context/interface table sizes and versions before use and must not rely on current values in reserved slots. [A]
+- The application ABI is `0x0301` (module ABI is also `0x0301`); package format version is 2 with a 272 B header. Ordinary API tables use version 3; the TX API table uses version 4. Every sub-table reserves trailing `reserved[]` slots. Apps must check context/interface table sizes and versions before use and must not rely on current values in reserved slots. [A]
 - Existing member offsets and call signatures must not change within the same ABI version; incompatible changes require an ABI upgrade. [A/I]
 - **Status: Implemented** (ABI gates and layout assertions exist; the versioning process protects the freeze commitment). Evidence: size assertions in `impl/fsx_v3_format.h`, API structures in `apps/fsx_v3_api.h`, and entry validation in `impl/fsx_v3_module.c`.
 - **Verification:** `test_v3.V3FormatTests.test_v1_v3_v2_dispatch_magic_is_not_numeric_version`; `test_fsx_r9.FSXR9FullTests.test_51_abi_v6_host_table_remains_private_to_v3_bridge`. [B]
 
 ### V3: Contract revision rules
 
-- This contract defines guarantees for FSX v3.0.0. Without an ABI change, revisions must not tighten existing app obligations or revoke existing guarantees. An incompatible change requires an ABI upgrade, and the package-header check must reject incompatible apps. [A/I]
+- This contract defines guarantees for FSX v3.1.0. Without an ABI change, revisions must not tighten existing app obligations or revoke existing guarantees. An incompatible change requires an ABI upgrade, and the package-header check must reject incompatible apps. [A/I]
 - Apps should use platform version, ABI, and capability bits to determine available features; they must not infer compatibility from build date or unpublished memory characteristics.
 - **Status: Implemented** (compatibility gates are implemented; governance is handled in release review). Evidence: `v3_app_header_valid()` / `fsx_v3_module_entry()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`; `impl/contract_checks/verify_06_version_v20.py`. [B]
@@ -358,12 +364,12 @@
 
 ---
 
-## 9 | Known limitations in v3.0.0 and follow-up work
+## 9 | Known limitations in v3.1.0 and follow-up work
 
-- **Controlled transmit interface:** capability bits and the `tx` table version are gated by the MAIN E8/F8 handshake. The platform sends a heartbeat every 400 ms and automatically renews according to `max_lease_ms`; generic `tx.start()` uses the nonzero lease supplied by the caller or a 30,000 ms default for 0. BACK sets the pending-exit state; unified stop cleanup runs when the app returns, and an app that does not return within the BACK grace period enters the forced-reboot fallback. On-radio link behavior remains to be verified. See `docs/TX-API_en.md` for calls. [A/I]
+- **Controlled transmit and CAT RPC interfaces:** capability bits and the `tx` table version are gated by the MAIN E8/F8 handshake. The platform sends a heartbeat every 400 ms and automatically renews according to `max_lease_ms`; generic `tx.start()` defaults 0 to 30,000 ms and clamps nonzero values to the 30,000 ms hard cap. `radio.cat_rpc()` (blocking only `PB`) forwards directly to stock `stock_cat_dispatch()` without filtering configuration/EEPROM-writing commands such as `EX`. BACK sets the pending-exit state; unified stop cleanup runs when the app returns, and an app that does not return within the BACK grace period enters the forced-reboot fallback. On-radio link behavior remains to be verified. See `docs/TX-API_en.md` for calls. [A/I]
 - **No MMU isolation:** the platform does not switch to isolated app page tables. Runtime protection for X2/X3 relies on audits and cannot constrain arbitrary native code. [A]
 - **Incomplete pointer validation:** some interfaces check null pointers, lengths, or coarse ranges, but there is no complete app-memory allowlist across all functions. Drawing targets, input/output pointers, memory-query outputs, and RX audio buffers in particular still require valid arguments from callers. [A]
 - **Memory-allocation gaps:** the M2 B0 remainder-enumeration gap and M4 conflict between pool allocation and leases have not been closed. [A]
 - **Limited canary coverage:** current canaries cover the bottom of the FSX main stack and the A-tail pool boundary. Protection for the module slot, staging, font workspace, and all task stacks remains incomplete. [A]
-- **Exit paths:** the BACK soft-hang grace period is 30 ticks; a v3 app that does not return in time currently causes a reboot fallback. CPU exception-vector capture and recovery on real hardware remain follow-up work and require hardware confirmation. [A/I]
-- **Hardware validation items:** controlled transmit, NORTi task preemption, SD hot-removal behavior, radio controls, exception recovery, and watchdog recovery cannot be established by offline simulation alone. [I]
+- **Exit paths:** the BACK soft-hang grace period has been extended to 200 ticks (2.0 s); a v3 app that does not return in time currently causes a reboot fallback. CPU exception-vector capture and recovery on real hardware remain follow-up work and require hardware confirmation. [A/I]
+- **Hardware validation items:** controlled transmit, CAT RPC, RSPI2 spectrum capture, NORTi three-point VFP/NEON task preemption, SD hot-removal behavior, radio controls, exception recovery, and watchdog recovery cannot be established by offline simulation alone. [I]

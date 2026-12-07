@@ -1,0 +1,40 @@
+{
+  "platform": "v3.0.0",
+  "applications": [
+    {
+      "app": "DEMO3",
+      "file": "DEMO3.ftx1app",
+      "size": 1400,
+      "sha256": "671048aff60e599a310d58a9b2f6f0da3677450f33ec55e64044b9ea53f67333",
+      "source": "frozen-v3.0.0-release"
+    },
+    {
+      "app": "CUBE3D",
+      "file": "CUBE3D.ftx1app",
+      "size": 26752,
+      "sha256": "374584b2a3c467e945e4cb555413f34d2405216376eff6a9f362f65635f1e441",
+      "source": "frozen-v3.0.0-release"
+    },
+    {
+      "app": "PROBE",
+      "file": "PROBE.ftx1app",
+      "size": 43336,
+      "sha256": "fd73a1d41f592aab4044d7ea13237d6458679d15919316b1ec2da00627aed3b4",
+      "source": "frozen-v3.0.0-release"
+    },
+    {
+      "app": "DMRDIAG",
+      "file": "DMRDIAG.ftx1app",
+      "size": 36520,
+      "sha256": "99be2f3863844e6c4de261565755a3ecb8748626f20b35ef440b12595fa85a57",
+      "source": "frozen-v3.0.0-release"
+    },
+    {
+      "app": "SYSINFO",
+      "file": "SYSINFO.ftx1app",
+      "size": 60448,
+      "sha256": "4f4b9a8d3a19d81efad719ddde0c3cdee61a110171848d5299a467cf0bdb4b70",
+      "source": "frozen-v3.0.0-release"
+    }
+  ]
+}

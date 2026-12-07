@@ -514,6 +514,27 @@ fsx_dma_tx_source:
 .size fsx_dma_tx_source, .-fsx_dma_tx_source
 
 /*
+ * FAT_REMOVE directory gate hook at 0x6046BF0C (A32, replaces `tst r0, #0x10`, word 0xE3100010):
+ *   r0 = dirent attr byte (ldrb r0, [sp, #0x23] at 0x6046BF08).
+ * - Stock callers (fsx_allow_rmdir == 0): behave identically to stock (`bne 0x6046BED0` => -3).
+ * - Platform api_sd_rmdir (fsx_allow_rmdir != 0): continue to 0x6046BF14 for verified empty dirs.
+ */
+.global fsx_fat_remove_dir_hook
+.type fsx_fat_remove_dir_hook,%function
+fsx_fat_remove_dir_hook:
+    tst r0, #0x10
+    beq 1f
+    ldr r12, =fsx_allow_rmdir
+    ldr r12, [r12]
+    cmp r12, #0
+    beq 2f
+1:
+    ldr pc, =0x6046BF14
+2:
+    ldr pc, =0x6046BED0
+.size fsx_fat_remove_dir_hook, .-fsx_fat_remove_dir_hook
+
+/*
  * V3-1 DMA TX done hook at 0x60463DBC (A32, replaces `str r0, [r1]`, word 0xE5810000, next `bx lr`):
  */
 .global fsx_dma_tx_done

@@ -377,7 +377,7 @@ def build_arm_app(mode: str, out_app: Path, bdir: Path, zig: Path, ft8_lib: Path
         summary_zh=str(spec["summary_zh"]),
         summary_en=str(spec["summary_en"]),
         capabilities=REQUIRED_CAPS,
-        min_platform=fsx_v3_pack.PLATFORM_VERSION,
+        min_platform=0x00030001,
         icon_path=icon_png,
     )
     return verify_fxv3_container(out_app, REQUIRED_CAPS)

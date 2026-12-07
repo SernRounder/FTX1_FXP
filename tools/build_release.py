@@ -27,7 +27,10 @@ OFFICIAL_MAIN_SHA256 = "de02ce415b37ca6621ed0bac2f8e7bd63d45f3022a62868598950502
 OFFICIAL_DISPLAY_SHA256 = "962fda27ae2f0a0deedb039b868a545ef0f6736b686c266e19f231dbe3973bba"
 SQ9PD_DISPLAY_SHA256 = "82bee0eb41937819ec03be5a7528c595365850dad9cdf0582c9df7473849be7c"
 ZH_DISPLAY_BASELINE_SHA256 = "f7edc06917483fcfefcf9519bd6f20863338600d21530e69a9d2fe27d794e9ac"
-ZH_DISPLAY_RELEASE_SHA256 = "b3079591cb55a1f0c26eb450ba4c7c1e89759659bc1f946cbe2a9581ea55eab2"
+ZH_MAIN_RELEASE_SHA256 = "2e4ea15f79556b717e48d53ac78e4e0f266aa98abd2c19092d55964d972d777f"
+ZH_DISPLAY_RELEASE_SHA256 = "aaf7efa98ea758a3d9a2a9fdfda182dbf8c52263e55ef0dde14de31b7045b8e9"
+EN_MAIN_RELEASE_SHA256 = "1d1c7f7729679aa3230722d1b93cfedc09c72ab0b1da10c9f7336252dd6762e4"
+EN_DISPLAY_RELEASE_SHA256 = "55ddd3ba27fa72923e2d85f648eaaf2f0f6cd488d4cfc4e05f2c07ea1976589a"
 ZH_PARTIAL_RECONSTRUCTION_SHA256 = "701441ae9a3f91050f002eb35ea9f1aef51ac62bf03016dc4408b34b9e8d5ee9"
 
 
@@ -174,6 +177,8 @@ def main() -> int:
                     help="开发者选项：复现 v1.7 对照输出；须另行提供私有配方目录")
     ap.add_argument("--v17-recipes", type=Path,
                     help="私有配方根目录或 ft8-cw-rx 配方目录，仅供 --verify-v17-control 使用")
+    ap.add_argument("--allow-display-hash-change", action="store_true",
+                    help="允许跳过最终 SFL 回归哈希锁定（仅开发调试用）")
     args = ap.parse_args()
 
     if args.verify_v17_control and not args.v17_recipes:
@@ -424,8 +429,17 @@ def main() -> int:
             rel = path.relative_to(sd_root).as_posix()
             sd_files[f"{language}/{rel}"] = {"sha256": sha256(path.read_bytes()),
                                              "size": path.stat().st_size}
-    if outputs["zh_display"]["sha256"] != ZH_DISPLAY_RELEASE_SHA256:
-        raise ValueError(f"中文 DISPLAY 发布回归哈希不符：{outputs['zh_display']['sha256']}")
+    if not args.allow_display_hash_change:
+        for key, expected_hash, label in (
+            ("zh_main", ZH_MAIN_RELEASE_SHA256, "中文 MAIN"),
+            ("zh_display", ZH_DISPLAY_RELEASE_SHA256, "中文 DISPLAY"),
+            ("en_main", EN_MAIN_RELEASE_SHA256, "英文 MAIN"),
+            ("en_display", EN_DISPLAY_RELEASE_SHA256, "英文 DISPLAY"),
+        ):
+            if outputs[key]["sha256"] != expected_hash:
+                raise ValueError(
+                    f"{label} 发布回归哈希不符：{outputs[key]['sha256']} != {expected_hash}"
+                )
 
     manifest = {
         "schema": "ftx1-fxp-release-v2",

@@ -1,0 +1,2152 @@
+{
+  "always_run_cases": [
+    "test_v31a_contract.V31AContractTests.test_back_stops_tx_without_disabling_handled_back_receive",
+    "test_v31a_contract.V31AContractTests.test_handles_back_long_press_not_delivered_after_exit",
+    "test_v31a_contract.V31AContractTests.test_v31a_input_rtos_radio_back_and_lease",
+    "test_v31a_contract.V31AContractTests.test_v31b_sync_exit_wakes_blocked_waiters_without_reboot",
+    "test_v31a_contract.V31AContractTests.test_rom_sig_mismatch_degrades_safely",
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_apps_run_without_rebuild_and_reclaim_resources",
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_filesystem_multiopen_mutations_and_font_suspend_resume",
+    "test_fsx_r9.FSXR9FullTests.test_55_t7_1_swap_roundtrip_entry0_0x60443ae8",
+    "test_dmrdiag.DMRDiagTests.test_02_desktop_launch_offscreen_render_and_return_and_exit_reboot",
+    "test_audiocap.TestAudiocap.test_06_signature_policy_negative_scan",
+    "test_probe.ProbeOfflineTests.test_01_fat_limits_and_safe_all_log_flow",
+    "test_probe.ProbeOfflineTests.test_02_probe_is_trusted_v3_with_b0_headroom",
+    "test_v3.BuiltArtifactTests.test_flat_package_boundaries_and_v3_alignment_gap_load",
+    "test_dmrdiag.DMRDiagTests.test_03_v16_sample_equivalence_and_structural_negative_logs",
+    "test_sysinfo.SysinfoRealFSXTests.test_07_real_desktop_runs_all_pages_benchmark_and_returns",
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_malformed_package_matrix_is_logged_and_desktop_remains_live",
+    "test_contract_probes.ContractProbeTests.test_contract_F1_sd_removed_during_app_returns_to_desktop",
+    "test_contract_probes.ContractProbeTests.test_contract_R4_lease_release_invalidates_token",
+    "test_contract_probes.ContractProbeTests.test_contract_R5_pool_exhaustion_returns_null_and_recovers_on_exit",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_M7_restore_stack_guard_zone",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_M5_fb2_excludes_audio_dma_region",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_V5_fsx_log_format_path_and_rotation",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_V5_reproducible_build_identity",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v20",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_hard_hang_reboots",
+    "test_contract_probes.ContractProbeTests.test_contract_A1_rejects_system_pointer",
+    "test_contract_probes.ContractProbeTests.test_contract_A2_rejects_system_pointer",
+    "test_contract_probes.ContractProbeTests.test_contract_A3_rejects_system_pointer",
+    "test_contract_probes.ContractProbeTests.test_contract_A5_rejects_system_pointer",
+    "test_contract_probes.ContractProbeTests.test_contract_A6_rejects_system_pointer",
+    "test_contract_probes.ContractProbeTests.test_contract_A8_rejects_system_pointer",
+    "test_contract_probes.ContractProbeTests.test_contract_A9_rejects_system_pointer",
+    "test_contract_probes.ContractProbeTests.test_contract_A10_rejects_system_pointer",
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat",
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_fsm_all_states_faults_and_clear",
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_dma_preconditions_and_ring_resampling",
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_app_return_stops_tx_after_keyed_probe",
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_sd_back_hang_and_poweroff_stops",
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_explicit_fault_mutations",
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_shutdown_stops_keyed_tx",
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_return_radio_stops_keyed_tx",
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_module_missing_stops_keyed_tx",
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_back_soft_hang_has_stop_barrier",
+    "test_fsx_r9.FSXR9FullTests.test_63_u2_scan_limits_sorting_and_header_only_reads",
+    "test_fsx_r9.FSXR9FullTests.test_64_u2_page_icon_cache_is_chunked_bounded_and_evictable",
+    "test_fsx_r9.FSXR9FullTests.test_65_u2_launches_the_40th_sorted_app_after_paging",
+    "test_txtest.TXTestTests.test_txtest_bilingual_package_two_step_lease_and_stop_mutations",
+    "test_txtest.TXTestTests.test_txtest_tx_start_lease_is_capped_and_simulation_is_bounded"
+  ],
+  "dangerous_path_patterns": [
+    "impl/hooks.S",
+    "impl/build_r9.py",
+    "impl/linker.ld",
+    "impl/*nvm*",
+    "impl/*eeprom*",
+    "impl/*nor*",
+    "impl/*flash*",
+    "out/FTX-1_DISPLAY_V0110.SFL",
+    "out/SD/**",
+    "impl/main*.c",
+    "impl/ifdsp*.c",
+    "impl/dsp*.c"
+  ],
+  "dangerous_tags": [
+    "nor-flash",
+    "nvm-eeprom",
+    "power-key",
+    "rf-tx",
+    "swap"
+  ],
+  "tags": {
+    "about": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "about_language_index",
+        "about_page_from_touch_swipe",
+        "api_get_main_msg_count",
+        "api_get_radio_state",
+        "api_get_rtc_bcd",
+        "api_get_tz_index",
+        "api_get_uptime_ticks",
+        "api_lang",
+        "append_freq",
+        "append_text",
+        "draw_about_line",
+        "draw_about_screen",
+        "load_about_sfl_hash",
+        "mode_label",
+        "run_about_application"
+      ],
+      "paths": [
+        "apps/about/**",
+        "apps/about_data.h",
+        "impl/about_data.h"
+      ]
+    },
+    "build-image": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "crc32_ieee",
+        "crc32_update",
+        "validate_fxa_header_reason"
+      ],
+      "paths": [
+        "apps/**/*.py",
+        "apps/*.py",
+        "apps/font/**",
+        "apps/fsx_v3_pack.py",
+        "impl/audit_r9.py",
+        "impl/build_r10.py",
+        "impl/build_r9.py",
+        "impl/check_font_coverage.py",
+        "impl/fsx_v3_font.c",
+        "impl/fsx_v3_format.h",
+        "impl/fsx_v3_module.c",
+        "impl/fsx_v3_module.h",
+        "impl/fsx_v3_module.ld",
+        "impl/linker.ld",
+        "impl/signature_policy_scan.py",
+        "tools/make_ftx1font.py"
+      ]
+    },
+    "capture": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "api_audiocap_disarm",
+        "api_audiocap_arm",
+        "api_audiocap_status",
+        "fsx_audiocap_tap",
+        "resolve_capture_gr1",
+        "resolve_capture_gr2",
+        "clear_capture_toast",
+        "show_capture_toast",
+        "parse_capture_num",
+        "ensure_capture_dir",
+        "composite_row_rgb888",
+        "write_bmp_capture",
+        "handle_pending_capture"
+      ],
+      "paths": [
+        "impl/audiocap_fxa.c"
+      ]
+    },
+    "cold-code": {
+      "asm_labels": [
+        "__aeabi_idiv",
+        "__aeabi_idivmod",
+        "__aeabi_uidiv",
+        "__aeabi_uidivmod",
+        "_start",
+        "encoder_hook",
+        "fsx_app_label_hook",
+        "fsx_app_label_str",
+        "fsx_audiocap_hook",
+        "fsx_call_on_stack",
+        "fsx_empty_label_str",
+        "fsx_enc_exchange_zero",
+        "fsx_enc_hook",
+        "fsx_enter_on_stack_noreturn",
+        "fsx_entry",
+        "fsx_func_cursor_hook",
+        "fsx_restore_unexpected_return",
+        "fsx_return_to_root",
+        "fsx_root_hook",
+        "fsx_root_sleep_return_hook",
+        "fsx_save_ctx_and_enter",
+        "fsx_sender_hook",
+        "fsx_sender_original",
+        "fsx_touch_frame_hook",
+        "hook_entry",
+        "power_hook",
+        "root_hook",
+        "touch_hook",
+        "vfp_restore",
+        "vfp_save"
+      ],
+      "fsx_functions": [
+        "api_check_canary",
+        "api_get_back_fb",
+        "api_get_fsx_mem_info",
+        "api_get_gr2_back_fb",
+        "api_get_offscreen_fb",
+        "api_pool_alloc",
+        "api_pool_avail",
+        "append_char",
+        "append_dec",
+        "append_signed",
+        "append_text",
+        "blend_565_int",
+        "calibrate_s_meter",
+        "check_pool_canary",
+        "check_stack_canary",
+        "copy_bytes",
+        "copy_cstr",
+        "decode_bcd5",
+        "delay_ticks",
+        "detect_platform_language",
+        "flush_func_as_short",
+        "fsx_check_app_softkey",
+        "fsx_current_framebuffer",
+        "fsx_desktop_loop",
+        "fsx_framebuffer_failed",
+        "fsx_key_event",
+        "fsx_main",
+        "fsx_main_on_b1_stack",
+        "fsx_observe_root_task",
+        "fsx_root_wake_request",
+        "init_api_tables",
+        "init_pool_canary",
+        "init_stack_canary",
+        "is_status_opcode",
+        "isqrt_u32",
+        "key_state_store",
+        "main_frame_sig",
+        "pmccntr_read",
+        "pool_reset",
+        "push_key_ring",
+        "queue_event",
+        "radio_state_sig",
+        "reboot_after_plugin_hang",
+        "replay_queued_events",
+        "safe_color",
+        "set_reject_reason",
+        "set_status",
+        "u32_div",
+        "ui_text",
+        "update_main_msg_count"
+      ],
+      "paths": [
+        "impl/hooks.S",
+        "impl/vfp.S",
+        "impl/fsx_vfp.c",
+        "impl/fsx_api.h",
+        "impl/fsx_vfp.h",
+        "impl/sysinfo_fxa.c",
+        "impl/freqhud_fxa.c",
+        "impl/audiocap_fxa.c",
+        "impl/vfpbench_fxa.c",
+        "impl/dmrdiag_fxa.c",
+        "impl/cube3d_fxa.c",
+        "impl/*.h"
+      ]
+    },
+    "desktop-ui": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "api_blit_rect",
+        "api_fill_circle_aa",
+        "api_fill_grad_v",
+        "api_fill_rrect_aa",
+        "api_frosted_rrect",
+        "append_freq",
+        "blit_icon_scaled_safe",
+        "clear_capture_toast",
+        "clear_gr2_overlay",
+        "draw_default_icon",
+        "draw_icon_placeholder",
+        "draw_pill_btn",
+        "draw_poweroff_box",
+        "fill_rect",
+        "finish_launcher_release",
+        "flip_gr1_to_back",
+        "hit_test_grid",
+        "icon_a8_ptr",
+        "icon_rect_for",
+        "icon_rect_for_slot",
+        "icon_rgb_ptr",
+        "launcher_hit_btn",
+        "launcher_slot_item",
+        "mode_label",
+        "present_buffer_ex",
+        "present_offscreen",
+        "present_offscreen_ex",
+        "v3_present_canvas",
+        "render_and_present_launcher",
+        "render_and_present_launcher_icon",
+        "render_launcher_app_icon",
+        "render_launcher",
+        "render_poweroff_and_shutdown",
+        "render_top_strip",
+        "resolve_capture_gr1",
+        "resolve_capture_gr2",
+        "select_gr2_framebuffer",
+        "show_capture_toast",
+        "start_launcher_press",
+        "vdc_enter_plugin_mode",
+        "vdc_layer_disable",
+        "vdc_layer_enable",
+        "vdc_restore_radio_layers",
+        "sh_fname_cmp",
+        "scan_sd_plugins",
+        "insert_sorted_plugin",
+        "icon_cache_is_ready",
+        "icon_prefetch_begin",
+        "icon_prefetch_fail",
+        "icon_prefetch_step"
+      ],
+      "paths": [
+        "impl/test_plugin_render_guard.py",
+        "apps/fxa_render.h",
+        "impl/fsx_shell.c",
+        "impl/fsx_shell_abi.h"
+      ]
+    },
+    "docs": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "*.md",
+        "*.txt",
+        "PATCH.diff",
+        "apps/docs/**",
+        "impl/TESTING.md"
+      ]
+    },
+    "entry-exit-anim": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "animate_launch_zoom",
+        "launch_plugin",
+        "launch_plugin_with_anim",
+        "launch_v3_plugin_with_anim",
+        "render_exit_and_shutdown",
+        "run_about_application",
+        "run_animation_file",
+        "run_boot_splash",
+        "run_exit_anim",
+        "run_fxs_anim",
+        "vdc_begin_return_animation"
+      ],
+      "paths": [
+        "impl/exit_anim.c",
+        "impl/splash.c",
+        "impl/splash_alt.c"
+      ]
+    },
+    "font": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "api_draw_text_aa",
+        "api_draw_text_aa_ellipsis",
+        "api_draw_utf8_scale",
+        "api_lang",
+        "api_measure_text_aa",
+        "ascii_index",
+        "decode_utf8_cp",
+        "draw_ascii_scale",
+        "draw_han_cp_scale",
+        "draw_text_aa_ellipsis",
+        "draw_utf8",
+        "draw_utf8_clipped",
+        "fxf_find_glyph",
+        "load_sd_font_atlas",
+        "utf8_px_width"
+      ],
+      "paths": [
+        "apps/font/**",
+        "apps/fsx_api.h",
+        "apps/fsx_v3_pack.py",
+        "docs/FONT-FORMAT.md",
+        "impl/check_font_coverage.py",
+        "impl/font_data.h",
+        "impl/fsx.c",
+        "impl/fsx_api.h",
+        "impl/fsx_v3_font.c",
+        "impl/fsx_v3_font.h",
+        "impl/fsx_v3_format.h",
+        "impl/fsx_v3_module.c",
+        "impl/fsx_v3_module.h",
+        "impl/fsx_v3_module.ld",
+        "impl/gen_font.py",
+        "impl/test_font_runtime.py",
+        "impl/test_fsx_r9.py",
+        "impl/test_sysinfo.py",
+        "impl/test_v3.py",
+        "impl/test_v3_runtime.py",
+        "tools/make_ftx1font.py"
+      ]
+    },
+    "fs-handles": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "api_sd_closedir",
+        "api_sd_fclose",
+        "api_sd_fopen",
+        "api_sd_fread",
+        "api_sd_fseek",
+        "api_sd_fwrite",
+        "api_sd_is_mounted",
+        "api_sd_opendir",
+        "api_sd_readdir",
+        "build_fxa_path",
+        "close_all_plugin_fds",
+        "copy_filename",
+        "has_active_write_fd",
+        "has_fxa_ext",
+        "plugin_handle_clear",
+        "plugin_handle_close_failed",
+        "plugin_handle_find",
+        "plugin_handle_free_slot",
+        "read_fxa_language",
+        "scan_sd_plugins",
+        "skip_file_bytes",
+        "validate_fxa_header_reason",
+        "zstr_has_nul"
+      ],
+      "paths": [
+        "device-logs/**",
+        "impl/fxa_pack.py",
+        "impl/gen_dmr_samples.py"
+      ]
+    },
+    "keys-encoder": {
+      "asm_labels": [
+        "hook_entry",
+        "encoder_hook"
+      ],
+      "fsx_functions": [
+        "key_state_store",
+        "fsx_check_app_softkey",
+        "replay_queued_events",
+        "queue_event",
+        "flush_func_as_short",
+        "push_key_ring",
+        "fsx_key_event",
+        "api_poll_keys",
+        "api_poll_encoder",
+        "api_enc_claim",
+        "api_back_pending",
+        "api_pop_key_event"
+      ],
+      "paths": []
+    },
+    "nor-flash": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "impl/*nor*",
+        "impl/*flash*",
+        "apps/*nor*"
+      ]
+    },
+    "nvm-eeprom": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "impl/*nvm*",
+        "impl/*eeprom*",
+        "apps/*nvm*"
+      ]
+    },
+    "plugin:all": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/*.h",
+        "apps/build_plugins.py",
+        "apps/fxa_pack.py",
+        "apps/fxa_render.h",
+        "apps/plugin_manifest.json"
+      ]
+    },
+    "plugin:audiocap": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/audiocap_fxa.c"
+      ]
+    },
+    "plugin:cube3d": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/cube3d_fxa.c"
+      ]
+    },
+    "plugin:demo": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/demo_fxa.c",
+        "apps/demo_fxa.ld"
+      ]
+    },
+    "plugin:dmrdiag": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/dmrdiag_fxa.c"
+      ]
+    },
+    "plugin:freqhud": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/freqhud_fxa.c"
+      ]
+    },
+    "plugin:sysinfo": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/sysinfo_fxa.c",
+        "apps/sysinfo_strings.h"
+      ]
+    },
+    "plugin:touchcal": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/touchcal_fxa.c"
+      ]
+    },
+    "plugin:vfpbench": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/vfpbench_fxa.c"
+      ]
+    },
+    "power-key": {
+      "asm_labels": [
+        "power_hook",
+        "root_hook"
+      ],
+      "fsx_functions": [
+        "fsx_root_wake_request",
+        "fsx_observe_root_task",
+        "reboot_after_plugin_hang",
+        "draw_poweroff_box",
+        "render_poweroff_and_shutdown",
+        "check_poweroff_pending"
+      ],
+      "paths": []
+    },
+    "rf-tx": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "api_get_radio_state"
+      ],
+      "paths": []
+    },
+    "swap": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "api_mem_regions",
+        "check_back_force_reenter",
+        "crc32_ieee",
+        "desktop_reenter_on_b1_stack",
+        "put_le16",
+        "put_le32",
+        "swap_anim_io_step",
+        "swap_draw_progress",
+        "swap_finish_restore_on_temp",
+        "swap_read_async_chunk",
+        "swap_read_region_range",
+        "swap_restore_and_return_to_root",
+        "swap_restore_on_temp",
+        "swap_restore_reboot_fallback",
+        "swap_save_begin_on_temp",
+        "swap_save_finalize_on_b1",
+        "swap_save_finish_on_b1",
+        "swap_setup_region_layout",
+        "swap_write_async_chunk",
+        "swap_write_region"
+      ],
+      "paths": [
+        "impl/fsx.c"
+      ]
+    },
+    "test-code": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "impl/mutation_checks.py",
+        "impl/run_tests.py",
+        "impl/test_*.py",
+        "impl/test_impact.json",
+        "impl/test_v3_desktop_apps.py",
+        "impl/v3_test_support.py"
+      ]
+    },
+    "touch": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "poll_touch_raw",
+        "api_poll_touch",
+        "drain_initial_touch",
+        "handle_launcher_touch",
+        "launcher_hit_btn",
+        "start_launcher_press",
+        "finish_launcher_release",
+        "api_get_touch_diag"
+      ],
+      "paths": [
+        "apps/touchcal_fxa.c"
+      ]
+    },
+    "v3-platform": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/fsx_v3_pack.py",
+        "apps/demo3.c",
+        "impl/fsx_v3*.c",
+        "impl/fsx_v3*.h",
+        "impl/fsx_v3*.S",
+        "impl/fsx_v3*.ld",
+        "impl/demo_v3.ld"
+      ]
+    },
+    "probe-logging": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/probe_fxa.c",
+        "apps/probe_norti_abi.h",
+        "apps/probe_rom_audit.py",
+        "apps/test_probe_unicorn.py",
+        "apps/build_probe.py",
+        "apps/fxa_pack.py",
+        "apps/docs/PROBE-GUIDE.md",
+        "impl/fxa_pack.py",
+        "impl/test_probe.py"
+      ]
+    },
+    "v3-stage2": {
+      "asm_labels": [],
+      "fsx_functions": [
+        "draw_poweroff_box",
+        "api_get_back_fb",
+        "flip_gr1_to_back",
+        "present_offscreen_ex"
+      ],
+      "paths": [
+        "apps/fsx_v3_api.h",
+        "apps/v3_legacy_bridge.c",
+        "apps/fsx_v3_pack.py",
+        "apps/probe_norti_abi.h",
+        "apps/probe_rom_audit.py",
+        "impl/fsx_v3_module.c",
+        "impl/fsx_v3_format.h",
+        "impl/fsx_v3_module.ld",
+        "impl/build_r9.py",
+        "impl/test_v3.py",
+        "impl/test_v3_runtime.py",
+        "impl/test_probe.py",
+        "impl/test_probe_unicorn.py",
+        "impl/test_fsx_r9.py",
+        "impl/test_dmrdiag.py",
+        "impl/test_sysinfo.py",
+        "apps/probe_fxa.c",
+        "apps/build_probe.py",
+        "apps/test_probe_unicorn.py",
+        "impl/demo_v3.ld",
+        "impl/test_impact.json",
+        "docs/API-V3.md"
+      ]
+    },
+    "test_dmrdiag.DMRDiagTests.test_01_dmrdiag_v3_metadata_and_payload_checks": [
+      "plugin:dmrdiag",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_02_desktop_launch_render_back_and_nor_safety": [
+      "desktop-ui",
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:dmrdiag",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_03_dmrdiag_v3_dispatcher_and_old_alias_rejection": [
+      "plugin:dmrdiag",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoStandaloneTests.test_00_sysinfo_production_package_has_v3_metadata": [
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoRealFSXTests.test_07_real_desktop_runs_all_pages_benchmark_and_returns": [
+      "desktop-ui",
+      "fs-handles",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_03_r12_2_2_back_all_v3_apps_exit_and_relaunch": [
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_03_v16_sample_equivalence_and_structural_negative_logs": [
+      "plugin:dmrdiag",
+      "sd-io",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_04_single_and_positive_batch_samples_write_verified_outputs": [
+      "plugin:dmrdiag",
+      "sd-io",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_05_pagination_encoder_and_func_navigation_remain_live": [
+      "desktop-ui",
+      "keys-encoder",
+      "plugin:dmrdiag",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_06_missing_sd_and_corrupt_request_fail_safely": [
+      "plugin:dmrdiag",
+      "sd-io",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_07_mid_batch_sd_removal_and_retry_keeps_desktop_live": [
+      "plugin:dmrdiag",
+      "sd-io",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_08_write_open_close_and_readback_faults_release_handles": [
+      "fs-handles",
+      "plugin:dmrdiag",
+      "sd-io",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_09_user_cancel_during_batch_is_safe_and_retryable": [
+      "desktop-ui",
+      "plugin:dmrdiag",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_10_expected_error_codes_and_v1_code_compatibility": [
+      "plugin:dmrdiag",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_11_device_fixture_and_fixed_sample_are_consumed_by_v3_app": [
+      "plugin:dmrdiag",
+      "sd-io",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoRealFSXTests.test_01_desktop_pages_render_visible_nonblack_frames": [
+      "desktop-ui",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoRealFSXTests.test_02_input_page_clear_button_and_encoder_api_stay_live": [
+      "keys-encoder",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoRealFSXTests.test_04_sd_unmounted_and_open_failure_are_graceful": [
+      "plugin:sysinfo",
+      "sd-io",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoRealFSXTests.test_05_vfp_disabled_uses_safe_desktop_renderer": [
+      "plugin:sysinfo",
+      "vfp",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoRealFSXTests.test_06_reboot_button_routes_through_platform_shutdown": [
+      "power-key",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoRealFSXTests.test_08_signature_policy_scan_keeps_sysinfo_package_clean": [
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "plugin:txtest": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/txtest/**"
+      ]
+    }
+  },
+  "tests": {
+    "test_3d_apps.Test3DApps.test_01_build_headers_vfp_and_security_scan": [
+      "build-image",
+      "plugin:cube3d",
+      "test-code"
+    ],
+    "test_3d_apps.Test3DApps.test_02_cube3d_render_modes_encoder_soak_exit_and_fb_write_guard": [
+      "desktop-ui",
+      "plugin:cube3d",
+      "test-code"
+    ],
+    "test_3d_apps.Test3DApps.test_03_cube3d_launch_animation_loads_glyphs_without_hex_boxes": [
+      "desktop-ui",
+      "entry-exit-anim",
+      "font",
+      "plugin:cube3d",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_3d_apps.Test3DApps.test_04_cube3d_warm_frames_have_zero_font_io_and_match_r13b_budget": [
+      "desktop-ui",
+      "plugin:cube3d",
+      "test-code"
+    ],
+    "test_audiocap.TestAudiocap.test_01_fxa_package_footprint_and_vfp": [
+      "build-image",
+      "plugin:audiocap",
+      "test-code"
+    ],
+    "test_audiocap.TestAudiocap.test_02_r9_full_integration_capture_wav_render_and_disarm": [
+      "capture",
+      "plugin:audiocap",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_audiocap.TestAudiocap.test_03_standalone_abi_v4_auto_stop_5s_and_wav_save": [
+      "capture",
+      "fs-handles",
+      "plugin:audiocap",
+      "test-code"
+    ],
+    "test_audiocap.TestAudiocap.test_04_fm_and_data_fm_mode_tagged_wav_txt": [
+      "capture",
+      "fs-handles",
+      "plugin:audiocap",
+      "test-code"
+    ],
+    "test_audiocap.TestAudiocap.test_05_exit_reboot_while_armed_and_gr2_fallback_and_unmounted_sd": [
+      "capture",
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:audiocap",
+      "test-code"
+    ],
+    "test_audiocap.TestAudiocap.test_06_signature_policy_negative_scan": [
+      "build-image",
+      "plugin:audiocap",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_01_fxa_metadata_footprint_and_security_scans": [
+      "build-image",
+      "plugin:dmrdiag",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_03_v16_equivalence_three_measured_logs_and_structural_negatives": [
+      "fs-handles",
+      "plugin:dmrdiag",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_04_samples_e2e_single_all_positive_and_dup_blocking": [
+      "fs-handles",
+      "plugin:dmrdiag",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_05_pagination_encoder_navigation_and_func_key": [
+      "desktop-ui",
+      "keys-encoder",
+      "plugin:dmrdiag",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_06_fault_missing_sd_bad_req_and_tampered_reqcopy_retry": [
+      "fs-handles",
+      "plugin:dmrdiag",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_07_fault_mid_batch_sd_pull_and_safe_retry": [
+      "fs-handles",
+      "plugin:dmrdiag",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_08_fault_io_short_write_fopen_fclose_and_readback_mismatch": [
+      "fs-handles",
+      "plugin:dmrdiag",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_09_mid_batch_user_cancel_hold_safety_and_retry": [
+      "fs-handles",
+      "plugin:dmrdiag",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_10_expected_error_r10_range_and_code1_compatibility": [
+      "fs-handles",
+      "plugin:dmrdiag",
+      "test-code"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_11_real_device_fixture_reproduces_legacy_and_accepts_fixed": [
+      "fs-handles",
+      "plugin:dmrdiag",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_01_r13_single_layer_desktop_disables_gr0_gr1_and_flips_gr2": [
+      "desktop-ui",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_02_r13_single_layer_selects_gr2_flm2_when_shadow_zero": [
+      "desktop-ui",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_03_r13_unidentified_gr2_uses_fb0_fallback_without_gr1_drawing": [
+      "desktop-ui",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_04_r4_stack_canary_and_high_water": [
+      "cold-code",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_05_r4_exit_button_calls_stock_shutdown_and_back_key_r12": [
+      "entry-exit-anim",
+      "keys-encoder",
+      "power-key",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_06_r4_no_p12_0x604c9d00_stock_s4_and_exact_diff_vs_v2dev": [
+      "build-image",
+      "cold-code",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_07_r4_key_chain_wup_tsk_call_state": [
+      "cold-code",
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_08_r4_sender_short_press_interleave_and_page_50": [
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_09_r4_active_sender_swallows_non_power_keys": [
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_10_r4_non_func_sender_exhaustively_equivalent_35x3x2": [
+      "cold-code",
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_11_r4_queue_overflow_flushes_and_returns_idle": [
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_12_r4_touch_gate_byte_equivalent_and_legacy_ee_ef_filter": [
+      "keys-encoder",
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_13_r4_root_hook_without_request_preserves_original_call": [
+      "cold-code",
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_14_r4_root_sleep_return_replays_original_ldr_and_preserves_regs": [
+      "cold-code",
+      "entry-exit-anim",
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_15_r5_256_label_equivalence_vs_v17": [
+      "build-image",
+      "cold-code",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_16_r5_app_softkey_main_screen_intercept_and_non_main_passthrough": [
+      "desktop-ui",
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_17_v3_demo_launch_present_and_return": [
+      "entry-exit-anim",
+      "plugin:demo",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_18_r5_sd_busy_and_bad_fxa_crc_rejection": [
+      "build-image",
+      "cold-code",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_19_r5_radio_state_15_opcode_gate_blocks_0x43": [
+      "cold-code",
+      "keys-encoder",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_20_r5_pool_alloc_excludes_stack_font_atlas_b2_and_fb2": [
+      "cold-code",
+      "font",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_21_r5_vfp_cpacr_stuck_zero_graceful_fallback": [
+      "cold-code",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_22_r5_fxa_pack_roundtrip_and_corrupt_icon_detect": [
+      "build-image",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_23_r6_data_animation_playback_keyframes_and_gif": [
+      "build-image",
+      "entry-exit-anim",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_24_r6_splash_touch_does_not_skip_full_animation": [
+      "entry-exit-anim",
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_25_r13_missing_or_corrupt_animation_skips_and_sample_runs": [
+      "build-image",
+      "entry-exit-anim",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_26_r13_two_page_desktop_uses_func_dial_not_touch_arrows": [
+      "desktop-ui",
+      "keys-encoder",
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_27_r6_icon_press_zoom_freqhud_and_return_anim": [
+      "desktop-ui",
+      "entry-exit-anim",
+      "plugin:freqhud",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_28_r6_vfpbench_execution_and_return": [
+      "entry-exit-anim",
+      "plugin:vfpbench",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_29_r6_reject_corrupt_icon_bad_header_and_oversize": [
+      "build-image",
+      "desktop-ui",
+      "entry-exit-anim",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_30_r6_empty_sd_state_and_rescan": [
+      "desktop-ui",
+      "fs-handles",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_31_r7_p0_1_real_touch_up_ev1_zero_zero_clicks_not_drags": [
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_32_r7_p0_2_leftover_app_tap_does_not_shorten_splash": [
+      "entry-exit-anim",
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_33_r7_p0_3_physical_power_key_0x031f_passes_through_while_active": [
+      "power-key",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_34_r7_p1_idle_10s_zero_redraws": [
+      "desktop-ui",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_36_r8_splash_to_desktop_dual_buffer_identical_and_no_flicker": [
+      "desktop-ui",
+      "entry-exit-anim",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_37_r8_power_long_press_main_silence_calls_0x60414468": [
+      "power-key",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_38_r8_power_short_press_or_active_main_does_not_poweroff": [
+      "power-key",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_39_t7_3_poll_touch_raw_calls_0x60404c60_and_saves_diag": [
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_40_t7_3_raw5_atomic_tap_raw6_release_and_raw4_repress": [
+      "keys-encoder",
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_41_t7_3_drag_does_not_flip_page_func_dial_does": [
+      "desktop-ui",
+      "keys-encoder",
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_42_t7_3_full_cell_hitboxes_for_each_page_and_wide_buttons": [
+      "desktop-ui",
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_43_r13_touch_dev_page_removed_from_platform": [
+      "desktop-ui",
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_44_t8_3_encoder_hook_inactive_byte_equivalent_5types_pos_neg": [
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_45_t8_3_encoder_hook_active_forwards_dials_and_enc_claim": [
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_46_t8_3_key_event_ring_and_pop_key_event": [
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_47_t8_4b_audiocap_passthrough_when_disarmed": [
+      "capture",
+      "plugin:audiocap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_48_t8_4b_audiocap_armed_copies_samples_and_counts_overflow": [
+      "capture",
+      "plugin:audiocap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_49_t7_2_power_wait_until_released_and_telemetry": [
+      "power-key",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_50_t7_2_power_wait_8s_timeout_still_calls_0x60414468": [
+      "power-key",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_51_abi_v6_host_table_remains_private_to_v3_bridge": [
+      "build-image",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_52_abi_v4_rtc_tz_uptime_main_msg_canary_meminfo": [
+      "about",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir": [
+      "fs-handles",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_54_t7_1_write_watch_audit_covers_all_fsx_ram_writes": [
+      "cold-code",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_55_t7_1_swap_roundtrip_entry0_0x60443ae8": [
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_56_t7_1_swap_roundtrip_entry1_0x60443b14": [
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_57_t7_1_swap_fault_fallbacks": [
+      "entry-exit-anim",
+      "power-key",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_58_r13_optional_exit_data_file_and_missing_fallback_skips": [
+      "build-image",
+      "entry-exit-anim",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_59_t7_2_power_long_press_root_fix_and_wup_suppress": [
+      "power-key",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_60_launcher_displays_only_first_10_plugins": [
+      "desktop-ui",
+      "plugin:all",
+      "plugin:audiocap",
+      "plugin:cube3d",
+      "plugin:demo",
+      "plugin:dmrdiag",
+      "plugin:freqhud",
+      "plugin:sysinfo",
+      "plugin:touchcal",
+      "plugin:vfpbench",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_61_t8_4b_audiocap_real_d1_header_768_0x01f4_and_1998_1999_boundary": [
+      "capture",
+      "plugin:audiocap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_62_mem_regions_excludes_active_b0_offscreen_canvas": [
+      "desktop-ui",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_62_touch_during_swap_animations_preserves_all_regions": [
+      "swap",
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_63_r13c_bilingual_sfl_keeps_cold_image_region_and_binds_swap_payload": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_64_r13c_swap_io_uses_delay_budget_and_prepaints_animation_frames": [
+      "build-image",
+      "cold-code",
+      "entry-exit-anim",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_65_r13c_bad_cold_code_crc_fails_closed_as_missing_swap": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_66_r13c_cross_language_swap_fails_closed_and_shows_mismatch": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_67_data_animation_rejects_bad_crc_oversize_and_zero_frames": [
+      "build-image",
+      "entry-exit-anim",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_68_v3_module_reservation_is_excluded_from_b1_pool_and_mem_regions": [
+      "build-image",
+      "swap",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_plugin_render_guard.PluginRenderPolicyTests.test_all_packaged_plugins_select_cacheable_render_target": [
+      "build-image",
+      "desktop-ui",
+      "plugin:audiocap",
+      "plugin:cube3d",
+      "plugin:demo",
+      "plugin:dmrdiag",
+      "plugin:freqhud",
+      "plugin:sysinfo",
+      "plugin:touchcal",
+      "plugin:vfpbench",
+      "test-code"
+    ],
+    "test_plugin_render_guard.PluginRenderPolicyTests.test_cube3d_uses_r12_top_bar_and_tap_target": [
+      "build-image",
+      "desktop-ui",
+      "plugin:cube3d",
+      "test-code"
+    ],
+    "test_plugin_render_guard.PluginRenderPolicyTests.test_render_buffer_selectors_enforce_renderer_class": [
+      "build-image",
+      "desktop-ui",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_01_r12_thumb_aeabi_div_shims_edge_cases": [
+      "cold-code",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_02_r12_2_1_dial_tuning_claim_and_freq_readback": [
+      "keys-encoder",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_04_r12_2_2_audiocap_recording_back_and_leaked_write_fd_cleanup": [
+      "capture",
+      "fs-handles",
+      "plugin:audiocap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_05_r12_2_2_desktop_back_swap_roundtrip_and_discard_guards": [
+      "swap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_06_r12_2_2_20_forced_back_roundtrips_constant_pool_and_stack": [
+      "swap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_07_r13_sdx_gr2_single_layer_bmp_numbering_persistence_and_toast": [
+      "capture",
+      "desktop-ui",
+      "fs-handles",
+      "test-code"
+    ],
+    "test_run_tests_memory.MemoryAdmissionTests.test_memavailable_gate_reserves_system_headroom_before_each_launch": [
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoRealFSXTests.test_08_security_and_signature_policy_scan": [
+      "desktop-ui",
+      "fs-handles",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoStandaloneTests.test_00_read_cstr_safe_stops_at_ram_end": [
+      "build-image",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoStandaloneTests.test_01_all_7_pages_render_zero_black_and_clean_exit": [
+      "desktop-ui",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoStandaloneTests.test_02_page5_keys_encoders_and_clear_t8_3": [
+      "keys-encoder",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoStandaloneTests.test_03_page6_sd_benchmark_success_and_log_t8_3": [
+      "fs-handles",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoStandaloneTests.test_04_sd_unmounted_and_open_fail_graceful": [
+      "fs-handles",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoStandaloneTests.test_05_vfp_disabled_with_single_layer_framebuffer": [
+      "desktop-ui",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoStandaloneTests.test_06_reboot_button_calls_exit_reboot": [
+      "plugin:sysinfo",
+      "power-key",
+      "test-code"
+    ],
+    "test_v3.BuiltArtifactTests.test_bilingual_builds_ship_demo_and_sfl_bound_runtime": [
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.BuiltArtifactTests.test_flat_package_boundaries_and_v3_alignment_gap_load": [
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.NortiSignatureTests.test_runtime_literals_match_signature_registry": [
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.NortiSignatureTests.test_service_prologues_match_both_r14_images_and_fxp_base": [
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.V3FormatTests.test_bad_magic_and_header_crc_rejected": [
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.V3FormatTests.test_bad_payload_crc_rejected": [
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.V3FormatTests.test_fixed_load_flag_is_required": [
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.V3FormatTests.test_module_integrity_and_expected_crc_binding": [
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.V3FormatTests.test_module_reservation_is_b1_pool_head_and_disjoint_from_canvas": [
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected": [
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.V3FormatTests.test_v1_v3_v2_dispatch_magic_is_not_numeric_version": [
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3.V3FormatTests.test_valid_app_header_and_payload": [
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_canvas_fullscreen_write_preserves_module_image_and_returns": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_live_task_timeout_invokes_platform_reboot_fallback": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_loader_rejects_module_file_crc_mismatch": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v310_platform": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_module_calls_app_and_returns_result": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_module_rejects_unavailable_task_capability_before_app": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_packaged_demo3_runs_presents_and_returns_on_back": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_69_r14_slow_sd_block_cost_above_frame_budget_still_progresses": [
+      "build-image",
+      "entry-exit-anim",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_71_r15_v1_and_v3_plugin_exit_keeps_front_until_animation_flip": [
+      "build-image",
+      "desktop-ui",
+      "entry-exit-anim",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_72_r15_end_to_end_v1_v3_back_exit_display_timeline": [
+      "build-image",
+      "desktop-ui",
+      "entry-exit-anim",
+      "plugin:cube3d",
+      "plugin:v3-platform",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_73_r15d_slow_sd_entry_to_first_frame_within_budget": [
+      "build-image",
+      "desktop-ui",
+      "entry-exit-anim",
+      "sd-io",
+      "swap",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_35_r7_p1_paged_font_load_and_corrupt_fallback": [
+      "font",
+      "test-code"
+    ],
+    "test_v3.V3FormatTests.test_optional_font_segment_round_trip_and_crc": [
+      "build-image",
+      "font",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_font_runtime.FontFormatTests.test_default_charset_has_gb2312_and_technical_symbols": [
+      "build-image",
+      "font",
+      "test-code"
+    ],
+    "test_font_runtime.FontFormatTests.test_gbk_gb18030_and_character_file_modes": [
+      "build-image",
+      "font",
+      "test-code"
+    ],
+    "test_font_runtime.FontFormatTests.test_about_source_character_without_any_cmap_glyph_fails_build": [
+      "build-image",
+      "font",
+      "test-code"
+    ],
+    "test_font_runtime.FontFormatTests.test_default_letters_and_technical_symbols_render_real_cmap_glyphs": [
+      "build-image",
+      "font",
+      "test-code"
+    ],
+    "test_font_runtime.FontFormatTests.test_header_crc_truncation_and_index_bounds_are_rejected": [
+      "build-image",
+      "font",
+      "test-code"
+    ],
+    "test_font_runtime.FontRuntimeTests.test_every_platform_and_plugin_codepoint_has_runtime_glyphs": [
+      "build-image",
+      "font",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_font_runtime.FontRuntimeTests.test_platform_strings_render_group_0_at_both_sizes": [
+      "build-image",
+      "font",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_font_runtime.FontRuntimeTests.test_platform_strings_render_group_1_at_both_sizes": [
+      "build-image",
+      "font",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_font_runtime.FontRuntimeTests.test_platform_strings_render_group_2_at_both_sizes": [
+      "build-image",
+      "font",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_font_runtime.FontRuntimeTests.test_platform_strings_render_group_3_at_both_sizes": [
+      "build-image",
+      "font",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_font_runtime.FontRuntimeTests.test_cache_hit_eviction_and_io_gate": [
+      "build-image",
+      "font",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_font_runtime.FontRuntimeTests.test_app_supplement_mount_lookup_and_unmount": [
+      "build-image",
+      "font",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_font_runtime.FontRuntimeTests.test_missing_or_invalid_system_font_skips_unknown_and_real_missing_glyph_gets_box": [
+      "build-image",
+      "font",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_font_runtime.FontRuntimeTests.test_supplement_font_oversize_rejected_without_crash": [
+      "build-image",
+      "font",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_probe.ProbeOfflineTests.test_01_fat_limits_and_safe_all_log_flow": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_probe.ProbeOfflineTests.test_02_probe_is_trusted_v3_with_b0_headroom": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_probe.ProbeOfflineTests.test_03_probe_desktop_menu_option_boxes_and_screenshot": [
+      "probe-logging",
+      "v3-stage2",
+      "desktop-ui",
+      "test-code"
+    ],
+    "test_probe.ProbeOfflineTests.test_04_probe_desktop_safe_all_writes_verified_sd_logs": [
+      "probe-logging",
+      "v3-stage2",
+      "sd-io",
+      "test-code"
+    ],
+    "test_probe.ProbeOfflineTests.test_05_probe_dir_read_failure_mutation_and_error_prompt": [
+      "probe-logging",
+      "v3-stage2",
+      "sd-io",
+      "test-code"
+    ],
+    "test_probe.ProbeOfflineTests.test_06_probe_desktop_ten_relaunches_in_one_session": [
+      "probe-logging",
+      "v3-stage2",
+      "v3-platform",
+      "sd-io",
+      "desktop-ui",
+      "test-code"
+    ],
+    "test_probe.ProbeOfflineTests.test_07_probe_v3_rtos_benchmark_and_relaunch": [
+      "probe-logging",
+      "v3-stage2",
+      "v3-platform",
+      "sd-io",
+      "desktop-ui",
+      "test-code"
+    ],
+    "test_plugin_render_guard.PluginRenderPolicyTests.test_production_sd_package_contains_only_v3_apps": [
+      "build-image",
+      "plugin:txtest",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_43a_touchcal_is_packaged_as_v3_for_runtime_lifecycle_suite": [
+      "desktop-ui",
+      "entry-exit-anim",
+      "plugin:touchcal",
+      "test-code",
+      "touch"
+    ],
+    "test_dmrdiag.DMRDiagTests.test_02_dmrdiag_is_in_the_v3_production_package": [
+      "desktop-ui",
+      "entry-exit-anim",
+      "plugin:dmrdiag",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_sysinfo.SysinfoRealFSXTests.test_07_sysinfo_is_in_the_v3_production_package": [
+      "desktop-ui",
+      "fs-handles",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_demo_v3_runtime_lifecycle": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_cube3d_v3_runtime_lifecycle": [
+      "desktop-ui",
+      "plugin:cube3d",
+      "test-code"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_touchcal_v3_runtime_lifecycle": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_vfpbench_v3_runtime_lifecycle": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_freqhud_v3_runtime_lifecycle": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_sysinfo_v3_runtime_lifecycle": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_audiocap_v3_runtime_lifecycle": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_dmrdiag_v3_runtime_lifecycle": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_probe_v3_runtime_lifecycle": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_demo_desktop_launch_draw_and_back_return": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_cube3d_desktop_launch_draw_and_back_return": [
+      "desktop-ui",
+      "plugin:cube3d",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_touchcal_desktop_launch_draw_and_back_return": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_vfpbench_desktop_launch_draw_and_back_return": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_freqhud_desktop_launch_draw_and_back_return": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_sysinfo_desktop_launch_draw_and_back_return": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_audiocap_desktop_launch_draw_and_back_return": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_dmrdiag_desktop_launch_draw_and_back_return": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_probe_desktop_launch_draw_and_back_return": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_demo3_desktop_launch_draw_and_back_return": [
+      "plugin:apps",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_apps_run_without_rebuild_and_reclaim_resources": [
+      "legacy-v30-fixtures",
+      "plugin:apps",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_canvas_geometry_corners_center_and_top_clean": [
+      "desktop-ui",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_desktop_rejects_fxp2_with_bilingual_message": [
+      "desktop-ui",
+      "entry-exit-anim",
+      "sd-io",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_app_screenshot_request_writes_bmp_in_r9_vfs": [
+      "desktop-ui",
+      "sd-io",
+      "v3-stage2",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_filesystem_multiopen_mutations_and_font_suspend_resume": [
+      "desktop-ui",
+      "sd-io",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v31a_contract.V31AContractTests.test_back_stops_tx_without_disabling_handled_back_receive": [
+      "plugin:tx",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v31a_contract.V31AContractTests.test_v31a_input_rtos_radio_back_and_lease": [
+      "desktop-ui",
+      "sd-io",
+      "v3-platform",
+      "radio",
+      "input",
+      "rtos",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_supplement_font_in_memory_and_oversize_rejected": [
+      "build-image",
+      "font",
+      "desktop-ui",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_app_displays_too_many_open_files_reason": [
+      "desktop-ui",
+      "sd-io",
+      "plugin:sysinfo",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_demo3_desktop_screenshot_button_writes_bmp_and_returns_on_back": [
+      "build-image",
+      "desktop-ui",
+      "screenshot",
+      "sd-io",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_demo3_screenshot_held_lock_mutation_reports_deadlock": [
+      "screenshot",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_fsx_reentry_preserves_kernel_sem_across_22_cycles": [
+      "v3-runtime",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_freqhud_multiframe_no_alternation_and_within_fb_budget": [
+      "desktop-ui",
+      "plugin:apps",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_dmrdiag_multiframe_no_alternation_and_no_visible_draw": [
+      "desktop-ui",
+      "plugin:apps",
+      "v3-platform",
+      "sd-io",
+      "test-code"
+    ],
+    "test_3d_apps.Test3DApps.test_03_cube3d_launch_animation_has_no_glyph_boxes": [
+      "desktop-ui",
+      "plugin:cube3d",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_03_audiocap_back_exit_and_relaunch": [
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:audiocap",
+      "swap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_03_cube3d_back_exit_and_relaunch": [
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:cube3d",
+      "swap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_03_demo_back_exit_and_relaunch": [
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:demo",
+      "swap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_03_dmrdiag_back_exit_and_relaunch": [
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:dmrdiag",
+      "swap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_03_freqhud_back_exit_and_relaunch": [
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:freqhud",
+      "swap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_03_sysinfo_back_exit_and_relaunch": [
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:sysinfo",
+      "swap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_03_touchcal_back_exit_and_relaunch": [
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:touchcal",
+      "swap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_03_vfpbench_back_exit_and_relaunch": [
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:vfpbench",
+      "swap",
+      "test-code"
+    ],
+    "test_3d_apps.Test3DApps.test_05_demo3_presents_within_one_framebuffer": [
+      "cube3d",
+      "v3-runtime",
+      "framebuffer",
+      "plugin-pool",
+      "test-code"
+    ],
+    "test_3d_apps.Test3DApps.test_05_probe_presents_within_one_framebuffer": [
+      "cube3d",
+      "v3-runtime",
+      "framebuffer",
+      "plugin-pool",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_70_fast_display_timeline": [
+      "build-image",
+      "entry-exit-anim",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_70_slow_display_timeline": [
+      "build-image",
+      "entry-exit-anim",
+      "swap",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_70_missing_animation_keeps_radio_until_desktop": [
+      "build-image",
+      "entry-exit-anim",
+      "swap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_08_r13_png_option_is_ignored_and_bmp_capture_stays_safe": [
+      "capture",
+      "desktop-ui",
+      "fs-handles",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_08_capture_inside_audiocap_plugin": [
+      "capture",
+      "desktop-ui",
+      "fs-handles",
+      "plugin:audiocap",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_08_capture_inside_cube3d_plugin": [
+      "capture",
+      "desktop-ui",
+      "fs-handles",
+      "plugin:cube3d",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_08_capture_inside_demo_plugin": [
+      "capture",
+      "desktop-ui",
+      "fs-handles",
+      "plugin:demo",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_08_capture_inside_dmrdiag_plugin": [
+      "capture",
+      "desktop-ui",
+      "fs-handles",
+      "plugin:dmrdiag",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_08_capture_inside_freqhud_plugin": [
+      "capture",
+      "desktop-ui",
+      "fs-handles",
+      "plugin:freqhud",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_08_capture_inside_sysinfo_plugin": [
+      "capture",
+      "desktop-ui",
+      "fs-handles",
+      "plugin:sysinfo",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_08_capture_inside_touchcal_plugin": [
+      "capture",
+      "desktop-ui",
+      "fs-handles",
+      "plugin:touchcal",
+      "test-code"
+    ],
+    "test_r12.FsxR12Tests.test_08_capture_inside_vfpbench_plugin": [
+      "capture",
+      "desktop-ui",
+      "fs-handles",
+      "plugin:vfpbench",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_launch_failure_shows_explicit_status_and_writes_fsx_log_zh": [
+      "build-image",
+      "desktop-ui",
+      "v3-platform",
+      "sd-io",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_launch_failure_shows_explicit_status_and_writes_fsx_log_en": [
+      "build-image",
+      "desktop-ui",
+      "v3-platform",
+      "sd-io",
+      "test-code"
+    ],
+    "test_v3.V3FormatTests.test_bss_may_fill_b0_exactly_but_may_not_overflow": [
+      "build-image",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_probe.ProbeOfflineTests.test_04_probe_safe_all_continues_numbering_after_existing_log": [
+      "probe-logging",
+      "v3-stage2",
+      "sd-io",
+      "test-code"
+    ],
+    "test_run_tests_memory.MemoryAdmissionTests.test_worker_priority_reserves_normal_nice_for_longest_cases": [
+      "test-code"
+    ],
+    "test_probe_unicorn_suite.ProbeUnicornTests.test_menu": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_probe_unicorn_suite.ProbeUnicornTests.test_sentinel": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_probe_unicorn_suite.ProbeUnicornTests.test_sentinel_metadata_crc": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_probe_unicorn_suite.ProbeUnicornTests.test_csv": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_probe_unicorn_suite.ProbeUnicornTests.test_log_session": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_probe_unicorn_suite.ProbeUnicornTests.test_fft": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_probe_unicorn_suite.ProbeUnicornTests.test_q15_fft": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_probe_unicorn_suite.ProbeUnicornTests.test_rtc_and_audio_pmccntr_calibration": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_probe_unicorn_suite.ProbeUnicornTests.test_main_sequence_matches_case_list": [
+      "probe-logging",
+      "test-code"
+    ],
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat": [
+      "test-code",
+      "controlled-transmit"
+    ],
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_fsm_all_states_faults_and_clear": [
+      "test-code",
+      "controlled-transmit"
+    ],
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_dma_preconditions_and_ring_resampling": [
+      "test-code",
+      "controlled-transmit"
+    ],
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_app_return_stops_tx_after_keyed_probe": [
+      "test-code",
+      "controlled-transmit"
+    ],
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_sd_back_hang_and_poweroff_stops": [
+      "test-code",
+      "controlled-transmit"
+    ],
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_explicit_fault_mutations": [
+      "test-code",
+      "controlled-transmit"
+    ],
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_shutdown_stops_keyed_tx": [
+      "test-code",
+      "controlled-transmit"
+    ],
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_return_radio_stops_keyed_tx": [
+      "test-code",
+      "controlled-transmit"
+    ],
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_module_missing_stops_keyed_tx": [
+      "test-code",
+      "controlled-transmit"
+    ],
+    "test_v31_contract.V31ControlledTransmitTests.test_v31_back_soft_hang_has_stop_barrier": [
+      "test-code",
+      "controlled-transmit"
+    ],
+    "test_v3.AboutPageTests.test_bilingual_about_content_and_navigation_contract": [
+      "about",
+      "build-image",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_63_u2_scan_limits_sorting_and_header_only_reads": [
+      "desktop-ui",
+      "sd-io",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_64_u2_page_icon_cache_is_chunked_bounded_and_evictable": [
+      "desktop-ui",
+      "sd-io",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_65_u2_launches_the_40th_sorted_app_after_paging": [
+      "desktop-ui",
+      "plugin:freqhud",
+      "test-code",
+      "touch"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_66_u2_mixed_case_sort_and_truncation_boundary": [
+      "desktop-ui",
+      "sd-io",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_71_u3_secondary_cache_serves_11_and_40_app_page_roundtrips": [
+      "desktop-ui",
+      "memory-boundary",
+      "sd-io",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_72_u3_unloaded_app_slots_render_blank_placeholders": [
+      "desktop-ui",
+      "graphics",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_73_u3_app_pool_handoff_invalidates_secondary_and_keeps_primary": [
+      "desktop-ui",
+      "memory-boundary",
+      "plugin:freqhud",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_74_u3_secondary_refills_in_background_with_512_byte_reads": [
+      "desktop-ui",
+      "memory-boundary",
+      "sd-io",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_75_u4_11_and_40_app_page_flip_presents_one_complete_frame": [
+      "desktop-ui",
+      "graphics",
+      "memory-boundary",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_76_u4_fast_func_dial_delta_presents_only_the_last_page": [
+      "desktop-ui",
+      "graphics",
+      "input",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_77_u4_background_icon_refill_changes_only_its_grid_cell": [
+      "desktop-ui",
+      "graphics",
+      "memory-boundary",
+      "sd-io",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_80_u5_missing_icon_defaults_and_failures_commit_locally": [
+      "desktop-ui",
+      "graphics",
+      "sd-io",
+      "test-code"
+    ],
+    "test_txtest.TXTestTests.test_txtest_bilingual_package_two_step_lease_and_stop_mutations": [
+      "build-image",
+      "plugin:txtest",
+      "controlled-transmit",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_txtest.TXTestTests.test_txtest_tx_start_lease_is_capped_and_simulation_is_bounded": [
+      "plugin:txtest",
+      "controlled-transmit",
+      "rf-tx",
+      "test-code"
+    ],
+    "test_v31a_contract.V31AContractTests.test_handles_back_long_press_not_delivered_after_exit": [
+      "input",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v31a_contract.V31AContractTests.test_v31b_sync_exit_wakes_blocked_waiters_without_reboot": [
+      "rtos",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v31a_contract.V31AContractTests.test_rom_sig_mismatch_degrades_safely": [
+      "rom-signatures",
+      "v3-platform",
+      "test-code"
+    ]
+  },
+  "version": 1
+}

@@ -1,15 +1,16 @@
 # FSX v3 for Yaesu FTX-1
 
-FSX v3 is a full-screen application platform for the FTX-1 DISPLAY. The desktop, runtime module, and applications load from the SD card. Applications use the FXV3 container and ABI `0x0300`. This directory contains the build sources, SDK, public patch inputs, and Chinese and English release packages.
+FSX v3 (current release v3.1.0) is a full-screen application platform for the FTX-1 DISPLAY. The desktop, runtime module, and applications load from the SD card. Applications use the FXV3 container, ABI `0x0301`, and platform version `0x00030100` (existing `0x0301` apps/plugins targeting `min_platform_version` `0x00030001` or `0x00030000` run without recompilation). This directory contains the build sources, SDK, publicized reproducible test suite, public patch inputs, and Chinese and English release packages.
 
-Branch note: `main` currently remains FXP v2. FSX v3 is at the root of the `v3.0.0` branch. After plugin migration, BD8DIN will decide and perform any switch of `main` to v3. This branch does not use a same-named tag. Plugin authors handle FXP v2 plugin migration; see [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) and [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md).
+Repository branch note: `main` remains FXP v2; `v3.1.0` is the current version (branched from BD8DIN's `v3.0.1` and merged with FSX fixes; see [`RELEASE-NOTES_en.md`](RELEASE-NOTES_en.md)). CW Skimmer and FT8/FT4/JS8 have been migrated from source in `apps/cw_skimmer/` and `apps/ft8/`; remaining FXP v2 plugin migrations (such as SWR Scanner) are tracked by the plugin author in [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) and [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md).
 
 ## Contents
 
-- `release/zh/FTX-1/` and `release/en/FTX-1/`: matching MAIN and DISPLAY firmware plus the complete SD-card directory.
-- `sdk/`: API headers, linker script, packer, app builder, DEMO3/CUBE3D examples, and a template.
+- `release/zh/FTX-1/` and `release/en/FTX-1/`: matching MAIN and DISPLAY firmware plus the base SD-card directory (containing the runtime module, system font, and 10 built-in platform apps; CW/FT8/FT4/JS8 plugins can be built from source as shown below).
+- `sdk/`: API headers (ABI `0x0301`), linker script, packer, app builder, DEMO3/CUBE3D examples, and a template.
 - `release-inputs/`: public build inputs, patches, font licenses, and a hash inventory. Official Yaesu MAIN and DISPLAY SFL files and font source files are not included.
-- `docs/`: API, animation and font formats, and the FXP v2 migration guide.
+- `docs/`: API and reference guides ([`API-V3_en.md`](docs/API-V3_en.md), [`API-REFERENCE_en.md`](docs/API-REFERENCE_en.md)), architecture and data-source docs ([`ARCHITECTURE_en.md`](docs/ARCHITECTURE_en.md), [`DATA-SOURCES_en.md`](docs/DATA-SOURCES_en.md), [`DEVELOPER-GUIDE_en.md`](docs/DEVELOPER-GUIDE_en.md)), contracts and testing ([`CONTRACT-V3_en.md`](docs/CONTRACT-V3_en.md), [`TESTING_en.md`](docs/TESTING_en.md)), and the FXP v2 migration guide.
+- `apps/cw_skimmer/` and `apps/ft8/`: CW Skimmer and FT8/FT4/JS8 application sources and build scripts migrated to FSX ABI `0x0301` (compatible with v3.0.1 and v3.1.0).
 
 ## Install
 
@@ -51,9 +52,25 @@ python3 tools/build_release.py \
   --out-dir out/release
 ```
 
-If the FXP components and the recipes need separate Python environments, pass `--fxp-python` and `--recipe-python` (the former needs `pyelftools`, `capstone`, `Pillow`; the latter needs `keystone-engine`, `fontTools`, `Pillow`).
-
 Use `--fxp-python` for an interpreter with `pyelftools`, `capstone`, and `Pillow`, and `--recipe-python` for one with `keystone-engine`, `fontTools`, and `Pillow` when separate environments are needed. The builder refuses to overwrite an existing output directory; use a new directory for each build. The release-input and external-font inventory is `release-inputs/SHA256SUMS.json`. Transmit interface: on-radio link behavior remains to be verified; developers who need transmit should adapt their apps using the [TX API documentation](docs/TX-API_en.md).
+
+### Building optional plugins (CW / FT8 / FT4 / JS8) and running tests
+
+`release/{zh,en}/FTX-1/APP/` ships the core platform applications. CW Skimmer and digital-mode plugins can be built from source and copied to `FTX-1/APP/` on the SD card:
+
+```sh
+# 1. Build CW Skimmer (apps/cw_skimmer/ -> CW.ftx1app)
+FXP_ZIG="$FXP_ZIG" python3 apps/cw_skimmer/build_cw_v3.py --out-dir out/plugins
+
+# 2. Build FT8 / FT4 / JS8 (FT8/FT4 require external --ft8-lib; JS8 dictionary is generated from GPL-3.0+ upstream)
+FXP_ZIG="$FXP_ZIG" python3 apps/ft8/build_ft8_v3.py \
+  --ft8-lib /path/to/ft8_lib \
+  --out-dir out/plugins --install-sd
+# Or generate the paged JS8 JSC dictionary directly to FTX-1/APP/DATA/js8/JSC/ (00.BIN..FF.BIN)
+python3 apps/ft8/build_js8_dictionary.py out/plugins/en/FTX-1/APP/DATA/js8/JSC
+```
+
+See [`docs/TESTING_en.md`](docs/TESTING_en.md) for running the offline test suite and verification pipeline.
 
 ## SDK
 

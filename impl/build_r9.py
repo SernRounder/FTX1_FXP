@@ -109,6 +109,8 @@ VFP_EXT_SW_STOCK = bytes.fromhex("0040c0e5")
 LABEL_HOOK_SITE = 0x6041F3A8
 THUMB_GATE_SITE = 0x604C04D6
 THUMB_GATE_PATCH = bytes.fromhex("0e2b")
+FAT_REMOVE_DIR_SITE = 0x6046BF0C
+FAT_REMOVE_DIR_STOCK = bytes.fromhex("100010e3")
 
 os.environ["TMPDIR"] = str(TMP_BUILD)
 TMP_BUILD.mkdir(parents=True, exist_ok=True)
@@ -947,6 +949,7 @@ def main() -> None:
             VFP_EXT_SW_SITE: VFP_EXT_SW_STOCK,
             LABEL_HOOK_SITE: bytes.fromhex("df f8 00 f0 ed 31 6c 60"),
             THUMB_GATE_SITE: bytes.fromhex("0e 2b"),
+            FAT_REMOVE_DIR_SITE: FAT_REMOVE_DIR_STOCK,
         }
     else:
         expected = {
@@ -971,6 +974,7 @@ def main() -> None:
             VFP_EXT_SW_SITE: VFP_EXT_SW_STOCK,
             LABEL_HOOK_SITE: bytes.fromhex("bc f1 08 0f 03 d8 03 49"),
             THUMB_GATE_SITE: bytes.fromhex("09 2b"),
+            FAT_REMOVE_DIR_SITE: FAT_REMOVE_DIR_STOCK,
         }
     for address, raw in expected.items():
         off = address - IMAGE_BASE
@@ -1000,6 +1004,7 @@ def main() -> None:
         (VFP_IRQ_SW_SITE, symbols["fsx_vfp_irq_sw"], False, "A32 NORTi IRQ VFP switch hook"),
         (VFP_SVC_SW_SITE, symbols["fsx_vfp_svc_sw"], False, "A32 NORTi SVC VFP switch hook"),
         (VFP_EXT_SW_SITE, symbols["fsx_vfp_ext_sw"], False, "A32 NORTi EXT VFP switch hook"),
+        (FAT_REMOVE_DIR_SITE, symbols["fsx_fat_remove_dir_hook"], False, "A32 FAT_REMOVE empty dir gate hook"),
     ):
         put(site, branch_a32(site, target, link=link), purpose, expected[site])
 
@@ -1088,7 +1093,7 @@ def main() -> None:
         "exact_diff_vs_v2_dev": diff_ranges,
         "font_atlas": fxf_meta,
         "v3": {
-            "platform_version": "0x00030001",
+            "platform_version": "0x00030100",
             "abi_version": "0x0301",
             "runtime_module": runtime_meta,
             "demo_app": demo3_meta,

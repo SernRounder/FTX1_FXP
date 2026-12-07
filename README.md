@@ -1,15 +1,16 @@
 # FSX v3 for Yaesu FTX-1
 
-FSX v3 是运行在 FTX-1 DISPLAY 侧的全屏应用平台。桌面、运行时模块和应用包从 SD 卡加载；应用使用 FXV3 格式和 ABI `0x0300`。本目录包含构建源码、SDK、汉化与平台配方，以及中文和英文发布包。
+FSX v3（当前发布 v3.1.0）是运行在 FTX-1 DISPLAY 侧的全屏应用平台。桌面、运行时模块和应用包从 SD 卡加载；应用使用 FXV3 格式、ABI `0x0301` 与平台版本 `0x00030100`（兼容最低平台版本为 `0x00030001` / `0x00030000` 的已编译 `0x0301` 应用与插件）。本目录包含构建源码、SDK、公开可复现测试体系、汉化与平台配方，以及中文和英文发布包。
 
-仓库分支说明：`main` 目前仍是 FXP v2；FSX v3 位于 `v3.0.0` 分支根目录。插件迁移完成后，由 BD8DIN 决定并执行是否将 `main` 切换到 v3；本分支不创建同名标签。FXP v2 插件迁移由插件作者负责，见 [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) 和 [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md)。
+仓库分支说明：`main` 仍为 FXP v2；`v3.1.0` 是当前版本（基于 BD8DIN `v3.0.1` 分支合并完善，详见 [`RELEASE-NOTES.md`](RELEASE-NOTES.md)）。CW 译码与 FT8/FT4/JS8 已由源码迁移至 `apps/cw_skimmer/` 与 `apps/ft8/`；其余 FXP v2 插件（如 SWR Scanner）迁移由插件作者负责，见 [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) 和 [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md)。
 
 ## 发布内容
 
-- `release/zh/FTX-1/` 与 `release/en/FTX-1/`：配套的 MAIN、DISPLAY 固件和完整 SD 卡目录。
-- `sdk/`：API 头文件、链接脚本、打包器、应用构建器、DEMO3/CUBE3D 示例和模板。
+- `release/zh/FTX-1/` 与 `release/en/FTX-1/`：配套的 MAIN、DISPLAY 固件和基础 SD 卡目录（含运行时模块、字库与 10 个平台内置应用；CW / FT8 / FT4 / JS8 插件需按下方说明另行从源码构建）。
+- `sdk/`：API 头文件（ABI `0x0301`）、链接脚本、打包器、应用构建器、DEMO3/CUBE3D 示例和模板。
 - `release-inputs/`：可公开的构建输入、补丁、字体许可证和哈希清单。不含 Yaesu 官方 MAIN/DISPLAY 原始 SFL，也不含字体源文件。
-- `docs/`：API、动画和字库格式，以及 FXP v2 到 FSX v3 的迁移说明。
+- `docs/`：API 与参考手册（[`API-V3.md`](docs/API-V3.md)、[`API-REFERENCE.md`](docs/API-REFERENCE.md)）、架构与数据源说明（[`ARCHITECTURE.md`](docs/ARCHITECTURE.md)、[`DATA-SOURCES.md`](docs/DATA-SOURCES.md)、[`DEVELOPER-GUIDE.md`](docs/DEVELOPER-GUIDE.md)）、契约与测试文档（[`CONTRACT-V3.md`](docs/CONTRACT-V3.md)、[`TESTING.md`](docs/TESTING.md)），以及 FXP v2 迁移说明。
+- `apps/cw_skimmer/`、`apps/ft8/`：已迁移至 FSX ABI `0x0301`（兼容 v3.0.1 与 v3.1.0）的 CW 译码器与 FT8/FT4/JS8 应用源码及构建脚本。
 
 ## 安装
 
@@ -52,6 +53,24 @@ python3 tools/build_release.py \
 ```
 
 如需分离 Python 依赖环境，可通过 `--fxp-python` 指定包含 `pyelftools`、`capstone`、`Pillow` 的解释器，通过 `--recipe-python` 指定包含 `keystone-engine`、`fontTools`、`Pillow` 的解释器。工具会拒绝覆盖已有输出目录；请每次使用新的输出目录。发布输入和外置字体清单位于 `release-inputs/SHA256SUMS.json`。发射接口：实机链路尚待验证；需要发射功能的开发者请按[发射 API 文档](docs/TX-API.md)自行适配。
+
+### 构建可选插件（CW / FT8 / FT4 / JS8）与测试体系
+
+`release/{zh,en}/FTX-1/APP/` 默认只含平台核心应用；CW 译码与数字模式插件可按需从源码构建后放入 SD 卡 `FTX-1/APP/`：
+
+```sh
+# 1. 构建 CW 译码器 (apps/cw_skimmer/ -> CW.ftx1app)
+FXP_ZIG="$FXP_ZIG" python3 apps/cw_skimmer/build_cw_v3.py --out-dir out/plugins
+
+# 2. 构建 FT8 / FT4 / JS8（FT8/FT4 需外置 --ft8-lib 源码目录；JS8 词典由 GPL-3.0+ 上游源码生成）
+FXP_ZIG="$FXP_ZIG" python3 apps/ft8/build_ft8_v3.py \
+  --ft8-lib /path/to/ft8_lib \
+  --out-dir out/plugins --install-sd
+# 或单独生成 JS8 JSC 分页词典至 SD 目录 FTX-1/APP/DATA/js8/JSC/ (00.BIN..FF.BIN)
+python3 apps/ft8/build_js8_dictionary.py out/plugins/zh/FTX-1/APP/DATA/js8/JSC
+```
+
+离线测试与契约验证流水线使用方式见 [`docs/TESTING.md`](docs/TESTING.md)。
 
 ## SDK 入口
 

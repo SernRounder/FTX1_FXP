@@ -15,6 +15,15 @@
     {"name": "sta_tsk", "address": "0x6047A830", "bytes": "f0412de90060b0e10180a0e1",
      "simulator": {"task_start": "complete"}},
     {"name": "dly_tsk", "address": "0x604797C8", "bytes": "70402de90060a0e19c009fe5"},
-    {"name": "ext_tsk", "address": "0x60479894", "bytes": "b0009fe510402de9000000ef"}
+    {"name": "ext_tsk", "address": "0x60479894", "bytes": "b0009fe510402de9000000ef"},
+    {"name": "sta_alm", "address": "0x6047A748", "bytes": "70402de90050b0e10300000a"},
+    {"name": "stock_uart_tx_reset", "address": "0x60415470", "bytes": "70402de90010a0e3bc471fe5"},
+    {"name": "fat_ftell", "address": "0x6046B660", "bytes": "10402de90040a0e1e51c00eb"},
+    {"name": "fat_rename", "address": "0x6046BCB8", "bytes": "70402de90150a0e10060a0e1"},
+    {"name": "fat_move", "address": "0x60473914", "bytes": "70402de90150a0e10060a0e1"},
+    {"name": "fat_remove", "address": "0x6046C080", "bytes": "70402de90050a0e1702b00eb"},
+    {"name": "fat_mkdir", "address": "0x60474C24", "bytes": "70402de90050a0e1870800eb"},
+    {"name": "scope_cb_60461394", "address": "0x60461394", "bytes": "0010a0e1c0019fe5e27d01ea"},
+    {"name": "uart_tx_604c1a1c", "address": "0x604C1A1C", "bytes": "70402de90050a0e154409fe5"}
   ]
 }

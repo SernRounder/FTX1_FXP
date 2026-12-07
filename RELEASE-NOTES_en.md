@@ -1,3 +1,60 @@
+# Release Notes: FSX v3.1.0
+
+This release is built on **BD8DIN v3.0.1** and merges FSX platform fixes together with the publicized offline verification suite. The platform version is updated to `FSX_V3_PLATFORM_VERSION = 0x00030100` (`FSX v3.1.0`) while keeping the application and module **ABI unchanged at `0x0301`**. Existing apps and plugins built with `min_platform_version = 0x00030001` (including CW, FT8, FT4, and JS8) **run without recompilation**.
+
+## 1. Highlights and merged platform fixes
+
+- **Built on BD8DIN v3.0.1:** includes the 800-bin RSPI2 `scope` ring, unified ASCII CAT RPC via the MAIN C4 gateway, 2 concurrent open files (`FONT.FXF` lazy suspend), 2.0 s BACK grace and `set_back_mode`, key passthrough and `beep`, 3-point NORTi VFPv3-D32/NEON task context switching, 4-slot generational RTOS sync primitives, UTC timezone-offset fix, and UART/encoder stability fixes.
+- **On-radio filesystem fixes:** unifies path normalization (`I:\...`); `fs.stat()` reads RAM `FILE* + 0x2C` size for open files; `fs.rename()` dispatches same-dir `FAT_RENAME` (leaf name) and cross-dir `FAT_MOVE` (`0x60473914`); `fs.remove()` refuses open files and removes empty directories (`0x6046BF0C`); `fs.mkdir()` returns `FSX_V3_OK` without a deny log on already-existing protected directories such as `I:\FTX-1\APP`.
+- **Exit resource recovery:** suspends `UI/FONT.FXF` at both module exit and shell teardown (`suspend_file()`) and runs `desktop_recover_resources()` before returning to the desktop so system fonts and page icons stay intact.
+- **Protected paths, tiered BACK, and transmit safety:** enforces protected-path checks across all 5 mutating `fs` operations; BACK stops controlled TX/CW/SWR without closing the RX audio ring; long BACK keeps tiered recovery (healthy apps return without rebooting; hard-hung apps reboot; orphan long press ignored); `tx.start()` clamps leases to 30 s in both the API wrapper and `fsx_tx`; removes fabricated `get_state_ex()` defaults and adds `radio.get_live_state()`; wakes blocked sync waiters before task join; verifies NORTi/FAT ROM prologues with safe degradation on mismatch.
+- **Publicized test suite:** publishes the portable offline simulation suite, contract probes, 48 fault mutations, and reproducible release pipeline (`impl/verify_pipeline.py`, `impl/mutation_checks.py`, `docs/TESTING_en.md`).
+
+## 2. Upstream BD8DIN v3.0.1 changes (carried into v3.1.0)
+
+- **RF spectrum capture ring (`ctx->scope`, `FSX_V3_CAP_SCOPE` bit 17):** hooks DISPLAY RSPI2 spectrum transfers (`0x6044500C`) to provide a 4-slot 800-bin ring (`rx_enable`/`rx_read`/`stream_info`) inside the reserved `AD` area, fast-pathing directly to stock code when disabled and stopping automatically on app exit or emergency stop.
+- **Unified ASCII CAT RPC & radio-state fixes (`ctx->radio.cat_rpc`, `FSX_V3_CAP_CAT_RPC` bit 18):**
+  - Adds a unified ASCII CAT RPC gateway on MAIN (`FSX_OP_CAT_REQ = 0x0C`) with 35-byte `0x43` response chunking while preserving legacy control opcodes. On MAIN, only `PB` is blocked; other valid ASCII CAT commands forward to stock `stock_cat_dispatch()` (see X3 trust boundary in `docs/CONTRACT-V3_en.md`).
+  - Fixes `radio.get_state_ex()` VFO-A/B mode selection by `active_vfo`, removes the `"PM01"` default string when GPS is invalid (returning `""`), and reports live TX power via `po_meter_raw` / `po_meter_valid`.
+- **File-system extensions & 2 concurrent files (`FONT.FXF` lazy release):**
+  - Adds `fs.mkdir()`, `fs.remove()`, `fs.rename()`, `fs.stat()` (via FAT directory traversal, consuming no file handle), and `fs.tell()`; `remove` and `rename` enforce system protected-file checks.
+  - Temporarily closes the `UI/FONT.FXF` handle when an app opens a second concurrent file (retaining its RAM index and glyph LRU cache) so apps can keep **two files open concurrently**, reopening on demand when open files drop below 2 and a glyph cache miss occurs.
+- **Extended BACK grace period & input/beep controls:**
+  - Extends `BACK_GRACE_TICKS` from 30 ticks (300 ms) to **200 ticks (2.0 s)**.
+  - Adds `input.set_back_mode(0=EXIT / 1=KEY)` (long BACK stays permanently reserved for forced exit), `input.set_key_passthrough(mask)`, and `input.beep(1..3)`, all reset automatically on app entry/exit.
+- **Full VFPv3-D32 / NEON multi-task context switching:**
+  - Hooks three NORTi context-switch points (`0x604BF700`, `0x604BF880`, `0x604BF9B4`) and upgrades `fsx_v3_task.S` to `.fpu neon` to save/restore full `d0-d31` + `fpscr` across up to 6 concurrent tasks.
+- **Managed RTOS semaphores & event flags (`FSX_V3_CAP_RTOS_SYNC` bit 19):**
+  - After checking all 4 `*_flg` and 4 `*_sem` ROM prologues, exposes 4-slot generation-tagged semaphores (`sem_create`/`delete`/`wait`/`signal`) and event flags (`flg_create`/`delete`/`set`/`clear`/`wait`, reusing `kernel_flg_ids[4]`), cleaned up after the task-join barrier.
+- **UTC timezone-offset fix & RTC throttling:** `sync_rtc_anchor()` subtracts the stock timezone offset (`0x607C01C4`) and throttles I2C RTC polling to ~1 Hz so `utc.get_utc_sync()` remains lock-free and safe.
+- **Forward-compatible sub-table layout:** every `fsx_v3_ctx` sub-table reserves trailing `reserved[]` slots.
+- **On-radio stability & bug fixes:**
+  - Hooks stock DISPLAY V0110 UART TX and encoder queue routines (`0x604146B4`, `0x604147E0`, `0x60414D50`, `0x60414E54`, `0x60415360`) for atomic ownership of `[0x607C02BD]`, fixing post-TX ACK clobbering and empty-bitmap semaphore leaks, plus adds a UART TX self-recovery watchdog (`0x60415470`) and 10-minute screensaver wake (`0x7B` / `0xE4`).
+  - Passes `MAIN_DSP` (encoder 4) through to stock hardware volume control when unclaimed.
+  - Removes the global resource lock from RTOS sync hot paths, fixes `api_blit_rect` line-stride artifacts, fixes secondary `DATA-U` TX failures, adds `ui_tid` protection, and updates the 6-point calibrated SWR curve.
+- **Migrated applications (`apps/cw_skimmer/`, `apps/ft8/`):**
+  - **CW Skimmer (`CW.ftx1app`):** bilingual FSX v3.0.1 UI with dual RF+AF waterfalls, multi-channel decoding, hardware CW keying, and audio TX.
+  - **FT8 / FT4 / JS8 (`FT8.ftx1app`, `FT4.ftx1app`, `JS8.ftx1app`):** migrated to ABI `0x0301` with bilingual UI, CAT RPC, and guarded audio-ring/TX leases; JS8 Normal dictionary pages are generated by `apps/ft8/build_js8_dictionary.py` into `FTX-1/APP/DATA/js8/JSC/00.BIN..FF.BIN`.
+
+## 3. Integration & release-engineering details
+
+- **FXP MAIN C4 relocation:** places the incremental FXP MAIN C4 segment inside `0xFFF7C880..0xFFF7D4E4` (1,264 B written at `0xFFF7C880–0xFFF7CD6F`), strictly after `mic-func-cjk` (`0xFFF7C600..0xFFF7C869`) with zero overlap, preserving all Chinese MAIN recipes and locking all four release SFL SHA-256 hashes in `tools/build_release.py`.
+- **Bilingual firmware & core app rebuild:** rebuilds zh/en `FSX.ftx1sys` and the 10 built-in platform `.ftx1app` packages in `release/{zh,en}/FTX-1/`.
+- **Contract hardening & regression coverage:** updates `docs/CONTRACT-V3*.md` (X3 unfiltered `cat_rpc` forwarding boundary and X1 30,000 ms hard lease clamp), adds zero-initialized unknown-field checks in `impl/contract_checks/verify_v31.py`, and adds the `w2c-fake-defaults` mutation check in `impl/mutation_checks.py`.
+- **On-radio filesystem fixes & unified path semantics:**
+  - Normalizes mixed-case and `/` / `\` paths to stock `I:\...` via `v3_normalize_path_pair()`.
+  - `fs.stat()` reads the RAM size (`FILE* + 0x2C`) for currently open files (fixing on-radio `size=0` reads before `fclose`).
+  - `fs.rename()` extracts the leaf filename for same-directory `FAT_RENAME` and uses `FAT_MOVE` (`0x60473914`) across directories (fixing `-7` failures when passing full paths to `FAT_RENAME`).
+  - `fs.remove()` refuses currently open files (`FSX_V3_E_BUSY`) and supports removing empty directories via the `fsx_allow_rmdir`-gated hook at `0x6046BF0C` (23 patch sites total) while rejecting non-empty directories.
+  - `fs.mkdir()` idempotently returns `FSX_V3_OK` without logging `deny write` when the target already exists as a directory (including `I:\FTX-1\APP`, eliminating spurious startup logs in FT8/JS8), while keeping nonexistent protected dirs and protected files blocked.
+- **On-radio post-exit missing text & icons fix:**
+  - Suspends `UI/FONT.FXF` at both module exit and shell teardown (`suspend_file()`) so closing app-reopened font handles never leaves a dangling `FILE *` into reused FAT slots or corrupts `.ftx1app` icon reads.
+  - Runs `desktop_recover_resources()` before returning to the desktop to validate/recover the font service (`recover_system()` + atlas fallback) and synchronously restore current-page icons.
+- **`RATEPROBE` & test-suite alignment:** `apps/rateprobe/` writes to `DATA\RATEPROBE\RATEPROBE.CSV` and `RATEPROBE.LOG`, checks all I/O return codes, surfaces failures on screen, and logs `utc.now_us` / `PMCCNTR` real-time references; `R9Machine`'s FAT model matches stock DISPLAY V01-10 disassembly; `impl/test_verify_pipeline.py` pre-existing `KeyError`s are fixed; and 48 mutation checks (including `w2c-fake-defaults`, `w2d-exit-resource-recovery`, `w2e-mkdir-existing-protected`) pass.
+- **Publicized test suite & bilingual documentation:** strips machine-local paths from tests and probes; adds `docs/TESTING*.md`, `docs/ARCHITECTURE*.md`, `docs/DATA-SOURCES*.md`, `docs/DEVELOPER-GUIDE*.md`, and generates `docs/API-REFERENCE*.md` directly from `apps/fsx_v3_api.h`.
+
+---
+
 # Release Notes: FSX v3.0.0
 
 ## Features

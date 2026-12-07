@@ -1148,6 +1148,36 @@ static uint32_t font_suspend_file(void)
     return ok;
 }
 
+static uint32_t font_recover_system(void)
+{
+    uint8_t magic[4];
+    if (fsx_v3_font_lock() != 0)
+        return 0u;
+    if (g_font.system.valid == 0u && !g_font.legacy) {
+        fsx_v3_font_unlock();
+        return 1u;
+    }
+    if (g_font.system.valid == 0u || !g_font.legacy || !g_font.legacy->sd_fopen ||
+        (g_font.legacy->sd_is_mounted && g_font.legacy->sd_is_mounted() == 0u)) {
+        fsx_v3_font_unlock();
+        return 0u;
+    }
+    if (!g_font.system.file)
+        g_font.system.file = g_font.legacy->sd_fopen(g_font_path, "rb");
+    if (!g_font.system.file || !read_at(&g_font.system, 0u, magic, sizeof(magic)) ||
+        magic[0] != 'F' || magic[1] != 'T' || magic[2] != 'X' || magic[3] != '1') {
+        if (g_font.system.file && g_font.legacy->sd_fclose)
+            (void)g_font.legacy->sd_fclose(g_font.system.file);
+        g_font.system.file = 0;
+        g_font.system.valid = 0u;
+        fsx_v3_font_unlock();
+        return 0u;
+    }
+    (void)fsx_v3_font_suspend_file_locked();
+    fsx_v3_font_unlock();
+    return 1u;
+}
+
 static fsx_v3_font_service_t g_service = {
     .struct_size = sizeof(fsx_v3_font_service_t),
     .initialize = mount_system,
@@ -1162,6 +1192,7 @@ static fsx_v3_font_service_t g_service = {
     .prewarm_text = prewarm_text,
     .cache_info = cache_info,
     .suspend_file = font_suspend_file,
+    .recover_system = font_recover_system,
 };
 
 __attribute__((used, section(".text.font_service_get")))

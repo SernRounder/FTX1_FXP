@@ -192,7 +192,7 @@ def build_arm_app(out_app: Path, bdir: Path, zig: Path) -> dict[str, object]:
         summary_zh=APP_SUMMARY_ZH,
         summary_en=APP_SUMMARY_EN,
         capabilities=REQUIRED_CAPS,
-        min_platform=fsx_v3_pack.PLATFORM_VERSION,
+        min_platform=0x00030001,
         icon_path=icon_png,
     )
     return meta

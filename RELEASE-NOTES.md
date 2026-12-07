@@ -1,36 +1,57 @@
-# 发布说明：FSX v3.0.1
+# 发布说明：FSX v3.1.0
 
-## 新功能与增强（ABI `0x0301` / 平台版本 `0x00030001`）
+本版本基于 **BD8DIN v3.0.1** 构建，合并了 FSX 平台修复并公开了完整离线测试体系：平台版本提升至 `FSX_V3_PLATFORM_VERSION = 0x00030100`（`FSX v3.1.0`），应用与模块 **ABI 保持 `0x0301` 不变**，因此最低平台版本为 `0x00030001` 的已有应用与插件（如 CW、FT8、FT4、JS8 等）**无需重新编译**即可直接运行。
+
+## 一、合并亮点与平台修复摘要
+
+- **基于 BD8DIN v3.0.1 上游功能**：集成 `scope` 800-bin RSPI2 频谱采集环、经 MAIN C4 网关的统一 ASCII CAT RPC、2 并发文件配额（`FONT.FXF` 惰性让出）、2.0 s BACK 宽限与 `set_back_mode`、按键透传与 `beep`、NORTi 三点 VFPv3-D32/NEON 上下文切换、4 槽代数句柄同步原语、UTC 时区偏移修正及 UART/编码器实机稳定性修复。
+- **文件系统实机修复**：路径统一规范化为 `I:\...`；`fs.stat()` 对打开中的文件读取 RAM `FILE* + 0x2C` 长度；`fs.rename()` 同目录调用 `FAT_RENAME`（单级文件名）、跨目录调用 `FAT_MOVE`（`0x60473914`）；`fs.remove()` 拒删打开中文件并支持删除空目录（补丁点 `0x6046BF0C`）；`fs.mkdir()` 对已存在的受保护目录（含 `I:\FTX-1\APP`）幂等返回 `FSX_V3_OK` 且不写误报日志。
+- **退出资源恢复**：在模块退出与壳层清理双重挂起 `UI/FONT.FXF`（`suspend_file()`），并在回桌面之前通过 `desktop_recover_resources()` 校验/恢复系统字库与当前页主缓存图标。
+- **保护路径、BACK 分级与发射安全**：5 项变更类文件接口统一覆盖受保护路径校验；BACK 按键只停止受控发射/CW/SWR 而不关闭 RX 音频环；长按 BACK 保持健康应用回桌面、硬卡死重启、孤立长按不重启的分级处理；`tx.start()` 租约在 API 层与 `fsx_tx` 底层强制设上限 30 s；移除 `get_state_ex()` 伪造默认值并新增 `radio.get_live_state()`；应用退出先唤醒同步等待者再 join 任务；新增 ROM 序言签名校验（不匹配时安全降级）。
+- **测试体系已公开**：仓库公开离线仿真测试、契约探针、48 项故障变异检查及可移植构建验证流水线（`impl/verify_pipeline.py`、`impl/mutation_checks.py`、`docs/TESTING.md`）。
+
+## 二、BD8DIN v3.0.1 原作工作（继承至 v3.1.0）
 
 - **RF 频谱流接口（`ctx->scope`，`FSX_V3_CAP_SCOPE` bit 17）**：挂钩 DISPLAY RSPI2 频谱路径（`0x6044500C`），在 `AD` 保留区提供 4 槽 800-bin 频谱采集环（`rx_enable`/`rx_read`/`stream_info`），未开启时零开销直通原厂，应用退出或急停时自动关闭。
 - **统一 ASCII CAT RPC 与电台状态修复（`ctx->radio.cat_rpc`，`FSX_V3_CAP_CAT_RPC` bit 18）**：
-  - MAIN（RX651 C4 段 `0xFFF7C880..0xFFF7D4E4`，与 `mic-func-cjk` 严格不重叠）新增统一 ASCII CAT RPC 网关（`FSX_OP_CAT_REQ = 0x0C`）及 35 字节 `0x43` 响应分块，同时保留全部旧版控制操作码兼容。
+  - MAIN（RX651 C4 段）新增统一 ASCII CAT RPC 网关（`FSX_OP_CAT_REQ = 0x0C`）及 35 字节 `0x43` 响应分块，同时保留旧版控制操作码兼容；在 MAIN 侧显式拦截 `PB`，其余合法 ASCII CAT 指令转发至原厂 `stock_cat_dispatch()`（见 `docs/CONTRACT-V3.md` X3 信任边界说明）。
   - 修复 `radio.get_state_ex()` 未按 `active_vfo` 切换 VFO-A/B 模式的问题，移除无 GPS 时的 `"PM01"` 硬编码（改为空串 `""`），并新增实时发射功率表 `po_meter_raw` / `po_meter_valid`（结合 UART 状态帧及 MAIN 偏移 32 遥测）。
 - **文件系统扩展与 2 并发文件配额（`FONT.FXF` 惰性让出）**：
-  - 新增 `fs.mkdir()`、`fs.remove()`、`fs.rename()`、`fs.stat()`（通过 `opendir`/`readdir` 读取 FAT 目录项，不消耗文件句柄）和 `fs.tell()`；`remove` 与 `rename` 双路径均保持系统受保护文件防误删检查。
-  - 当应用打开第 2 个并发文件时，运行时自动临时关闭 `UI/FONT.FXF` 句柄（保留 RAM 索引与字形 LRU 缓存），使应用可同时打开 **2 个文件**；并发数降至 `< 2` 且发生字形缓存未命中时按需自动重开。
+  - 新增 `fs.mkdir()`、`fs.remove()`、`fs.rename()`、`fs.stat()`（经 `opendir`/`readdir` 读取 FAT 目录项，不消耗文件句柄）和 `fs.tell()`；`remove` 与 `rename` 保持系统受保护文件检查。
+  - 打开第 2 个并发文件时临时让出 `UI/FONT.FXF` 句柄（保留 RAM 索引与字形 LRU 缓存），使应用可同时打开 **2 个文件**；并发数回落至 `< 2` 且出现字形未命中时按需重开。
 - **BACK 宽限延长与按键/蜂鸣控制**：
   - `BACK_GRACE_TICKS` 从 30 tick（300 ms）延长至 **200 tick（2.0 s）**。
   - 新增 `input.set_back_mode(0=EXIT / 1=KEY)`（长按 BACK 始终保留为平台强退）、`input.set_key_passthrough(mask)` 与 `input.beep(1..3)`；应用进出时自动复位。
 - **完整 VFPv3-D32 / NEON 多任务上下文切换**：
-  - 挂钩原厂 NORTi 三处任务切换点（`0x604BF700`、`0x604BF880`、`0x604BF9B4`），升级 `fsx_v3_task.S` 至 `.fpu neon`，为最多 6 个并发任务自动保存/恢复完整 `d0-d31` + `fpscr`（无状态表或 `curr_tid == 0` 时优雅回退至栈保存）。
+  - 挂钩原厂 NORTi 三点上下文切换点（`0x604BF700`、`0x604BF880`、`0x604BF9B4`），升级 `fsx_v3_task.S` 至 `.fpu neon`，为最多 6 个并发任务保存/恢复完整 `d0-d31` + `fpscr`（无状态表或 `curr_tid == 0` 时回退至栈保存）。
 - **受管 RTOS 信号量与事件标志（`FSX_V3_CAP_RTOS_SYNC` bit 19）**：
-  - 在校验全部 4 个 `*_flg` 及 4 个 `*_sem` ROM 序言后，提供 4 槽代数句柄 `sem_create`/`delete`/`wait`/`signal` 与 `flg_create`/`delete`/`set`/`clear`/`wait`（跨重载复用平台持有的 `kernel_flg_ids[4]`），并在后台任务 join 屏障完成后统一清理。
-- **UTC 时区偏移修正与 RTC 节流**：`sync_rtc_anchor()` 正确扣除原厂时区偏移（`0x607C01C4`）并将 I2C RTC 轮询节流至 ~1 Hz，确保 `utc.get_utc_sync()` 无锁安全。
-- **前向兼容子表布局**：所有 `fsx_v3_ctx` 子表末尾均加入 `reserved[]` 预留槽位，方便后续小版本无破坏扩展。
+  - 校验全部 4 个 `*_flg` 及 4 个 `*_sem` ROM 序言后，提供 4 槽代数句柄 `sem_create`/`delete`/`wait`/`signal` 与 `flg_create`/`delete`/`set`/`clear`/`wait`（跨重载复用平台持有的 `kernel_flg_ids[4]`），并在后台任务 join 屏障完成后统一清理。
+- **UTC 时区偏移修正与 RTC 节流**：`sync_rtc_anchor()` 扣除原厂时区偏移（`0x607C01C4`）并将 I2C RTC 轮询节流至 ~1 Hz，确保 `utc.get_utc_sync()` 无锁安全。
+- **前向兼容子表布局**：`fsx_v3_ctx` 各子表末尾保留 `reserved[]` 槽位。
+- **实机稳定性与关键修复**：
+  - 挂钩原厂 DISPLAY V0110 串口发送与编码器队列（`0x604146B4`、`0x604147E0`、`0x60414D50`、`0x60414E54`、`0x60415360`），原子化抢占 `[0x607C02BD]` 并消除发包后覆盖 ACK 与空位图信号量泄漏问题；新增串口 TX 自愈看门狗（`0x60415470` 复位）及 10 分钟屏保帧（`0x7B`）自动 `0xE4` 唤醒。
+  - 未声明占用时，`fsx_enc_hook` 将 `MAIN_DSP`（编码器 4）直通原厂音量调节。
+  - 移除 RTOS 同步热路径中的全局资源锁；修复 `api_blit_rect` 行步长导致的频谱图花屏、`DATA-U` 二次发射失败、`ui_tid` 保护与 6 点校准 SWR 曲线。
+- **已迁移应用（`apps/cw_skimmer/`、`apps/ft8/`）**：
+  - **CW 译码器（`CW.ftx1app`）**：基于 FSX v3.0.1 重构双语界面，支持双瀑布图 RF+AF 频谱、多通道解码与硬件 CW/音频 TX。
+  - **FT8 / FT4 / JS8（`FT8.ftx1app`、`FT4.ftx1app`、`JS8.ftx1app`）**：迁移至 ABI `0x0301`，支持双语界面、CAT RPC 与 TX/RX 环安全控制；JS8 Normal 词典由 `apps/ft8/build_js8_dictionary.py` 生成 256 个分页文件（`FTX-1/APP/DATA/js8/JSC/00.BIN..FF.BIN`）。
 
-## 实机稳定性与关键修复
+## 三、合入与平台集成细节
 
-- **串口 TX/ACK 竞态与编码器永久锁死修复**：
-  - 挂钩原厂 DISPLAY V0110 串口发送与编码器队列（`0x604146B4`、`0x604147E0`、`0x60414D50`、`0x60414E54`、`0x60415360`），原子化抢占 `[0x607C02BD]` 并消除发包后覆盖 ACK 与空位图信号量泄漏问题。
-  - 在 `fsx_tx_poll()` / `fsx_tx_leave_mode()` 中新增串口 TX 自愈看门狗（异常卡死 ≥ 1500 ms 且 MAIN 存活时调用原厂 `0x60415470` 复位）及 10 分钟屏保帧（`0x7B`）自动 `0xE4` 唤醒。
-- **AF 音量旋钮（`MAIN_DSP`）直通**：未声明占用时，`fsx_enc_hook` 将 `MAIN_DSP`（编码器 4）直通原厂硬件控制，应用内可直接调节音量。
-- **多任务同步与发射修复**：移除 RTOS 信号量/事件标志热路径中的全局资源锁（避免与 UI 互斥死锁）；修复 `api_blit_rect` 行步长导致的频谱图花屏；修复 `DATA-U` 二次发射失败、`ui_tid` 保护与 6 点校准 SWR 曲线。
-
-## 内置迁移应用（FXV3 / ABI `0x0301`）
-
-- **CW 译码器（`apps/cw_skimmer/`）**：基于 FSX v3.0.1 重新设计双语界面（简中/英文同步平台语言），双瀑布图 RF+AF 频谱、多通道解码、高帧率无锁渲染与低延迟 100 Hz 交互。
-- **FT8 / FT4 / JS8（`apps/ft8/`）**：迁移至 FSX v3.0.1 ABI，支持双语界面、CAT RPC 与音频环/发射租约安全控制，附带主机端测试脚本 `test_ft8_v3_host.py`。
+- **FXP MAIN C4 段协同重定位**：将 FXP MAIN 增量 C4 段定位在 `0xFFF7C880..0xFFF7D4E4`（实际写入 `0xFFF7C880–0xFFF7CD6F`，1,264 B），严格排在 `mic-func-cjk` 迁移区间（`0xFFF7C600..0xFFF7C869`）之后互不重叠，保留中文 MAIN 全套配方并通过中文/英文双语构建锁哈希校验。
+- **中英文平台基线与 10 个内置应用重建**：同步中英文 `FSX.ftx1sys`、10 个平台应用包及可复现 `tools/build_release.py`（锁定 FSX v3.1.0 四份发布 SFL 哈希）。
+- **合约强化与未知字段回归防护**：修补 `CONTRACT-V3.md` / `CONTRACT-V3_en.md`（X3 CAT RPC 转发边界与 X1 30,000 ms 硬钳位）；加固 `impl/contract_checks/verify_v31.py` 及固件变异检查（新增 `w2c-fake-defaults` 检测 `get_state_ex()` 伪造默认值）。
+- **实机文件系统问题全量修复与路径语义统一**：
+  - 统一通过 `v3_normalize_path_pair()` 将正/反斜杠及大小写混写路径规范为原厂 `I:\...`；
+  - `fs.stat()` 对处于打开中的文件直接读取原厂 `FILE* + 0x2C` 长度（解决未 `fclose` 时读取到旧目录项长度 0 的实机问题）；
+  - `fs.rename()` 同目录切分单级文件名调用 `FAT_RENAME`、跨目录调用 `FAT_MOVE`（`0x60473914`），解决完整路径传给 `FAT_RENAME` 返回 `-7` 的实机问题；
+  - `fs.remove()` 拒绝删除打开中的文件（`FSX_V3_E_BUSY`），并新增受 `fsx_allow_rmdir` 门控的补丁点 `0x6046BF0C`（总补丁点 23 处）支持删除空目录、拒绝非空目录；
+  - `fs.mkdir()` 对已存在的目录（含 `I:\FTX-1\APP` 根目录）幂等返回 `FSX_V3_OK` 且不写 `deny write` 日志（消除 FT8/JS8 启动时的误报日志），仍拒绝不存在的受保护目录及受保护文件。
+- **应用退出后字库与图标消失的实机根因修复**：
+  - 在应用返回入口与壳层退出清理双重调用 `FONT.FXF` 句柄挂起（`suspend_file()`），防止 `close_all_plugin_fds()` 关闭应用重开的 `FONT.FXF` 句柄后留下悬空 `FILE *` 指针并破坏复用同槽位的 `.ftx1app` 图标读取；
+  - 在回到桌面之前通过 `desktop_recover_resources()` 校验并按需恢复系统字库（`recover_system()` + 图集回退）及同步预加载当前页主缓存图标。
+- **`RATEPROBE` 修复与公开测试体系对齐**：`apps/rateprobe/` 改写至 `DATA\RATEPROBE\RATEPROBE.CSV` 与 `RATEPROBE.LOG`，检查全部 I/O 返回值并在失败时显示错误码，同时增加 `utc.now_us` 与 `PMCCNTR` 实时时间参考；`R9Machine` FAT 仿真模型严格对齐原厂 DISPLAY V01-10 反汇编语义；清理 `impl/test_verify_pipeline.py` 既有 `KeyError`；新增 48 项故障变异检查（含 `w2c-fake-defaults`、`w2d-exit-resource-recovery`、`w2e-mkdir-existing-protected`）。
+- **公开测试体系与双语文档补全**：去隐私化测试脚本与契约探针；新增 `docs/TESTING*.md`、`docs/ARCHITECTURE*.md`、`docs/DATA-SOURCES*.md`、`docs/DEVELOPER-GUIDE*.md`，并由 `tools/gen_api_reference.py` 基于 `apps/fsx_v3_api.h` 自动生成完整的 `docs/API-REFERENCE*.md`（覆盖 113 个 ABI `0x0301` 函数）。
 
 ---
 
