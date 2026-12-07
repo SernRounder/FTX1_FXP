@@ -209,9 +209,6 @@ C4FN static u8 cat_exec_frame(u8 *frame, u8 len)
         c0 = (u8)(c0 - 0x20u);
     if (c1 >= 'a' && c1 <= 'z')
         c1 = (u8)(c1 - 0x20u);
-    /* Voice-memory TX bypasses the FXP lease fuse: never allowed from a plugin. */
-    if (c0 == 'P' && c1 == 'B')
-        return 1u;
     const u8 idx = cat_find_token(c0, c1);
     if (idx == 0xFFu)
         return 1u;

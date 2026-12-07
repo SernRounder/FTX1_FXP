@@ -422,8 +422,9 @@ def compile_v3_runtime_module(output: Path) -> dict[str, object]:
         "-Wall", "-Wextra", "-Werror", "-ffunction-sections", "-fdata-sections",
         "-fno-builtin", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
     ]
-    run(*common_flags, "-mfloat-abi=softfp", "-mfpu=vfpv3-d16", "-Os",
+    run(*common_flags, "-mfloat-abi=soft", "-Os",
         "-I", PLUGIN_DIR, "-c", HERE / "fsx_v3_module.c", "-o", c_obj)
+    verify_soft_float_elf(c_obj)
     run(*common_flags, "-mfloat-abi=softfp", "-mfpu=vfpv3-d16", "-Os",
         "-I", HERE, "-c", HERE / "fsx_v3_font.c", "-o", font_obj)
     run(*common_flags, "-mfloat-abi=soft", "-Oz",
@@ -1088,7 +1089,7 @@ def main() -> None:
         "exact_diff_vs_v2_dev": diff_ranges,
         "font_atlas": fxf_meta,
         "v3": {
-            "platform_version": "0x00030001",
+            "platform_version": "0x00030002",
             "abi_version": "0x0301",
             "runtime_module": runtime_meta,
             "demo_app": demo3_meta,

@@ -87,13 +87,22 @@ static const char *band_adif_name(uint8_t bid)
     return (bid <= 10u) ? nm[bid] : "20M";
 }
 
+static const fsx_v3_ctx *s_dirs_ready_ctx = NULL;
+
 static void ensure_app_data_dirs(void)
 {
     if (!K || !K->fs.mkdir)
         return;
+    if (K->fs.mounted && K->fs.mounted() == 0u) {
+        s_dirs_ready_ctx = NULL;
+        return;
+    }
+    if (s_dirs_ready_ctx == K)
+        return;
     (void)K->fs.mkdir(FT8_DATA_ROOT_APP);
     (void)K->fs.mkdir(FT8_DATA_ROOT_DATA);
     (void)K->fs.mkdir(FT8_DATA_DIR);
+    s_dirs_ready_ctx = K;
 }
 
 static int file_exists_nonempty(const char *path)
@@ -108,13 +117,9 @@ static int file_exists_nonempty(const char *path)
     return 0;
 }
 
-int ft8_cfg_load(struct ft8_config *cfg)
+static int cfg_load_from_path(const char *path, struct ft8_config *cfg)
 {
-    if (!K || !cfg || !K->fs.open || !K->fs.read || !K->fs.close)
-        return -1;
-    if (K->fs.mounted && K->fs.mounted() == 0u)
-        return -1;
-    fsx_v3_file_t f = K->fs.open(FT8_CFG_PATH, "rb");
+    fsx_v3_file_t f = K->fs.open(path, "rb");
     if (f == 0u)
         return -1;
     struct ft8_cfg_blob blob;
@@ -146,6 +151,20 @@ int ft8_cfg_load(struct ft8_config *cfg)
     return 0;
 }
 
+int ft8_cfg_load(struct ft8_config *cfg)
+{
+    if (!K || !cfg || !K->fs.open || !K->fs.read || !K->fs.close)
+        return -1;
+    if (K->fs.mounted && K->fs.mounted() == 0u)
+        return -1;
+    if (cfg_load_from_path(FT8_CFG_PATH, cfg) == 0)
+        return 0;
+    /* Power-loss fallback: recover from valid temp file if main was removed mid-rename. */
+    if (cfg_load_from_path(FT8_CFG_TMP_PATH, cfg) == 0)
+        return 0;
+    return -1;
+}
+
 int ft8_cfg_save(const struct ft8_config *cfg)
 {
     if (!K || !cfg || !K->fs.open || !K->fs.write || !K->fs.close)
@@ -168,6 +187,9 @@ int ft8_cfg_save(const struct ft8_config *cfg)
             int32_t wrc = K->fs.write(f, &blob, (uint32_t)sizeof(blob), &wr);
             int32_t crc = K->fs.close(f);
             if (wrc == FSX_V3_OK && wr == (uint32_t)sizeof(blob) && crc == FSX_V3_OK) {
+                /* Prefer direct atomic rename; only remove destination if filesystem rejects overwrite. */
+                if (K->fs.rename(FT8_CFG_TMP_PATH, FT8_CFG_PATH) == FSX_V3_OK)
+                    return 0;
                 if (K->fs.remove)
                     (void)K->fs.remove(FT8_CFG_PATH);
                 if (K->fs.rename(FT8_CFG_TMP_PATH, FT8_CFG_PATH) == FSX_V3_OK)
@@ -201,6 +223,11 @@ static void add_worked_entry(const char *call, uint8_t bid)
         ft8_rt_strlcpy(entries[count].call, call, sizeof(entries[count].call));
         entries[count].band_id = bid;
         ++S->worked_count;
+    } else {
+        /* Evict oldest entry so recent QSOs are never silently dropped. */
+        ft8_rt_memmove(&entries[0], &entries[1], (FT8_WORKED_CAP - 1u) * sizeof(entries[0]));
+        ft8_rt_strlcpy(entries[FT8_WORKED_CAP - 1u].call, call, sizeof(entries[0].call));
+        entries[FT8_WORKED_CAP - 1u].band_id = bid;
     }
 }
 
@@ -505,6 +532,36 @@ void ft8_call_country(const char *call, char out_cc[3])
     }
 }
 
+static uint32_t s_log_gen = 1u;
+static uint16_t s_filt_idx[FT8_LOG_VIEW_CAP];
+static uint16_t s_filt_count = 0u;
+static uint8_t  s_filt_band = 0xFFu;
+static uint32_t s_filt_gen = 0u;
+static const struct ft8_app *s_filt_owner = NULL;
+
+static void ensure_filtered_cache(uint8_t band_filter)
+{
+    if (!S || S->log_count == 0u) {
+        s_filt_count = 0u;
+        s_filt_band = band_filter;
+        s_filt_gen = s_log_gen;
+        s_filt_owner = S;
+        return;
+    }
+    if (s_filt_owner == S && s_filt_band == band_filter && s_filt_gen == s_log_gen)
+        return;
+    uint16_t cnt = 0u;
+    for (unsigned i = 0u; i < (unsigned)S->log_count; ++i) {
+        unsigned pos = (S->log_head + FT8_LOG_VIEW_CAP - 1u - i) % FT8_LOG_VIEW_CAP;
+        if (band_filter == 0u || S->log_entries[pos].band_id == band_filter)
+            s_filt_idx[cnt++] = (uint16_t)pos;
+    }
+    s_filt_count = cnt;
+    s_filt_band = band_filter;
+    s_filt_gen = s_log_gen;
+    s_filt_owner = S;
+}
+
 static void push_log_entry(const struct ft8_log_entry *e)
 {
     if (!S || !e || !e->call[0])
@@ -514,6 +571,7 @@ static void push_log_entry(const struct ft8_log_entry *e)
     S->log_head = (uint16_t)((idx + 1u) % FT8_LOG_VIEW_CAP);
     if (S->log_count < FT8_LOG_VIEW_CAP)
         S->log_count++;
+    ++s_log_gen;
 }
 
 const char *ft8_log_band_name(uint8_t band_id)
@@ -530,13 +588,8 @@ unsigned ft8_log_filtered_count(uint8_t band_filter)
         return 0u;
     if (band_filter == 0u)
         return (unsigned)S->log_count;
-    unsigned cnt = 0u;
-    for (unsigned i = 0u; i < (unsigned)S->log_count; ++i) {
-        unsigned pos = (S->log_head + FT8_LOG_VIEW_CAP - 1u - i) % FT8_LOG_VIEW_CAP;
-        if (S->log_entries[pos].band_id == band_filter)
-            cnt++;
-    }
-    return cnt;
+    ensure_filtered_cache(band_filter);
+    return (unsigned)s_filt_count;
 }
 
 const struct ft8_log_entry *ft8_log_filtered_get(uint8_t band_filter, unsigned idx)
@@ -549,15 +602,10 @@ const struct ft8_log_entry *ft8_log_filtered_get(uint8_t band_filter, unsigned i
         unsigned pos = (S->log_head + FT8_LOG_VIEW_CAP - 1u - idx) % FT8_LOG_VIEW_CAP;
         return &S->log_entries[pos];
     }
-    unsigned seen = 0u;
-    for (unsigned i = 0u; i < (unsigned)S->log_count; ++i) {
-        unsigned pos = (S->log_head + FT8_LOG_VIEW_CAP - 1u - i) % FT8_LOG_VIEW_CAP;
-        if (S->log_entries[pos].band_id == band_filter) {
-            if (seen++ == idx)
-                return &S->log_entries[pos];
-        }
-    }
-    return NULL;
+    ensure_filtered_cache(band_filter);
+    if (idx >= (unsigned)s_filt_count)
+        return NULL;
+    return &S->log_entries[s_filt_idx[idx]];
 }
 
 void ft8_log_scroll_sel(int delta)
@@ -629,6 +677,7 @@ void ft8_log_refresh_recent(void)
     S->log_head = 0u;
     S->log_count = 0u;
     S->total_logged = 0u;
+    ++s_log_gen;
     S->log_sel = 0;
     S->log_scroll = 0;
     S->log_detail_open = 0u;
@@ -684,11 +733,11 @@ void ft8_log_refresh_recent(void)
                 } else if (ft8_rt_strcasecmp(tag, "BAND") == 0) {
                     cur_bid = band_id_from_name(val);
                     if (cur.freq_hz == 0ull)
-                        cur.freq_hz = (uint32_t)approx_hz_from_band_id(cur_bid);
+                        cur.freq_hz = approx_hz_from_band_id(cur_bid);
                 } else if (ft8_rt_strcasecmp(tag, "FREQ") == 0) {
                     uint64_t fhz = parse_mhz_to_hz(val);
                     if (fhz > 0ull) {
-                        cur.freq_hz = (uint32_t)fhz;
+                        cur.freq_hz = fhz;
                         cur_bid = band_id_from_hz(fhz);
                     }
                 } else if (ft8_rt_strcasecmp(tag, "MODE") == 0) {
@@ -719,8 +768,8 @@ void ft8_log_refresh_recent(void)
                     if (ft8_rt_strcasecmp(tag, "EOR") == 0) {
                         if (cur.call[0]) {
                             cur.band_id = cur_bid ? cur_bid : band_id_from_hz(cur.freq_hz);
-                            if (cur.freq_hz == 0u)
-                                cur.freq_hz = (uint32_t)approx_hz_from_band_id(cur.band_id);
+                            if (cur.freq_hz == 0ull)
+                                cur.freq_hz = approx_hz_from_band_id(cur.band_id);
                             if (ft4_submode || ft8_rt_strcmp(cur.mode, "FT4") == 0) {
                                 ft8_rt_strlcpy(cur.mode, "FT4", sizeof(cur.mode));
                                 if (S->mode == MODE_FT4)
@@ -877,7 +926,7 @@ void ft8_log_record_qso(const char *call, const char *grid, uint64_t freq_hz,
     add_worked_entry(call_u, bid);
     struct ft8_log_entry e;
     ft8_rt_memset(&e, 0, sizeof(e));
-    e.freq_hz = (uint32_t)freq_hz;
+    e.freq_hz = freq_hz;
     e.band_id = bid;
     e.km = FT8_DISTANCE_UNKNOWN;
     ft8_rt_strlcpy(e.call, call_u, sizeof(e.call));

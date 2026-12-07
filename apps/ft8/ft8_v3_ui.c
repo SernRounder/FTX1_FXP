@@ -164,13 +164,45 @@ static int deep_toggle_ready(void)
 #endif
 }
 
+enum { FT8_MW_CACHE_SZ = 64u };
+struct ft8_mw_entry {
+    const fsx_v3_ctx *ctx;
+    uint32_t          lang;
+    uint32_t          size_id;
+    uint16_t          width;
+    uint8_t           valid;
+    char              text[44];
+};
+static struct ft8_mw_entry s_mw_cache[FT8_MW_CACHE_SZ];
+
 static uint32_t measure_aa(const char *txt, uint32_t size_id)
 {
     if (!K || !txt || !txt[0])
         return 0u;
+    size_t len = ft8_rt_strlen(txt);
+    if (len < sizeof(s_mw_cache[0].text)) {
+        uint32_t h = 2166136261u ^ (size_id * 16777619u);
+        for (size_t i = 0u; i < len; ++i)
+            h = (h ^ (uint8_t)txt[i]) * 16777619u;
+        struct ft8_mw_entry *e = &s_mw_cache[h & (FT8_MW_CACHE_SZ - 1u)];
+        uint32_t cur_lang = S ? S->lang : 0u;
+        if (e->valid && e->ctx == K && e->lang == cur_lang && e->size_id == size_id &&
+            ft8_rt_strcmp(e->text, txt) == 0)
+            return (uint32_t)e->width;
+        uint32_t w = K->gfx.measure_text_aa
+                   ? K->gfx.measure_text_aa(txt, size_id)
+                   : (uint32_t)len * (size_id == FT8_FONT_LARGE ? 24u : (size_id == FT8_FONT_MEDIUM ? 10u : 8u));
+        e->ctx = K;
+        e->lang = cur_lang;
+        e->size_id = size_id;
+        e->width = (w > 65535u) ? 65535u : (uint16_t)w;
+        ft8_rt_memcpy(e->text, txt, len + 1u);
+        e->valid = 1u;
+        return w;
+    }
     if (K->gfx.measure_text_aa)
         return K->gfx.measure_text_aa(txt, size_id);
-    return (uint32_t)ft8_rt_strlen(txt) * (size_id == FT8_FONT_MEDIUM ? 10u : 8u);
+    return (uint32_t)len * (size_id == FT8_FONT_LARGE ? 24u : (size_id == FT8_FONT_MEDIUM ? 10u : 8u));
 }
 
 /* Visually centered y coordinate based on measured FONT.FXF glyph ink bounds */
@@ -180,36 +212,11 @@ static int text_center_y(int y, int h, uint32_t size_id)
     return y + (h - adj) / 2;
 }
 
-static int text_upper_bound_px(const char *txt, uint32_t size_id)
-{
-    int ascii_w = (size_id == FT8_FONT_MEDIUM) ? 12 : 9;
-    int wide_w  = (size_id == FT8_FONT_MEDIUM) ? 20 : 16;
-    int est = 0;
-    const uint8_t *p = (const uint8_t *)txt;
-    while (*p != 0u) {
-        if (*p < 0x80u) {
-            est += ascii_w;
-            ++p;
-        } else {
-            est += wide_w;
-            if ((*p & 0xE0u) == 0xC0u) p += (p[1] ? 2 : 1);
-            else if ((*p & 0xF0u) == 0xE0u) p += ((p[1] && p[2]) ? 3 : 1);
-            else if ((*p & 0xF8u) == 0xF0u) p += ((p[1] && p[2] && p[3]) ? 4 : 1);
-            else ++p;
-        }
-    }
-    return est;
-}
-
 static int draw_text_clipped_w(uint32_t fb, int x, int y, int max_w,
                                const char *txt, uint16_t color, uint32_t size_id)
 {
     if (!K || !K->gfx.draw_text_aa || !txt || !txt[0] || max_w <= 4)
         return 0;
-    if (text_upper_bound_px(txt, size_id) <= max_w) {
-        K->gfx.draw_text_aa(fb, x, y, txt, safe565(color), size_id);
-        return (int)measure_aa(txt, size_id);
-    }
     uint32_t full_w = measure_aa(txt, size_id);
     if ((int)full_w <= max_w) {
         K->gfx.draw_text_aa(fb, x, y, txt, safe565(color), size_id);
@@ -455,8 +462,8 @@ static const struct ft8_focus_item FOC_TX_STD[] = {
     {  20, 230, 436, 34, -1 }, /* Tx5 */
     {  20, 268, 436, 34, -1 }, /* Tx6 */
     {  20, 306, 436, 34, -1 }, /* FREE */
-    {  26, 376,  68, 34, -1 }, /* TX FREQ - */
-    { 382, 376,  68, 34, -1 }, /* TX FREQ + */
+    {  26, 376,  68, 38, -1 }, /* TX FREQ - */
+    { 382, 376,  68, 38, -1 }, /* TX FREQ + */
     { 484,  78, 296, 42, -1 }, /* AUTO QSO */
     { 484, 128, 296, 42, -1 }, /* FULL AUTO */
     {   0,   0,   0,  0,  0 },
@@ -469,8 +476,8 @@ static const struct ft8_focus_item FOC_TX_STD[] = {
 
 static const struct ft8_focus_item FOC_TX_JS8[] = {
     {  20,  78, 436, 52, -1 }, /* JS8 TEXT */
-    {  26, 376,  68, 34, -1 }, /* TX FREQ - */
-    { 382, 376,  68, 34, -1 }, /* TX FREQ + */
+    {  26, 376,  68, 38, -1 }, /* TX FREQ - */
+    { 382, 376,  68, 38, -1 }, /* TX FREQ + */
     {   0,   0,   0,  0,  0 },
     {   0,   0,   0,  0,  1 },
     {   0,   0,   0,  0,  4 },
@@ -603,9 +610,10 @@ static void draw_topbar(uint32_t fb, const fsx_v3_radio_state_ex_t *rs)
     draw_pill_btn(fb, 12, 8, 50, 28, 8, pill_txt, pill_bg, 245u, pill_fg, pill_bd, FT8_FONT_SMALL, 0);
 
     /* 2. Active VFO Frequency (x=68..202) -> Tap opens Radio Quick Control */
+    uint64_t active_hz = ft8_radio_active_hz(rs);
     uint64_t disp_hz = (radio_tx && rs->split_enabled && rs->tx_vfo_hz)
                      ? rs->tx_vfo_hz
-                     : (rs->active_vfo ? rs->vfo_b_hz : rs->vfo_a_hz);
+                     : active_hz;
     char fbuf[20];
     fmt_freq_mhz(disp_hz, fbuf, sizeof(fbuf));
     int has_tag = (rs->split_enabled || S->tx_split_active || rs->active_vfo) ? 1 : 0;
@@ -684,7 +692,7 @@ static void draw_topbar(uint32_t fb, const fsx_v3_radio_state_ex_t *rs)
 
     /* 4. Mode + Band Quick Pill (x=406..544) -> Tap opens Quick Band Popup */
     char band_s[16], mb_lbl[28];
-    ft8_app_band_label(rs->vfo_a_hz, band_s, sizeof(band_s));
+    ft8_app_band_label(active_hz, band_s, sizeof(band_s));
     ft8_rt_snprintf(mb_lbl, sizeof(mb_lbl), "%s · %s", ft8_modes[S->mode].name, band_s);
     draw_pill_btn(fb, 406, 8, 138, 28, 8, mb_lbl,
                   COL_CYAN_DARK, 242u, COL_CYAN, COL_CYAN_DEEP, FT8_FONT_SMALL, 0);
@@ -778,7 +786,7 @@ static void draw_softbar(uint32_t fb)
     uint16_t fgs[6] = { COL_WHITE, COL_WHITE, COL_WHITE, COL_WHITE, COL_WHITE, COL_WHITE };
     uint16_t bds[6] = { COL_BORDER_HI, COL_BORDER_HI, COL_BORDER_HI, COL_BORDER_HI, COL_BORDER_HI, COL_RED };
 
-    int tx_busy = (S->tx_phase != FT8_TX_IDLE);
+    int tx_busy = (S->tx_phase != FT8_TX_IDLE || S->full_enabled || S->auto_state != AUTO_OFF);
     if (tx_busy) {
         bgs[5] = COL_RED_BTN;
         bds[5] = COL_WHITE;
@@ -835,11 +843,15 @@ static void draw_softbar(uint32_t fb)
         bds[4]    = COL_GREEN;
     }
 
+    int modal = ui_modal_active();
     for (int i = 0; i < 6; ++i) {
         int bx = DOCK_BTN_X0 + i * DOCK_BTN_STEP;
         int foc = (focus_slot == i);
         if (!labels[i][0]) {
             draw_glass_card(fb, bx, DOCK_BTN_Y, DOCK_BTN_W, DOCK_BTN_H, 9, COL_CARD_IDLE, 240u, COL_BORDER, foc);
+        } else if (modal && i >= 1 && i <= 4) {
+            draw_pill_btn(fb, bx, DOCK_BTN_Y, DOCK_BTN_W, DOCK_BTN_H, 9,
+                          labels[i], COL_CARD_IDLE, 210u, COL_MUTED, COL_BORDER, FT8_FONT_SMALL, 0);
         } else {
             draw_pill_btn(fb, bx, DOCK_BTN_Y, DOCK_BTN_W, DOCK_BTN_H, 9,
                           labels[i], bgs[i], 245u, fgs[i], bds[i], FT8_FONT_SMALL, foc);
@@ -869,10 +881,10 @@ static void draw_decode_row(uint32_t fb, int x, int y, int w, int h,
         int txt_w = (int)measure_aa(r->text, FT8_FONT_SMALL) + 14;
         int gap_l = x + (w - txt_w) / 2;
         int gap_r = gap_l + txt_w;
-        if (gap_l > x + 8)
+        if (gap_l > x + 10)
             K->gfx.fill_rect(fb, (uint32_t)(x + 8), (uint32_t)mid_y, (uint32_t)(gap_l - x - 10), 1u, COL_BORDER_HI);
-        if (gap_r < x + w - 8)
-            K->gfx.fill_rect(fb, (uint32_t)(gap_r + 2), (uint32_t)mid_y, (uint32_t)(x + w - 8 - gap_r - 2), 1u, COL_BORDER_HI);
+        if (gap_r + 10 < x + w)
+            K->gfx.fill_rect(fb, (uint32_t)(gap_r + 2), (uint32_t)mid_y, (uint32_t)(x + w - 10 - gap_r), 1u, COL_BORDER_HI);
         draw_centered_text(fb, x + 4, y, w - 8, h - 1, r->text, COL_AMBER, FT8_FONT_SMALL);
         return;
     }
@@ -966,19 +978,15 @@ static void draw_spectrum_and_waterfall(uint32_t fb, unsigned tx_hz)
                     int yp = (col > 0) ? (int)s_y_curve[col - 1] : yc;
                     int y_lo = (yc < yp) ? yc : yp;
                     int y_hi = (yc > yp) ? yc : yp;
-                    uint16_t px = COL_WELL_BG;
-                    if (row == OP_SPEC_H / 2)
-                        px = grid_col;
+                    uint16_t px = (row == OP_SPEC_H / 2) ? grid_col : COL_WELL_BG;
                     if (row > yc)
                         px = fill_col;
                     if (row >= y_lo && row <= y_hi)
                         px = COL_CYAN;
-                    if (col == rx_col)
-                        px = blend565(px, COL_FOCUS, 220u);
-                    if (col == tx_col)
-                        px = blend565(px, COL_RED, 235u);
                     dst_row[col] = px;
                 }
+                dst_row[rx_col] = blend565(dst_row[rx_col], COL_FOCUS, 220u);
+                dst_row[tx_col] = blend565(dst_row[tx_col], COL_RED, 235u);
             }
             K->gfx.blit_rect(fb, S->blit_buf, (uint32_t)OP_PLOT_X, (uint32_t)(OP_SPEC_Y + r0),
                              (uint32_t)OP_PLOT_W, (uint32_t)sh, (uint32_t)OP_PLOT_W);
@@ -1263,6 +1271,9 @@ static void draw_page_log(uint32_t fb)
     if (fcount > 0u) {
         if (S->log_sel < 0) S->log_sel = 0;
         if (S->log_sel >= (int)fcount) S->log_sel = (int16_t)(fcount - 1u);
+        int max_sc = ((int)fcount > FT8_LOG_VIS_ROWS) ? ((int)fcount - FT8_LOG_VIS_ROWS) : 0;
+        if (S->log_scroll < 0) S->log_scroll = 0;
+        if (S->log_scroll > max_sc) S->log_scroll = (int16_t)max_sc;
     } else {
         S->log_sel = 0;
         S->log_scroll = 0;
@@ -1470,6 +1481,7 @@ static void draw_band_popup(uint32_t fb, const fsx_v3_radio_state_ex_t *rs)
     draw_text_clipped(fb, 96, 62, 260, hdr, COL_CYAN, FT8_FONT_MEDIUM);
     draw_text_clipped(fb, 366, 65, 340, T(FT8_STR_BAND_HINT), COL_MUTED, FT8_FONT_SMALL);
 
+    uint64_t active_hz = ft8_radio_active_hz(rs);
     for (unsigned i = 0u; i < 10u; ++i) {
         uint64_t bhz = 0ull;
         const char *blbl = "";
@@ -1479,7 +1491,7 @@ static void draw_band_popup(uint32_t fb, const fsx_v3_radio_state_ex_t *rs)
         int row = (int)(i >> 1);
         int bx = 96 + col * 310;
         int by = 96 + row * 52;
-        int cur = (rs->vfo_a_hz >= bhz - 5000ull && rs->vfo_a_hz <= bhz + 5000ull);
+        int cur = (active_hz >= bhz - 5000ull && active_hz <= bhz + 5000ull);
         draw_pill_btn(fb, bx, by, 298, 44, 8, blbl,
                       cur ? COL_TEAL_BTN : COL_CARD_ALT, 248u,
                       COL_WHITE, cur ? COL_CYAN : COL_BORDER_HI, FT8_FONT_SMALL,
@@ -1595,12 +1607,23 @@ static const char *const KB_ROWS[4] = {
     "ZXCVBNM -+"
 };
 
+static const char *const KB_ROWS_SYM[4] = {
+    "1234567890",
+    "@?!.,:;\"+-",
+    "ASDFGHJKL/",
+    "ZXCVBNM -+"
+};
+
 static void draw_keyboard_modal(uint32_t fb)
 {
     draw_modal_backdrop(fb);
     draw_glass_card(fb, KB_X, KB_Y, KB_W, KB_H, 14, COL_MODAL_TINT, 255u, COL_CYAN, 0);
 
-    draw_text_clipped(fb, KB_X + 18, KB_Y + 10, 560, S->kb_title, COL_CYAN, FT8_FONT_MEDIUM);
+    draw_text_clipped(fb, KB_X + 18, KB_Y + 10, 480, S->kb_title, COL_CYAN, FT8_FONT_MEDIUM);
+    draw_pill_btn(fb, KB_X + KB_W - 150, KB_Y + 10, 64, 22, 6,
+                  S->kb_shift ? "ABC" : "@?!",
+                  S->kb_shift ? COL_TEAL_BTN : COL_CARD_ALT, 245u,
+                  COL_WHITE, S->kb_shift ? COL_CYAN : COL_BORDER_HI, FT8_FONT_SMALL, 0);
     size_t len = ft8_rt_strlen(S->kb_buf);
     char cnt_lbl[16];
     ft8_rt_snprintf(cnt_lbl, sizeof(cnt_lbl), "%u/%u", (unsigned)len, (unsigned)S->kb_max_len);
@@ -1614,10 +1637,11 @@ static void draw_keyboard_modal(uint32_t fb)
     draw_text_clipped(fb, KB_X + 26, text_center_y(KB_Y + 38, 38, FT8_FONT_MEDIUM),
                       KB_W - 52, disp, COL_FOCUS, FT8_FONT_MEDIUM);
 
+    const char *const *rows = S->kb_shift ? KB_ROWS_SYM : KB_ROWS;
     for (int r = 0; r < 4; ++r) {
         int ky = KB_Y + 86 + r * 44;
         for (int c = 0; c < 10; ++c) {
-            char ch_s[2] = { KB_ROWS[r][c], '\0' };
+            char ch_s[2] = { rows[r][c], '\0' };
             int kx = KB_X + 16 + c * 70;
             draw_pill_btn(fb, kx, ky, 64, 38, 7, ch_s,
                           COL_CARD_ALT, 245u, COL_WHITE, COL_BORDER_HI, FT8_FONT_MEDIUM, 0);
@@ -1640,42 +1664,79 @@ void ft8_ui_open_kb(uint8_t target, const char *title, const char *init_text, ui
     S->band_popup_open = 0u;
     S->log_detail_open = 0u;
     S->kb_target = target;
+    S->kb_shift = 0u;
     S->kb_max_len = (max_len >= sizeof(S->kb_buf)) ? (uint8_t)(sizeof(S->kb_buf) - 1u) : max_len;
     ft8_rt_strlcpy(S->kb_title, title ? title : "INPUT", sizeof(S->kb_title));
     ft8_rt_strlcpy(S->kb_buf, init_text ? init_text : "", sizeof(S->kb_buf));
     S->ui_dirty = 1u;
 }
 
+static void kb_trim_spaces(char *dst, const char *src, size_t cap)
+{
+    if (!dst || !cap)
+        return;
+    if (!src) {
+        dst[0] = '\0';
+        return;
+    }
+    while (*src == ' ')
+        ++src;
+    size_t len = ft8_rt_strlen(src);
+    while (len > 0u && src[len - 1u] == ' ')
+        --len;
+    if (len >= cap)
+        len = cap - 1u;
+    if (len > 0u)
+        ft8_rt_memcpy(dst, src, len);
+    dst[len] = '\0';
+}
+
 static void kb_commit(void)
 {
+    char trimmed[JS8_TEXT_CHARS];
+    kb_trim_spaces(trimmed, S->kb_buf, sizeof(trimmed));
     if (S->kb_target == KB_MY_CALL) {
-        ft8_rt_strlcpy(S->cfg.my_call, S->kb_buf, sizeof(S->cfg.my_call));
+        ft8_rt_strlcpy(S->cfg.my_call, trimmed, sizeof(S->cfg.my_call));
         ft8_app_save_cfg(0);
         ft8_app_refresh_row_flags();
     } else if (S->kb_target == KB_MY_GRID) {
-        ft8_rt_strlcpy(S->cfg.my_grid, S->kb_buf, sizeof(S->cfg.my_grid));
+        ft8_rt_strlcpy(S->cfg.my_grid, trimmed, sizeof(S->cfg.my_grid));
         ft8_app_save_cfg(0);
         ft8_app_refresh_row_flags();
     } else if (S->kb_target == KB_DX_CALL) {
-        ft8_rt_strlcpy(S->dx_call, S->kb_buf, sizeof(S->dx_call));
+        if (ft8_rt_strcmp(S->dx_call, trimmed) != 0)
+            S->dx_grid[0] = '\0';
+        ft8_rt_strlcpy(S->dx_call, trimmed, sizeof(S->dx_call));
+        if (S->dx_call[0] && !S->dx_grid[0]) {
+            char cached[5];
+            if (ft8_call_grid_lookup(S->dx_call, cached))
+                ft8_rt_strlcpy(S->dx_grid, cached, sizeof(S->dx_grid));
+        }
     } else if (S->kb_target == KB_FREE_TEXT) {
         if (S->mode == MODE_JS8)
             ft8_rt_strlcpy(S->js8_text, S->kb_buf, sizeof(S->js8_text));
-        else
-            ft8_rt_strlcpy(S->cfg.free_text, S->kb_buf, sizeof(S->cfg.free_text));
+        else {
+            ft8_rt_strlcpy(S->cfg.free_text, trimmed, sizeof(S->cfg.free_text));
+            ft8_app_save_cfg(0);
+        }
     }
     S->kb_target = KB_NONE;
+    S->kb_shift = 0u;
     S->ui_dirty = 1u;
 }
 
 static void handle_kb_touch(int x, int y)
 {
-    if (!in_rect(x, y, KB_X, KB_Y, KB_W, KB_H)) {
-        S->kb_target = KB_NONE;
+    /* Do not discard text on accidental taps outside the keyboard modal; use CANCEL or BACK. */
+    if (!in_rect(x, y, KB_X, KB_Y, KB_W, KB_H))
+        return;
+    if (in_rect(x, y, KB_X + KB_W - 154, KB_Y + 6, 72, 30)) {
+        S->kb_shift ^= 1u;
         ft8_app_beep(FSX_V3_BEEP_CLICK);
         S->ui_dirty = 1u;
         return;
     }
+    const char *const *rows = S->kb_shift ? KB_ROWS_SYM : KB_ROWS;
     for (int r = 0; r < 4; ++r) {
         int ky = KB_Y + 86 + r * 44;
         for (int c = 0; c < 10; ++c) {
@@ -1683,7 +1744,7 @@ static void handle_kb_touch(int x, int y)
             if (in_rect(x, y, kx, ky, 64, 38)) {
                 size_t l = ft8_rt_strlen(S->kb_buf);
                 if (l < S->kb_max_len) {
-                    S->kb_buf[l] = KB_ROWS[r][c];
+                    S->kb_buf[l] = rows[r][c];
                     S->kb_buf[l + 1u] = '\0';
                     ft8_app_beep(FSX_V3_BEEP_CLICK);
                 } else {
@@ -1708,6 +1769,7 @@ static void handle_kb_touch(int x, int y)
         ft8_app_beep(FSX_V3_BEEP_CLICK);
     } else if (in_rect(x, y, KB_X + 436, ay, 132, 40)) {
         S->kb_target = KB_NONE;
+        S->kb_shift = 0u;
         ft8_app_beep(FSX_V3_BEEP_CLICK);
     } else if (in_rect(x, y, KB_X + 576, ay, 132, 40)) {
         kb_commit();
@@ -1795,13 +1857,21 @@ static void draw_radio_popup(uint32_t fb, const fsx_v3_radio_state_ex_t *rs)
 
 static void popup_activate_radio(uint8_t idx)
 {
+    int tx_active = (__atomic_load_n(&S->tx_phase, __ATOMIC_ACQUIRE) != FT8_TX_IDLE || S->radio.is_tx != 0u);
     if (idx < 6u) {
-        if (ft8_app_radio_set_mode(0u, POP_MODES[idx]) != 0)
+        if (tx_active) {
+            ft8_app_toast_str(FT8_STR_TOAST_HALT_FOR_BAND, 1200u);
+            ft8_app_beep(FSX_V3_BEEP_ERROR);
+            S->ui_dirty = 1u;
+            return;
+        }
+        uint8_t vfo = ft8_radio_active_vfo(&S->radio);
+        if (ft8_app_radio_set_mode(vfo, POP_MODES[idx]) != 0)
             ft8_app_toast_str(FT8_STR_TOAST_NO_LINK, 1100u);
     } else if (idx == 6u || idx == 7u) {
         int curw = (int)((S->radio.tx_power_deciwatts + 5u) / 10u);
         if (curw <= 0) curw = 5;
-        int step = (S->radio.spa_present && curw >= 10) ? 5 : 1;
+        int step = (S->radio.spa_present && (idx == 7u ? (curw >= 10) : (curw > 10))) ? 5 : 1;
         int nw = curw + (idx == 7u ? step : -step);
         int maxw = S->radio.spa_present ? 100 : 10;
         if (nw < 1) nw = 1;
@@ -1809,6 +1879,12 @@ static void popup_activate_radio(uint8_t idx)
         if (ft8_app_radio_set_tx_power_dw((uint16_t)(nw * 10)) != 0)
             ft8_app_toast_str(FT8_STR_TOAST_NO_LINK, 1100u);
     } else if (idx >= 8u && idx < 13u) {
+        if (tx_active) {
+            ft8_app_toast_str(FT8_STR_TOAST_HALT_FOR_BAND, 1200u);
+            ft8_app_beep(FSX_V3_BEEP_ERROR);
+            S->ui_dirty = 1u;
+            return;
+        }
         if (ft8_app_radio_set_filter(POP_BW_HZ[idx - 8u]) != 0)
             ft8_app_toast_str(FT8_STR_TOAST_NO_LINK, 1100u);
     } else {
@@ -1888,8 +1964,8 @@ static void draw_clock_popup(uint32_t fb)
 
 static void popup_activate_clock(uint8_t idx)
 {
-    if (idx == 0u)      ft8_app_adjust_utc_ms(-100);
-    else if (idx == 1u) ft8_app_adjust_utc_ms(100);
+    if (idx == 0u)      { ft8_app_adjust_utc_ms(-100); ft8_app_save_cfg(0); }
+    else if (idx == 1u) { ft8_app_adjust_utc_ms(100);  ft8_app_save_cfg(0); }
     else                S->popup_id = FT8_POPUP_NONE;
     ft8_app_beep(FSX_V3_BEEP_CLICK);
     S->ui_dirty = 1u;
@@ -2173,16 +2249,23 @@ void ft8_ui_nav_confirm(void)
     }
 }
 
+static void apply_waterfall_tune(int x)
+{
+    int hz = 200 + ((x - OP_PLOT_X) * 2800) / OP_PLOT_W;
+    if (hz < FT8_TX_MIN_HZ) hz = FT8_TX_MIN_HZ;
+    if (hz > 3000) hz = 3000;
+    S->rx_offset_hz = (uint16_t)hz;
+    if (!S->cfg.tx_hold) {
+        int tx_hz = (hz > FT8_TX_MAX_HZ) ? FT8_TX_MAX_HZ : hz;
+        S->cfg.tx_offset_hz = (uint16_t)tx_hz;
+    }
+    S->ui_dirty = 1u;
+}
+
 static void handle_operate_touch(int x, int y)
 {
     if (in_rect(x, y, OP_PLOT_X, OP_ZA_Y, OP_PLOT_W, OP_ZA_H)) {
-        int hz = 200 + ((x - OP_PLOT_X) * 2800) / OP_PLOT_W;
-        if (hz < FT8_TX_MIN_HZ) hz = FT8_TX_MIN_HZ;
-        if (hz > FT8_TX_MAX_HZ) hz = FT8_TX_MAX_HZ;
-        S->rx_offset_hz = (uint16_t)hz;
-        if (!S->cfg.tx_hold)
-            S->cfg.tx_offset_hz = (uint16_t)hz;
-        S->ui_dirty = 1u;
+        apply_waterfall_tune(x);
         return;
     }
     if (y >= OP_ZB_Y && y < OP_ZB_Y + OP_ZB_H) {
@@ -2193,6 +2276,8 @@ static void handle_operate_touch(int x, int y)
     if (y >= OP_ZC_Y && y < OP_ZC_Y + OP_ZC_H) {
         if (S->cfg.view_mode == 0u) {
             int col = (x >= 400) ? 1 : 0;
+            if (S->focus_col != (uint8_t)col)
+                S->focus_row = -1;
             S->focus_col = (uint8_t)col;
             int row_h = OP_ZC_H / FT8_SPLIT_ROWS;
             int r = (y - OP_ZC_Y - 2) / row_h;
@@ -2254,14 +2339,83 @@ static int hit_softbar_slot(int x, int y)
     return -1;
 }
 
+static int s_drag_last_y = 0;
+
+static void handle_touch_drag(int x, int y)
+{
+    if (ui_modal_active())
+        return;
+    if (S->cur_page == PAGE_OPERATE) {
+        if (in_rect(S->touch_start_x, S->touch_start_y, OP_PLOT_X, OP_ZA_Y, OP_PLOT_W, OP_ZA_H)) {
+            apply_waterfall_tune(x);
+            return;
+        }
+        if (S->touch_start_y >= OP_ZC_Y && S->touch_start_y < OP_ZC_Y + OP_ZC_H) {
+            int dy = y - s_drag_last_y;
+            int step_px = (S->cfg.view_mode == 0u) ? (OP_ZC_H / FT8_SPLIT_ROWS) : (OP_ZC_H / FT8_WIDE_ROWS);
+            if (step_px < 16) step_px = 16;
+            if (dy >= step_px || dy <= -step_px) {
+                int delta = -(dy / step_px);
+                s_drag_last_y += (dy / step_px) * step_px;
+                if (S->cfg.view_mode == 0u) {
+                    int col = (S->touch_start_x >= 400) ? 1 : 0;
+                    int max_sc = ((int)S->slot_total[col] > FT8_SPLIT_ROWS) ? ((int)S->slot_total[col] - FT8_SPLIT_ROWS) : 0;
+                    int sc = (int)S->slot_scroll[col] + delta;
+                    if (sc < 0) sc = 0;
+                    if (sc > max_sc) sc = max_sc;
+                    S->slot_scroll[col] = (int16_t)sc;
+                    S->slot_follow[col] = (sc >= max_sc) ? 1u : 0u;
+                } else {
+                    int max_sc = ((int)S->wide_count > FT8_WIDE_ROWS) ? ((int)S->wide_count - FT8_WIDE_ROWS) : 0;
+                    int sc = (int)S->wide_scroll + delta;
+                    if (sc < 0) sc = 0;
+                    if (sc > max_sc) sc = max_sc;
+                    S->wide_scroll = (int16_t)sc;
+                    S->wide_follow = (sc >= max_sc) ? 1u : 0u;
+                }
+                S->ui_dirty = 1u;
+            }
+        }
+    } else if (S->cur_page == PAGE_LOG) {
+        if (S->touch_start_y >= 100 && S->touch_start_y < 379) {
+            int dy = y - s_drag_last_y;
+            if (dy >= 28 || dy <= -28) {
+                int delta = -(dy / 28);
+                s_drag_last_y += (dy / 28) * 28;
+                ft8_log_scroll_sel(delta);
+            }
+        }
+    }
+}
+
 void ft8_ui_handle_touch(uint8_t act, int x, int y)
 {
-    if (!K || !S || act != FT8_TOUCH_TAP)
+    if (!K || !S)
+        return;
+    if (act == FT8_TOUCH_DOWN) {
+        s_drag_last_y = y;
+        return;
+    }
+    if (act == FT8_TOUCH_MOVE) {
+        handle_touch_drag(x, y);
+        return;
+    }
+    if (act != FT8_TOUCH_TAP)
         return;
 
-    /* Emergency HALT TX in bottom-right dock always takes precedence during TX */
-    if (S->tx_phase != FT8_TX_IDLE && hit_softbar_slot(x, y) == 5) {
+    /* Emergency HALT TX in bottom-right dock always takes precedence during TX or active Auto/Full Auto */
+    if ((S->tx_phase != FT8_TX_IDLE || S->full_enabled || S->auto_state != AUTO_OFF) &&
+        hit_softbar_slot(x, y) == 5) {
         handle_softbar_touch(5);
+        return;
+    }
+
+    /* Dispatch Bottom SoftBar Dock BEFORE modal outside-dismiss so BACK (slot 0) and HALT TX (slot 5)
+     * work during modals and accidental SoftBar taps (slots 1..4) never discard keyboard input. */
+    if (y >= SOFTBAR_Y) {
+        int slot = hit_softbar_slot(x, y);
+        if (slot >= 0)
+            handle_softbar_touch(slot);
         return;
     }
 
@@ -2321,14 +2475,6 @@ void ft8_ui_handle_touch(uint8_t act, int x, int y)
             ft8_app_beep(FSX_V3_BEEP_CLICK);
             S->ui_dirty = 1u;
         }
-        return;
-    }
-
-    /* Bottom SoftBar Dock */
-    if (y >= SOFTBAR_Y) {
-        int slot = hit_softbar_slot(x, y);
-        if (slot >= 0)
-            handle_softbar_touch(slot);
         return;
     }
 
@@ -2456,15 +2602,18 @@ void ft8_ui_handle_touch(uint8_t act, int x, int y)
             ft8_app_beep(FSX_V3_BEEP_CLICK);
         } else if (in_rect(x, y, 414, 140, 178, 42)) {
             ft8_app_apply_avg_dt();
+            ft8_app_save_cfg(0);
             ft8_app_beep(FSX_V3_BEEP_CLICK);
         } else if (in_rect(x, y, 602, 140, 178, 42)) {
             ft8_app_align_toggle();
             ft8_app_beep(FSX_V3_BEEP_CLICK);
         } else if (in_rect(x, y, 420, 214, 68, 30)) {
             ft8_app_apply_offset_delta((int32_t)S->cfg.time_offset_ms - 100);
+            ft8_app_save_cfg(0);
             ft8_app_beep(FSX_V3_BEEP_CLICK);
         } else if (in_rect(x, y, 706, 214, 68, 30)) {
             ft8_app_apply_offset_delta((int32_t)S->cfg.time_offset_ms + 100);
+            ft8_app_save_cfg(0);
             ft8_app_beep(FSX_V3_BEEP_CLICK);
         } else if (in_rect(x, y, 420, 280, 68, 30)) {
             int tz = (int)S->cfg.utc_tz_min - 30;
@@ -2480,6 +2629,7 @@ void ft8_ui_handle_touch(uint8_t act, int x, int y)
             ft8_app_beep(FSX_V3_BEEP_CLICK); S->ui_dirty = 1u;
         } else if (in_rect(x, y, 414, 328, 366, 42)) {
             ft8_app_reset_offset();
+            ft8_app_save_cfg(0);
             ft8_app_beep(FSX_V3_BEEP_CLICK);
         } else if (deep_toggle_ready() && in_rect(x, y, 414, 378, 178, 40)) {
             S->deep_decode ^= 1u;

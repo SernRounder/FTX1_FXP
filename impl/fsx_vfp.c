@@ -75,7 +75,7 @@ static float vfp_ease_cubic(float t)
 void vfp_fill_grad_v(uint32_t fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
                      uint16_t top_c, uint16_t bot_c)
 {
-    if (x >= (uint32_t)DISPLAY_W || y >= (uint32_t)DISPLAY_H || w == 0u || h == 0u)
+    if (fb == 0u || x >= (uint32_t)DISPLAY_W || y >= (uint32_t)DISPLAY_H || w == 0u || h == 0u)
         return;
     if (w > (uint32_t)DISPLAY_W - x) w = (uint32_t)DISPLAY_W - x;
     if (h > (uint32_t)DISPLAY_H - y) h = (uint32_t)DISPLAY_H - y;
@@ -142,7 +142,7 @@ static void blend_span(uint16_t *fb, int32_t x0, int32_t x1, int32_t py,
 void vfp_fill_rrect_aa(uint32_t fb, int32_t x, int32_t y, int32_t w, int32_t h,
                        int32_t r, uint16_t color, uint8_t alpha)
 {
-    if (w <= 0 || h <= 0 || alpha == 0u) return;
+    if (fb == 0u || w <= 0 || h <= 0 || alpha == 0u) return;
     if (r < 0) r = 0;
     if (r * 2 > w) r = w / 2;
     if (r * 2 > h) r = h / 2;
@@ -198,7 +198,7 @@ void vfp_fill_rrect_aa(uint32_t fb, int32_t x, int32_t y, int32_t w, int32_t h,
 void vfp_frosted_rrect(uint32_t fb, int32_t x, int32_t y, int32_t w, int32_t h,
                        int32_t r, uint16_t tint, uint8_t alpha)
 {
-    if (w <= 4 || h <= 4) return;
+    if (fb == 0u || w <= 4 || h <= 4) return;
     int32_t x0 = (x < 2) ? 2 : x;
     int32_t y0 = (y < 2) ? 2 : y;
     int32_t x1 = (x + w > DISPLAY_W - 2) ? (DISPLAY_W - 2) : (x + w);
@@ -232,7 +232,7 @@ void vfp_frosted_rrect(uint32_t fb, int32_t x, int32_t y, int32_t w, int32_t h,
 void vfp_fill_circle_aa(uint32_t fb, int32_t cx_q8, int32_t cy_q8, int32_t r_q8,
                         uint16_t color, uint8_t alpha)
 {
-    if (r_q8 <= 0 || alpha == 0u) return;
+    if (fb == 0u || r_q8 <= 0 || alpha == 0u) return;
     float cx = (float)cx_q8 * (1.0f / 256.0f);
     float cy = (float)cy_q8 * (1.0f / 256.0f);
     float r = (float)r_q8 * (1.0f / 256.0f);
@@ -275,7 +275,7 @@ void vfp_blit_icon_scaled(uint32_t fb, int32_t dst_x, int32_t dst_y,
                           const uint16_t *src_rgb565, const uint8_t *src_a8,
                           uint8_t global_alpha, int32_t corner_r, uint16_t brightness_q8)
 {
-    if (dst_w <= 0 || dst_h <= 0 || global_alpha == 0u || !src_rgb565 || !src_a8)
+    if (fb == 0u || dst_w <= 0 || dst_h <= 0 || global_alpha == 0u || !src_rgb565 || !src_a8)
         return;
 
     int32_t x0 = (dst_x < 0) ? 0 : dst_x;

@@ -1,3 +1,23 @@
+# Release Notes: FSX v3.0.2
+
+## Highlights & Features (ABI `0x0301` compatible / Platform `0x00030002`)
+
+- **SUB DIAL Launcher Navigation & Press-to-Launch**:
+  - Claims `FSX_ENC_SUB_DIAL` while on the FSX desktop (leaving `MAIN_DIAL` VFO and `MAIN_DSP` AF volume passed straight through to stock radio control) and resets cleanly before launching apps or returning to stock.
+  - Rotating `SUB DIAL` steps smoothly through all installed apps with seamless wrap-around, multi-detent support, automatic page flipping across page boundaries, throttled click feedback, and focus synchronization with `FUNC` page turns and touchscreen taps.
+  - Renders a crisp high-contrast cyan focus frame, highlighted label, and indicator bar on the selected icon (with clean background restoration during incremental icon updates to prevent double-alpha darkening).
+  - Pressing `SUB DIAL` (`0x0320` press edge with hold/return guards) launches the selected app via the standard zoom animation path; safely ignored for app launching while the About screen is open (where `SUB DIAL` turns pages and pressing it or `BACK` closes About).
+- **Backward Compatibility**: Bumps `FSX_V3_PLATFORM_VERSION` to `0x00030002` while keeping `FSX_V3_ABI_VERSION` at `0x0301` for full compatibility with v3.0.1 applications.
+
+## Audit Fixes, Runtime Hardening & App Upgrades
+
+- **Platform & TX Link Hardening**: Consolidates all v3.0.1 on-radio audit fixes (UART TX/ACK race & encoder semaphore fixes, AF volume passthrough, VFPv3-D32/NEON multi-task switching, managed RTOS sync, CAT RPC, RF scope ring, and removal of temporary bring-up guardrails).
+- **FT8 / FT4 / JS8 & CW Skimmer Upgrades**:
+  - **FT8 / FT4 / JS8**: Migrated all hot deep-decoder buffers (`spec`, `fft_buf`, `ft8_deep`, `channel`, twiddles) into a 480 KiB static cacheable Write-Back **B0 SRAM** arena (~632 KiB total zero-spill `fast_pool`) to eliminate uncached SO VRAM stalls; added 800 ms coalesced UI repaint throttling during active decoding (with immediate redraw on user input and decode completion); hardened Fake-It Split, TX state machine, and JS8 dictionary/multi-frame continuation — all 7 host verification suites passing.
+  - **CW Skimmer**: Capped active decoder pool to 4 channels (`CW_SKIMMER_MAX_CH = 4`, `HI_BIN = 256` / 3 kHz) and eliminated `cw-dec` audio ring backlog and `state_sem` lock contention; added per-FB (`FB0`/`FB1`) 17-region dirty-rect tracking, zero-VRAM-read opaque AA tiles, and even-aligned 32-byte `STMIA` burst blits, cutting dual-pane steady-state render time to ~4.5 ms/frame (sustained 20 fps) while preserving RF+AF dual-pane and single-pane RF views.
+
+---
+
 # Release Notes: FSX v3.0.0
 
 ## Features

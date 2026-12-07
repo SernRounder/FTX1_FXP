@@ -41,21 +41,21 @@ fsx_sender_original:
 fsx_root_hook:
     push {r0-r3, r12, lr}
     mrs r12, cpsr
-    push {r12}
+    push {r4, r12}
     ldr r12, =fsx_observe_root_task
     blx r12
     ldr r12, =fsx_key_state
     ldr r12, [r12]
     cmp r12, #3
     beq 2f
-    pop {r12}
+    pop {r4, r12}
     msr cpsr_f, r12
     pop {r0-r3, r12, lr}
     ldr r12, =0x604B0BAD
     ldr lr, =0x60443AEC
     bx r12
 2:
-    pop {r12}
+    pop {r4, r12}
     msr cpsr_f, r12
     pop {r0-r3, r12, lr}
     push {r0, r1}

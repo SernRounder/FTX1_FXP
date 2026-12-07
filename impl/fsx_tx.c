@@ -252,24 +252,51 @@ static void sync_rtc_anchor(int force)
     int32_t yr = 2000 + bcd2bin(bcd[0]);
     int32_t mo = bcd2bin(bcd[1]);
     int32_t dy = bcd2bin(bcd[2]);
-    if (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31 &&
-        bcd[4] <= 0x23u && bcd[5] <= 0x59u && bcd[6] <= 0x59u) {
-        if (!g_tx_rt.utc_anchored || bcd[6] != g_tx_rt.utc_last_bcd_sec ||
-            tz_idx != g_tx_rt.last_tz_idx) {
-            int64_t unix_s = (int64_t)ymd_hms_to_unix_s(
-                yr, mo, dy, bcd2bin(bcd[4]), bcd2bin(bcd[5]), bcd2bin(bcd[6]));
-            if (tz_idx <= 52u)
-                unix_s -= (int64_t)(((int32_t)tz_idx - 24) * 1800);
-            if (unix_s < 0)
-                unix_s = 0;
+    const int valid_bcd = (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31 &&
+                           bcd[4] <= 0x23u && bcd[5] <= 0x59u && bcd[6] <= 0x59u);
+    uint64_t rtc_us = 0ull;
+    if (valid_bcd) {
+        int64_t unix_s = (int64_t)ymd_hms_to_unix_s(
+            yr, mo, dy, bcd2bin(bcd[4]), bcd2bin(bcd[5]), bcd2bin(bcd[6]));
+        if (tz_idx <= 52u)
+            unix_s -= (int64_t)(((int32_t)tz_idx - 24) * 1800);
+        if (unix_s < 0)
+            unix_s = 0;
+        rtc_us = (uint64_t)unix_s * 1000000ull;
+    }
+
+    uint32_t cpsr = irq_save();
+    if (valid_bcd) {
+        if (!g_tx_rt.utc_anchored || tz_idx != g_tx_rt.last_tz_idx) {
             uint32_t s = g_tx_rt.utc_seq + 1u;
             STORE(&g_tx_rt.utc_seq, s);
-            g_tx_rt.utc_base_w = u64_pack((uint64_t)unix_s * 1000000ull);
+            g_tx_rt.utc_base_w = u64_pack(rtc_us);
             g_tx_rt.utc_anchor_mono_us = now_u;
             g_tx_rt.utc_last_bcd_sec = bcd[6];
             g_tx_rt.last_tz_idx = tz_idx;
             STORE(&g_tx_rt.utc_anchored, 1u);
             STORE(&g_tx_rt.utc_seq, s + 1u);
+        } else {
+            const uint32_t elapsed_u = now_u - g_tx_rt.utc_anchor_mono_us;
+            const uint64_t mono_us = u64_unpack(g_tx_rt.utc_base_w) + (uint64_t)elapsed_u;
+            const int64_t drift = (int64_t)rtc_us - (int64_t)mono_us;
+            if (drift > 2000000ll || drift < -2000000ll) {
+                uint32_t s = g_tx_rt.utc_seq + 1u;
+                STORE(&g_tx_rt.utc_seq, s);
+                g_tx_rt.utc_base_w = u64_pack(rtc_us);
+                g_tx_rt.utc_anchor_mono_us = now_u;
+                g_tx_rt.utc_last_bcd_sec = bcd[6];
+                g_tx_rt.last_tz_idx = tz_idx;
+                STORE(&g_tx_rt.utc_seq, s + 1u);
+            } else if (elapsed_u >= 1000000000u) {
+                /* Roll forward 32-bit monotonic anchor before wrap without losing sub-us phase. */
+                uint32_t s = g_tx_rt.utc_seq + 1u;
+                STORE(&g_tx_rt.utc_seq, s);
+                g_tx_rt.utc_base_w = u64_pack(mono_us);
+                g_tx_rt.utc_anchor_mono_us = now_u;
+                g_tx_rt.utc_last_bcd_sec = bcd[6];
+                STORE(&g_tx_rt.utc_seq, s + 1u);
+            }
         }
     } else if (!g_tx_rt.utc_anchored) {
         uint32_t s = g_tx_rt.utc_seq + 1u;
@@ -280,6 +307,7 @@ static void sync_rtc_anchor(int force)
         STORE(&g_tx_rt.utc_anchored, 1u);
         STORE(&g_tx_rt.utc_seq, s + 1u);
     }
+    irq_restore(cpsr);
 }
 
 static int32_t utc_get_sync(fsx_v3_time_sync_t *out)
@@ -291,6 +319,7 @@ static int32_t utc_get_sync(fsx_v3_time_sync_t *out)
         sync_rtc_anchor(1);
     uint64_t base_us = 0u;
     uint32_t anchor_u = 0u;
+    uint32_t now_u = 0u;
     int64_t off_us = 0;
     uint8_t src = 0u, lck = 0u;
     for (uint32_t tries = 0u; tries < 8u; ++tries) {
@@ -302,11 +331,11 @@ static int32_t utc_get_sync(fsx_v3_time_sync_t *out)
         off_us   = (int64_t)u64_unpack(g_tx_rt.utc_offset_w);
         src      = g_tx_rt.utc_source;
         lck      = g_tx_rt.utc_locked;
+        now_u    = tx_time_now_us();
         uint32_t s1 = LOAD(&g_tx_rt.utc_seq);
         if (s0 == s1)
             break;
     }
-    uint32_t now_u = tx_time_now_us();
     uint32_t elapsed_us = now_u - anchor_u;
     int64_t u = (int64_t)base_us + (int64_t)elapsed_us + off_us;
     if (u < 0)
@@ -324,6 +353,7 @@ static int32_t utc_get_sync(fsx_v3_time_sync_t *out)
 static int32_t utc_adjust_ms(int32_t delta_ms)
 {
     tx_init_once();
+    uint32_t cpsr = irq_save();
     uint32_t s = g_tx_rt.utc_seq + 1u;
     STORE(&g_tx_rt.utc_seq, s);
     int64_t off_us = (int64_t)u64_unpack(g_tx_rt.utc_offset_w) + (int64_t)delta_ms * 1000ll;
@@ -331,6 +361,7 @@ static int32_t utc_adjust_ms(int32_t delta_ms)
     g_tx_rt.utc_source = 2u; /* FT8_SYNC */
     g_tx_rt.utc_locked = 1u;
     STORE(&g_tx_rt.utc_seq, s + 1u);
+    irq_restore(cpsr);
     return FSX_V3_OK;
 }
 
@@ -383,10 +414,9 @@ static int cat_is_cw_tx_cmd(uint8_t c0, uint8_t c1, uint8_t c2, uint8_t c3)
 
 static void fsx_link_pump(void)
 {
-    /* Only pump stock proto_send from the UI task (when known) so higher-priority
-     * plugin worker tasks never race stock non-reentrant UART TX state (0x60414A1C). */
-    if (g_tx_rt.ui_tid != 0u && REG8(STOCK_NORTI_CURR_TID) != g_tx_rt.ui_tid)
-        return;
+    /* Guard stock proto_send with an atomic mutex so UI and worker tasks never
+     * race stock UART TX state, while allowing worker-thread CAT RPC to pump
+     * when the UI task is blocked. */
     if (__atomic_exchange_n(&g_tx_rt.link_pumping, 1u, __ATOMIC_ACQUIRE))
         return;
     for (;;) {
@@ -566,11 +596,19 @@ static int32_t audio_rx_ring_enable(uint32_t enabled)
     if (enabled != 0u) {
         if (!fsx_is_ad_safe())
             return FSX_V3_E_BUSY;
-        STORE(&g_tx_rt.s.rx_rd, 0u);
-        STORE(&g_tx_rt.s.rx_wr, 0u);
+        uint32_t cpsr = irq_save();
+        STORE(&g_tx_rt.s.rx_rd, LOAD(&g_tx_rt.s.rx_wr));
+        g_tx_rt.s.rx_slot_off = 0u;
+        g_tx_rt.s.rx_resamp_fp = 0u;
         STORE(&fsx_rx_ring_enabled, 1u);
+        irq_restore(cpsr);
     } else {
+        uint32_t cpsr = irq_save();
         STORE(&fsx_rx_ring_enabled, 0u);
+        STORE(&g_tx_rt.s.rx_rd, LOAD(&g_tx_rt.s.rx_wr));
+        g_tx_rt.s.rx_slot_off = 0u;
+        g_tx_rt.s.rx_resamp_fp = 0u;
+        irq_restore(cpsr);
     }
     return FSX_V3_OK;
 }
@@ -817,13 +855,12 @@ static FSX_NOINL void fsx_tx_service(void)
             }
         }
 
+        uint32_t sec = (g_tx_rt.tx_lease_ms + 999u) / 1000u;
+        if (sec == 0u) sec = 15u;
+        if (sec > FSX_LINK_MAX_LEASE_S) sec = FSX_LINK_MAX_LEASE_S;
         int32_t rem = (int32_t)(g_tx_rt.tx_lease_until_ms - now);
-        int32_t thresh = (int32_t)(g_tx_rt.tx_lease_ms / 2u);
-        if (thresh < 5000) thresh = 5000;
+        int32_t thresh = (int32_t)((sec * 1000u) / 2u);
         if (rem <= thresh) {
-            uint32_t sec = (g_tx_rt.tx_lease_ms + 999u) / 1000u;
-            if (sec == 0u) sec = 15u;
-            if (sec > FSX_LINK_MAX_LEASE_S) sec = FSX_LINK_MAX_LEASE_S;
             g_tx_rt.tx_lease_until_ms = now + sec * 1000u;
             send_link_pkt(FSX_OP_TX_RENEW, 0u, g_tx_rt.s.link_token, (uint8_t)sec);
         }
@@ -862,12 +899,17 @@ static int32_t scope_rx_enable(uint32_t enabled)
     if (enabled != 0u) {
         if (!fsx_is_ad_safe())
             return FSX_V3_E_BUSY;
+        uint32_t cpsr = irq_save();
         STORE(&g_tx_rt.s.scope_rd, LOAD(&g_tx_rt.s.scope_wr));
         STORE(&g_tx_rt.s.scope_enabled, 1u);
         STORE(&fsx_scope_enabled, 1u);
+        irq_restore(cpsr);
     } else {
+        uint32_t cpsr = irq_save();
         STORE(&fsx_scope_enabled, 0u);
         STORE(&g_tx_rt.s.scope_enabled, 0u);
+        STORE(&g_tx_rt.s.scope_rd, LOAD(&g_tx_rt.s.scope_wr));
+        irq_restore(cpsr);
     }
     return FSX_V3_OK;
 }
@@ -956,15 +998,28 @@ static int32_t cat_rpc(const char *cmd, char *resp, uint32_t resp_cap, uint32_t 
     const uint32_t wait_ms = timeout_ms ? timeout_ms : 250u;
     const uint32_t lock_deadline = tx_time_now_ms() + (want_resp ? wait_ms : 50u);
     while (__atomic_exchange_n(&g_tx_rt.cat_busy, 1u, __ATOMIC_ACQUIRE) != 0u) {
+        if (g_tx_rt.ui_tid == 0u || REG8(STOCK_NORTI_CURR_TID) == g_tx_rt.ui_tid)
+            fsx_tx_poll();
+        else
+            fsx_link_pump();
         if ((int32_t)(tx_time_now_ms() - lock_deadline) >= 0)
             return FSX_V3_E_BUSY;
         CALL(int32_t (*)(int32_t), STOCK_DLY_TSK)(1);
     }
 
-    cat_update_local_cache(cmd, len);
+    const uint8_t u0 = ascii_upper((uint8_t)cmd[0]);
+    const uint8_t u1 = ascii_upper((uint8_t)cmd[1]);
+    const int is_abort_cmd =
+        (len == 5u && u0 == 'K' && u1 == 'Y' && cmd[2] == '0' && cmd[3] == '0' && cmd[4] == ';') ||
+        (len == 4u && u0 == 'T' && u1 == 'X' && cmd[2] == '0' && cmd[3] == ';');
 
-    const uint8_t seq = (uint8_t)((g_tx_rt.cat_next_seq % 30u) + 1u);
-    g_tx_rt.cat_next_seq = seq;
+    uint8_t seq;
+    if (is_abort_cmd) {
+        seq = FSX_CAT_SEQ_ABORT;
+    } else {
+        seq = (uint8_t)((g_tx_rt.cat_next_seq % 30u) + 1u);
+        g_tx_rt.cat_next_seq = seq;
+    }
 
     const int is_cw = cat_is_cw_tx_cmd((uint8_t)cmd[0], (uint8_t)cmd[1],
                                        (uint8_t)cmd[2], (len > 3u) ? (uint8_t)cmd[3] : 0u);
@@ -998,17 +1053,25 @@ static int32_t cat_rpc(const char *cmd, char *resp, uint32_t resp_cap, uint32_t 
         pkt[3] = flags;
         for (uint32_t i = 0u; i < FSX_CAT_CHUNK_BYTES; ++i)
             pkt[4u + i] = (off + i < len) ? (uint8_t)cmd[off + i] : 0u;
+        if (is_abort_cmd && off == 0u) {
+            pkt[4] = u0;
+            pkt[5] = u1;
+        }
         send_link_pkt_raw(pkt);
     }
 
     if (!want_resp) {
+        cat_update_local_cache(cmd, len);
         STORE(&g_tx_rt.cat_busy, 0u);
         return FSX_V3_OK;
     }
 
     const uint32_t deadline = tx_time_now_ms() + wait_ms;
     while (!LOAD(&g_tx_rt.cat_resp_done)) {
-        fsx_tx_poll();
+        if (g_tx_rt.ui_tid == 0u || REG8(STOCK_NORTI_CURR_TID) == g_tx_rt.ui_tid)
+            fsx_tx_poll();
+        else
+            fsx_link_pump();
         if (LOAD(&g_tx_rt.cat_resp_done))
             break;
         if ((int32_t)(tx_time_now_ms() - deadline) >= 0)
@@ -1027,6 +1090,8 @@ static int32_t cat_rpc(const char *cmd, char *resp, uint32_t resp_cap, uint32_t 
         mem_copy_b(local_resp, g_tx_rt.cat_resp_buf, rlen);
     STORE(&g_tx_rt.cat_wait_active, 0u);
     irq_restore(cpsr);
+    if (done && !err)
+        cat_update_local_cache(cmd, len);
     STORE(&g_tx_rt.cat_busy, 0u);
 
     if (!done) {
@@ -1075,6 +1140,18 @@ void fsx_tx_enter_mode(void)
 {
     tx_init_once();
     tx_dma_reset();
+    uint32_t cpsr = irq_save();
+    g_tx_rt.link_p0_wr = 0u;
+    g_tx_rt.link_p0_rd = 0u;
+    g_tx_rt.link_p1_wr = 0u;
+    g_tx_rt.link_p1_rd = 0u;
+    g_tx_rt.link_p2_wr = 0u;
+    g_tx_rt.link_p2_rd = 0u;
+    g_tx_rt.s.rx_slot_off = 0u;
+    g_tx_rt.s.rx_resamp_fp = 0u;
+    STORE(&g_tx_rt.rf_status, 0u);
+    g_tx_rt.tx_status_ms = 0u;
+    irq_restore(cpsr);
     STORE(&fsx_rx_ring_enabled, 0u);
     STORE(&fsx_scope_enabled, 0u);
     STORE(&g_tx_rt.s.scope_enabled, 0u);
@@ -1113,7 +1190,32 @@ void fsx_tx_leave_mode(void)
     STORE(&g_tx_rt.mode_report, 0u);
     STORE(&g_tx_rt.s.cat_rpc_ready, 0u);
     send_link_pkt(FSX_OP_MODE_CTRL, 0u, 0u, 0u);
-    fsx_link_pump();
+    /* Bounded drain of all pending P0/P1 cleanup frames (TX_STOP, CW_ABORT, SWR, MODE_CTRL(0)). */
+    const uint32_t deadline = tx_time_now_ms() + 500u;
+    for (;;) {
+        if (REG8(0x607C02BDu) != 0u && REG8(0x607C02BFu) >= 3u && REG8(0x607C02C4u) == 0u)
+            CALL(void (*)(void), STOCK_UART_TX_RESET)();
+        fsx_link_pump();
+        uint32_t cpsr = irq_save();
+        const int drained = (g_tx_rt.link_p0_rd == g_tx_rt.link_p0_wr &&
+                             g_tx_rt.link_p1_rd == g_tx_rt.link_p1_wr);
+        irq_restore(cpsr);
+        if (drained)
+            break;
+        if ((int32_t)(tx_time_now_ms() - deadline) >= 0) {
+            if (REG8(0x607C02BDu) != 0u && REG8(0x607C02C4u) == 0u) {
+                CALL(void (*)(void), STOCK_UART_TX_RESET)();
+                fsx_link_pump();
+            }
+            break;
+        }
+        CALL(int32_t (*)(int32_t), STOCK_DLY_TSK)(1);
+    }
+    uint32_t cpsr = irq_save();
+    g_tx_rt.link_p0_rd = g_tx_rt.link_p0_wr;
+    g_tx_rt.link_p1_rd = g_tx_rt.link_p1_wr;
+    g_tx_rt.link_p2_rd = g_tx_rt.link_p2_wr;
+    irq_restore(cpsr);
 }
 
 void fsx_tx_emergency_shutdown(void)
@@ -1129,7 +1231,7 @@ void fsx_tx_emergency_shutdown(void)
  * invoke stock's own uart_tx_state_reset (0x60415470) to recover cleanly. */
 static void fsx_uart_tx_health_check(uint32_t now)
 {
-    if (REG8(0x607C02BDu) == 0u) {
+    if (REG8(0x607C02BDu) == 0u || REG8(0x607C02BFu) < 3u) {
         g_tx_rt.uart_busy_tracking = 0u;
         return;
     }
@@ -1169,15 +1271,27 @@ void fsx_tx_poll(void)
     if ((LOAD(&g_tx_rt.dimmer_wake_needed) != 0u ||
          (REG8(STOCK_SNAPSHOT_ADDR) == 0x7Bu && REG8(STOCK_SNAPSHOT_ADDR + 1u) != 0u)) &&
         (uint32_t)(now - g_tx_rt.last_dimmer_wake_ms) >= 500u &&
-        REG8(0x607C02BDu) == 0u && REG32(0x607C02D4u) == 0u) {
-        STORE(&g_tx_rt.dimmer_wake_needed, 0u);
-        g_tx_rt.last_dimmer_wake_ms = now;
-        if (REG8(STOCK_SNAPSHOT_ADDR) == 0x7Bu)
-            REG8(STOCK_SNAPSHOT_ADDR + 1u) = 0u;
-        if (REG8(STOCK_RADIO_INIT_BUF) == 0x7Bu)
-            REG8(STOCK_RADIO_INIT_BUF + 1u) = 0u;
-        uint8_t wake[4] = { 0xE4u, 0u, 0u, 0u };
-        CALL(void (*)(const uint8_t *, uint32_t), STOCK_PROTO_SEND)(wake, 4u);
+        REG8(0x607C02BDu) == 0u && REG8(0x608AE2A1u) == 0u &&
+        REG8(0x607C02BEu) == 0u && REG32(0x607C02D4u) == 0u &&
+        REG8(0x607C07CBu) == 0u && REG8(0x607C07C9u) == 0u &&
+        REG8(0x607C07D1u) == 0u) {
+        if (!__atomic_exchange_n(&g_tx_rt.link_pumping, 1u, __ATOMIC_ACQUIRE)) {
+            uint8_t wake[4] = { 0xE4u, 0u, 0u, 0u };
+            CALL(void (*)(const uint8_t *, uint32_t), STOCK_PROTO_SEND)(wake, 4u);
+            STORE(&g_tx_rt.link_pumping, 0u);
+            if (REG8(0x607C07CBu) == 0u && REG8(0x607C07C9u) == 0u &&
+                REG8(0x607C07D1u) == 0u) {
+                STORE(&g_tx_rt.dimmer_wake_needed, 0u);
+                g_tx_rt.last_dimmer_wake_ms = now;
+                if (REG8(STOCK_SNAPSHOT_ADDR) == 0x7Bu)
+                    REG8(STOCK_SNAPSHOT_ADDR + 1u) = 0u;
+                if (REG8(STOCK_RADIO_INIT_BUF) == 0x7Bu)
+                    REG8(STOCK_RADIO_INIT_BUF + 1u) = 0u;
+                REG8(0x607C07BBu) = 0u;
+                REG8(0x607C01DBu) = 0u;
+                REG8(0x607C07BCu) = 1u;
+            }
+        }
     }
     if (g_tx_rt.s.swr_closing && (int32_t)(now - g_tx_rt.s.swr_closing_until_ms) >= 0)
         g_tx_rt.s.swr_closing = 0u;
@@ -1280,20 +1394,26 @@ void fsx_radio_dma_done(void)
 {
     if (g_tx_rt.magic != FSX_TX_MAGIC)
         return;
+    uint32_t cpsr = irq_save();
     const fsx_tx_frame_t *borrowed = LOAD(&g_tx_rt.tx_borrowed);
-    if (!borrowed)
+    if (!borrowed) {
+        irq_restore(cpsr);
         return;
+    }
     const uint32_t dma_stat = REG32(STOCK_DMA3_STATUS);
     if (dma_stat & STOCK_DMA3_ERROR)
         STORE(&g_tx_rt.s.tx_fault, FSX_V3_TX_FAULT_DMA_OR_KEY_TMOUT);
-    if (dma_stat & STOCK_DMA3_BUSY)
+    if (dma_stat & STOCK_DMA3_BUSY) {
+        irq_restore(cpsr);
         return;
+    }
     const uint32_t rd = LOAD(&g_tx_rt.s.tx_rd);
     if ((LOAD(&g_tx_rt.tx_dma_state) & 2u) && borrowed == &AD->tx_frames[rd % FSX_TX_RING_SLOTS]) {
         STORE(&g_tx_rt.s.tx_rd, rd + 1u);
         __atomic_fetch_and(&g_tx_rt.tx_dma_state, ~2u, __ATOMIC_ACQ_REL);
         STORE(&g_tx_rt.tx_borrowed, NULL);
     }
+    irq_restore(cpsr);
 }
 
 int fsx_on_uart_packet(uint8_t *packet, uint32_t length)

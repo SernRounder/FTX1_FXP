@@ -155,6 +155,8 @@ typedef struct {
     uint32_t swr_closing_until_ms;
 
     uint32_t rx_wr, rx_rd;
+    uint32_t rx_slot_off;
+    uint32_t rx_resamp_fp;
     uint32_t tx_wr, tx_rd;
     uint32_t scope_wr, scope_rd;
     uint32_t scope_total_frames;

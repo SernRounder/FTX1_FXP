@@ -155,6 +155,8 @@ int js8_find_candidates(const ftx_waterfall_t *wf, int cap, ftx_candidate_t *out
                             }
                         }
                     }
+                    if (terms == 0)
+                        continue;
                     cand.score = score / terms;
                     if (cand.score < 11 || (count == cap && cand.score <= out[cap - 1].score))
                         continue;
@@ -171,10 +173,14 @@ int js8_find_candidates(const ftx_waterfall_t *wf, int cap, ftx_candidate_t *out
     return count;
 }
 
+static float s_js8_llr[JS8_BITS];
+static float s_js8_messages[JS8_INFO_BITS][7];
+
 static int decode_ldpc(const ftx_waterfall_t *wf, const ftx_candidate_t *cand, uint8_t bytes[11])
 {
-    float llr[JS8_BITS];
-    float messages[JS8_INFO_BITS][7] = {{0}};
+    float *llr = s_js8_llr;
+    uint8_t hard0[JS8_BITS];
+    ft8_rt_memset(s_js8_messages, 0, sizeof(s_js8_messages));
     for (int i = 0; i < 58; ++i) {
         int block = cand->time_offset + i + (i < 29 ? 7 : 14);
         if (block < 0 || block >= wf->num_blocks)
@@ -190,7 +196,9 @@ static int decode_ldpc(const ftx_waterfall_t *wf, const ftx_candidate_t *cand, u
                     zero = row[tone];
                 }
             }
-            llr[i * 3 + b] = (float)(zero - one) * 0.2f;
+            float v = (float)(zero - one) * 0.2f;
+            llr[i * 3 + b] = v;
+            hard0[i * 3 + b] = (uint8_t)(v < 0.0f);
         }
     }
     for (int iter = 0; iter < 18; ++iter) {
@@ -202,6 +210,13 @@ static int decode_ldpc(const ftx_waterfall_t *wf, const ftx_candidate_t *cand, u
             errors += parity;
         }
         if (errors == 0) {
+            unsigned nhard = 0u;
+            for (unsigned b = 0u; b < JS8_BITS; ++b) {
+                if ((uint8_t)(llr[b] < 0.0f) != hard0[b])
+                    ++nhard;
+            }
+            if (nhard > 33u)
+                return 0;
             for (unsigned b = 0; b < JS8_INFO_BITS; ++b)
                 write_bits(bytes, b, 1, llr[JS8_INFO_BITS + b] < 0.0f);
             return js8_crc12(bytes) == read_bits(bytes, 75, 12);
@@ -212,7 +227,7 @@ static int decode_ldpc(const ftx_waterfall_t *wf, const ftx_candidate_t *cand, u
             float first = 1e9f, second = 1e9f;
             float extrinsic[7];
             for (unsigned j = 0; j < len; ++j) {
-                float v = llr[js8_checks[r][j + 1u]] - messages[r][j];
+                float v = llr[js8_checks[r][j + 1u]] - s_js8_messages[r][j];
                 extrinsic[j] = v;
                 parity ^= v < 0.0f;
                 float amp = v < 0.0f ? -v : v;
@@ -228,7 +243,7 @@ static int decode_ldpc(const ftx_waterfall_t *wf, const ftx_candidate_t *cand, u
                 float v = 0.78f * (j == min_index ? second : first);
                 if (parity ^ (extrinsic[j] < 0.0f))
                     v = -v;
-                messages[r][j] = v;
+                s_js8_messages[r][j] = v;
                 llr[js8_checks[r][j + 1u]] = extrinsic[j] + v;
             }
         }
@@ -250,60 +265,184 @@ static int fs_read_exact(const fsx_v3_ctx *k, fsx_v3_file_t file, void *dst, uin
     return 0;
 }
 
-static int fs_skip_bytes(const fsx_v3_ctx *k, fsx_v3_file_t file, uint32_t target_off, uint32_t cur_off)
+static int fs_skip_bytes(const fsx_v3_ctx *k, fsx_v3_file_t file, uint32_t target_off, uint32_t *cur_off)
 {
-    if (k->fs.seek && k->fs.seek(file, (int32_t)target_off, 0) == FSX_V3_OK)
+    if (cur_off && *cur_off == target_off)
         return 0;
+    if (k->fs.seek && k->fs.seek(file, (int32_t)target_off, 0) == FSX_V3_OK) {
+        if (cur_off) *cur_off = target_off;
+        return 0;
+    }
+    if (!cur_off || target_off < *cur_off)
+        return -1;
     uint8_t buf[256];
-    uint32_t skip = (target_off > cur_off) ? (target_off - cur_off) : 0u;
+    uint32_t skip = target_off - *cur_off;
     while (skip > 0u) {
         uint32_t chunk = skip < sizeof(buf) ? skip : (uint32_t)sizeof(buf);
         if (fs_read_exact(k, file, buf, chunk) != 0)
             return -1;
+        *cur_off += chunk;
         skip -= chunk;
     }
     return 0;
 }
 
+/* RAM cache for hot dictionary page 00.BIN (top 1024 most common words) to eliminate
+   redundant SD I/O and 2-FD contention with FONT.FXF. */
+static uint8_t *s_jsc_p0_buf = NULL;
+static uint32_t s_jsc_p0_size = 0u;
+static const struct ft8_app *s_jsc_p0_owner = NULL;
+static const fsx_v3_ctx *s_jsc_p0_ctx = NULL;
+
+void js8_dict_cache_reset(void)
+{
+    s_jsc_p0_buf = NULL;
+    s_jsc_p0_size = 0u;
+    s_jsc_p0_owner = NULL;
+    s_jsc_p0_ctx = NULL;
+}
+
+static void js8_try_load_page0(const fsx_v3_ctx *k)
+{
+    if (!k || !k->fs.open || !k->fs.read || !k->fs.close || !S)
+        return;
+    if (s_jsc_p0_buf && s_jsc_p0_owner == S && s_jsc_p0_ctx == k)
+        return;
+    if (k->fs.mounted && k->fs.mounted() == 0u)
+        return;
+
+    uint32_t sz = 0u;
+    if (k->fs.stat) {
+        fsx_v3_file_stat_t st;
+        if (k->fs.stat(JS8_JSC_DIR "\\00.BIN", &st) == FSX_V3_OK && !st.is_dir &&
+            st.size >= 2050u && st.size <= 32768u)
+            sz = st.size;
+    }
+    if (sz == 0u)
+        return;
+
+    fsx_v3_file_t file = k->fs.open(JS8_JSC_DIR "\\00.BIN", "rb");
+    if (file == 0u)
+        return;
+    uint8_t *buf = (uint8_t *)ft8_mem_alloc_fast(sz, 16u);
+    if (!buf) {
+        (void)k->fs.close(file);
+        return;
+    }
+    if (fs_read_exact(k, file, buf, sz) != 0) {
+        (void)k->fs.close(file);
+        ft8_mem_free(buf);
+        return;
+    }
+    (void)k->fs.close(file);
+    s_jsc_p0_buf = buf;
+    s_jsc_p0_size = sz;
+    s_jsc_p0_owner = S;
+    s_jsc_p0_ctx = k;
+}
+
+struct js8_dict_session {
+    int           open_page;
+    fsx_v3_file_t file;
+    uint32_t      cur_off;
+};
+
+static void js8_dict_session_close(const fsx_v3_ctx *k, struct js8_dict_session *ds)
+{
+    if (ds && ds->file != 0u && k && k->fs.close)
+        (void)k->fs.close(ds->file);
+    if (ds) {
+        ds->file = 0u;
+        ds->open_page = -1;
+        ds->cur_off = 0u;
+    }
+}
+
 /* Separate 1024-word dictionary pages limit each lookup to a small seek + read
-   under I:\FTX-1\APP\DATA\js8\JSC\%02X.BIN with strictly one open file handle. */
-static int dict_word(const fsx_v3_ctx *k, unsigned idx, char *out, size_t cap)
+   under I:\FTX-1\APP\DATA\js8\JSC\%02X.BIN with strictly one open file handle,
+   reused across words within one frame and RAM-cached for hot page 00.BIN. */
+static int dict_word(const fsx_v3_ctx *k, struct js8_dict_session *ds,
+                     unsigned idx, char *out, size_t cap)
 {
     if (!k || !k->fs.open || !k->fs.read || !k->fs.close || !out || cap == 0u)
         return -1;
     if (k->fs.mounted && k->fs.mounted() == 0u)
         return -1;
-    char path[80];
-    ft8_rt_snprintf(path, sizeof(path), JS8_JSC_DIR "\\%02X.BIN", idx / 1024u);
-    fsx_v3_file_t file = k->fs.open(path, "rb");
-    if (file == 0u)
-        return -1;
+
+    unsigned page = idx / 1024u;
+    unsigned slot = idx % 1024u;
+    if (page == 0u) {
+        if (!s_jsc_p0_buf || s_jsc_p0_owner != S || s_jsc_p0_ctx != k) {
+            /* Close any open session handle first to keep strictly <= 1 open FD. */
+            js8_dict_session_close(k, ds);
+            js8_try_load_page0(k);
+        }
+        if (s_jsc_p0_buf && s_jsc_p0_owner == S && s_jsc_p0_ctx == k && s_jsc_p0_size >= 2050u) {
+            uint32_t off_pos = slot * 2u;
+            uint16_t o0 = (uint16_t)s_jsc_p0_buf[off_pos] |
+                          ((uint16_t)s_jsc_p0_buf[off_pos + 1u] << 8);
+            uint16_t o1 = (uint16_t)s_jsc_p0_buf[off_pos + 2u] |
+                          ((uint16_t)s_jsc_p0_buf[off_pos + 3u] << 8);
+            if (o0 < 2050u || o1 <= o0 || (uint32_t)o1 > s_jsc_p0_size)
+                return -1;
+            size_t len = (size_t)(o1 - o0);
+            if (len >= cap)
+                len = cap - 1u;
+            ft8_rt_memcpy(out, s_jsc_p0_buf + o0, len);
+            for (size_t i = 0u; i < len; ++i) {
+                if ((unsigned char)out[i] < 32u || (unsigned char)out[i] > 126u)
+                    out[i] = '?';
+            }
+            out[len] = '\0';
+            return (int)len;
+        }
+    }
+
+    if (ds->open_page != (int)page || ds->file == 0u) {
+        js8_dict_session_close(k, ds);
+        char path[80];
+        ft8_rt_snprintf(path, sizeof(path), JS8_JSC_DIR "\\%02X.BIN", page);
+        ds->file = k->fs.open(path, "rb");
+        if (ds->file == 0u)
+            return -1;
+        ds->open_page = (int)page;
+        ds->cur_off = 0u;
+    }
+
     uint16_t offsets[2] = {0, 0};
-    uint32_t off_pos = (idx % 1024u) * 2u;
-    int rc = -1;
-    if (fs_skip_bytes(k, file, off_pos, 0u) != 0)
-        goto close;
-    if (fs_read_exact(k, file, offsets, (uint32_t)sizeof(offsets)) != 0)
-        goto close;
-    uint32_t current = off_pos + (uint32_t)sizeof(offsets);
-    if (offsets[0] < 2050u || offsets[0] < current || offsets[1] <= offsets[0])
-        goto close;
-    if (fs_skip_bytes(k, file, offsets[0], current) != 0)
-        goto close;
+    uint32_t off_pos = slot * 2u;
+    if (fs_skip_bytes(k, ds->file, off_pos, &ds->cur_off) != 0) {
+        /* If seek is unsupported and we needed to rewind, reopen once. */
+        js8_dict_session_close(k, ds);
+        char path[80];
+        ft8_rt_snprintf(path, sizeof(path), JS8_JSC_DIR "\\%02X.BIN", page);
+        ds->file = k->fs.open(path, "rb");
+        if (ds->file == 0u)
+            return -1;
+        ds->open_page = (int)page;
+        ds->cur_off = 0u;
+        if (fs_skip_bytes(k, ds->file, off_pos, &ds->cur_off) != 0)
+            return -1;
+    }
+    if (fs_read_exact(k, ds->file, offsets, (uint32_t)sizeof(offsets)) != 0)
+        return -1;
+    ds->cur_off += (uint32_t)sizeof(offsets);
+    if (offsets[0] < 2050u || offsets[0] < off_pos + 4u || offsets[1] <= offsets[0])
+        return -1;
+    if (fs_skip_bytes(k, ds->file, offsets[0], &ds->cur_off) != 0)
+        return -1;
     size_t len = (size_t)(offsets[1] - offsets[0]);
     if (len >= cap)
         len = cap - 1u;
-    if (fs_read_exact(k, file, out, (uint32_t)len) != 0)
-        goto close;
+    if (fs_read_exact(k, ds->file, out, (uint32_t)len) != 0)
+        return -1;
+    ds->cur_off += (uint32_t)len;
     for (size_t i = 0u; i < len; ++i) {
         if ((unsigned char)out[i] < 32u || (unsigned char)out[i] > 126u)
             out[i] = '?';
     }
     out[len] = '\0';
-    rc = (int)len;
-close:
-    (void)k->fs.close(file);
-    return rc;
+    return (int)len;
 }
 
 static int unpack_data(const uint8_t *bytes, unsigned flags, const fsx_v3_ctx *k, char *text, size_t cap)
@@ -315,47 +454,72 @@ static int unpack_data(const uint8_t *bytes, unsigned flags, const fsx_v3_ctx *k
     while (end > pos && read_bits(bytes, end - 1u, 1u))
         --end;
     if (end <= pos)
-        return 0;
+        return JS8_UNPACK_FAIL;
     --end;
-    size_t len = 0;
-    while (pos < end && len + 1u < cap) {
+    size_t len = 0u;
+    int dict_missing = 0;
+    unsigned word_count = 0u;
+    struct js8_dict_session ds = { -1, 0u, 0u };
+
+    while (pos < end) {
         if (compressed) {
-            unsigned prefix = 0, digit;
+            unsigned prefix = 0u, digit;
             do {
-                if (pos + 4u > end)
-                    return 0;
-                digit = (unsigned)read_bits(bytes, pos, 4);
-                pos += 4;
+                if (pos + 4u > end) {
+                    js8_dict_session_close(k, &ds);
+                    return JS8_UNPACK_FAIL;
+                }
+                digit = (unsigned)read_bits(bytes, pos, 4u);
+                pos += 4u;
                 if (digit >= 7u)
                     prefix = prefix * 9u + digit - 6u;
-                if (prefix > 262144u / 7u)
-                    return 0;
+                if (prefix > 262144u / 7u) {
+                    js8_dict_session_close(k, &ds);
+                    return JS8_UNPACK_FAIL;
+                }
             } while (digit >= 7u);
             unsigned idx = prefix * 7u + digit;
-            if (pos >= end || idx >= 262144u)
-                return 0;
-            int n = dict_word(k, idx, text + len, cap - len);
-            if (n < 0) {
-                ft8_rt_strlcpy(text, "[JS8 TEXT: DICTIONARY MISSING]", cap);
-                return 1;
+            if (pos >= end || idx >= 262144u) {
+                js8_dict_session_close(k, &ds);
+                return JS8_UNPACK_FAIL;
             }
-            len += (size_t)n;
-            if (read_bits(bytes, pos++, 1u) && len + 1u < cap)
-                text[len++] = ' ';
+            unsigned has_space = (unsigned)read_bits(bytes, pos++, 1u);
+            ++word_count;
+            if (!dict_missing && len + 1u < cap) {
+                int n = dict_word(k, &ds, idx, text + len, cap - len);
+                if (n < 0) {
+                    /* Continue validating the entire remaining bitstream before accepting. */
+                    dict_missing = 1;
+                } else {
+                    len += (size_t)n;
+                    if (has_space && len + 1u < cap)
+                        text[len++] = ' ';
+                }
+            }
         } else {
-            unsigned i = 0;
+            unsigned i = 0u;
             for (; i < sizeof(huffman) / sizeof(huffman[0]); ++i) {
                 if (pos + huffman[i].len <= end && read_bits(bytes, pos, huffman[i].len) == huffman[i].bits)
                     break;
             }
-            if (i == sizeof(huffman) / sizeof(huffman[0]))
-                return 0;
-            text[len++] = huffman[i].ch;
+            if (i == sizeof(huffman) / sizeof(huffman[0])) {
+                js8_dict_session_close(k, &ds);
+                return JS8_UNPACK_FAIL;
+            }
+            if (len + 1u < cap)
+                text[len++] = huffman[i].ch;
             pos += huffman[i].len;
         }
     }
+    js8_dict_session_close(k, &ds);
+    if (dict_missing) {
+        if (word_count == 0u)
+            return JS8_UNPACK_FAIL;
+        ft8_rt_strlcpy(text, "[JS8 TEXT: DICTIONARY MISSING]", cap);
+        return JS8_UNPACK_DICT_MISSING;
+    }
     text[len] = '\0';
-    return len != 0u;
+    return (len != 0u) ? JS8_UNPACK_OK : JS8_UNPACK_FAIL;
 }
 
 static void unpack_call50(uint64_t value, char call[12])
@@ -373,6 +537,63 @@ static void unpack_call50(uint64_t value, char call[12])
             call[len++] = chars[i];
     }
     call[len] = '\0';
+}
+
+static int js8_valid_call(const char *s, int allow_group, int allow_hash)
+{
+    if (!s || !s[0])
+        return 0;
+    if (ft8_rt_strcmp(s, "<....>") == 0)
+        return allow_hash ? 1 : 0;
+    size_t len = ft8_rt_strlen(s);
+    if (len < 3u || len > 13u)
+        return 0;
+    if (s[0] == '@') {
+        if (!allow_group)
+            return 0;
+        int has_alpha = 0;
+        for (size_t i = 1u; i < len; ++i) {
+            char c = s[i];
+            if (c >= 'A' && c <= 'Z') {
+                has_alpha = 1;
+            } else if ((c >= '0' && c <= '9') || c == '/') {
+                if (c == '/' && (i == 1u || i + 1u == len || s[i - 1u] == '/'))
+                    return 0;
+            } else {
+                return 0;
+            }
+        }
+        return has_alpha;
+    }
+    if (s[0] == '/' || s[len - 1u] == '/')
+        return 0;
+    int has_alpha = 0, has_digit = 0;
+    int seg_alpha = 0, seg_digit = 0, best_seg_ok = 0;
+    size_t seg_len = 0u;
+    for (size_t i = 0u; i <= len; ++i) {
+        char c = s[i];
+        if (c == '/' || c == '\0') {
+            if (seg_len == 0u)
+                return 0;
+            if (seg_len >= 3u && seg_alpha && seg_digit)
+                best_seg_ok = 1;
+            seg_len = 0u;
+            seg_alpha = 0;
+            seg_digit = 0;
+            continue;
+        }
+        if (c >= 'A' && c <= 'Z') {
+            has_alpha = 1;
+            seg_alpha = 1;
+        } else if (c >= '0' && c <= '9') {
+            has_digit = 1;
+            seg_digit = 1;
+        } else {
+            return 0;
+        }
+        ++seg_len;
+    }
+    return has_alpha && has_digit && best_seg_ok;
 }
 
 static void unpack_call28(unsigned value, unsigned portable, char call[14])
@@ -409,7 +630,7 @@ static void unpack_call28(unsigned value, unsigned portable, char call[14])
             call[len++] = chars[i];
     }
     call[len] = '\0';
-    if (len >= 3u && call[0] == '3' && call[1] == 'D' && call[2] == '0') {
+    if (len >= 4u && call[0] == '3' && call[1] == 'D' && call[2] == '0') {
         ft8_rt_memmove(call + 3, call + 2, len - 1u);
         call[2] = 'A';
         ++len;
@@ -441,16 +662,20 @@ int js8_unpack_frame(const uint8_t bytes[11], const fsx_v3_ctx *k, char *text, s
         unsigned extra = bytes[8] & 63u;
         unpack_call28((unsigned)read_bits(bytes, 3, 28), bytes[8] & 128u, from);
         unpack_call28((unsigned)read_bits(bytes, 31, 28), bytes[8] & 64u, to);
+        if (!js8_valid_call(from, 0, 1) || !js8_valid_call(to, 1, 1))
+            return JS8_UNPACK_FAIL;
+        if (ft8_rt_strcmp(from, "<....>") == 0 && ft8_rt_strcmp(to, "<....>") == 0)
+            return JS8_UNPACK_FAIL;
         if (extra)
             ft8_rt_snprintf(text, cap, "%s: %s %s %d", from, to, commands[cmd], (int)extra - 31);
         else
             ft8_rt_snprintf(text, cap, "%s: %s %s", from, to, commands[cmd]);
-        return 1;
+        return JS8_UNPACK_OK;
     }
     char call[12];
     unpack_call50(read_bits(bytes, 3, 50), call);
-    if (!call[0])
-        return 0;
+    if (!js8_valid_call(call, 1, 0))
+        return JS8_UNPACK_FAIL;
     unsigned info = (unsigned)read_bits(bytes, 53, 16);
     unsigned grid = info & 0x7fffu;
     char loc[5] = "";
@@ -466,7 +691,7 @@ int js8_unpack_frame(const uint8_t bytes[11], const fsx_v3_ctx *k, char *text, s
                                       "CQ FIELD", "CQ FD", "CQ CQ", "CQ" };
     const char *label = type == 0u ? ((info & 0x8000u) ? cq[bytes[8] & 7u] : "HB") : "CALL";
     ft8_rt_snprintf(text, cap, "%s %s %s", label, call, loc);
-    return 1;
+    return JS8_UNPACK_OK;
 }
 
 int js8_decode_candidate(const ftx_waterfall_t *wf, const ftx_candidate_t *cand,

@@ -467,6 +467,65 @@ void cw_dsp_cpx_mag2_db_u8(const float *cpx, uint8_t *out, size_t bins, float sc
     }
 }
 
+void cw_dsp_pwr_log10_u8(const float *pwr, uint8_t *out, size_t bins,
+                         float floor_log10, float inv_span)
+{
+    if (!pwr || !out || bins == 0u)
+        return;
+    size_t i = 0u;
+#ifdef __ARM_NEON
+    const float32x4_t vmin_p   = vdupq_n_f32(1e-9f);
+    const uint32x4_t  vmask_m  = vdupq_n_u32(0x007FFFFFu);
+    const uint32x4_t  vexp_one = vdupq_n_u32(0x3F800000u);
+    const int32x4_t   vexp_127 = vdupq_n_s32(127);
+    const float32x4_t vone     = vdupq_n_f32(1.0f);
+    const float32x4_t vtwo     = vdupq_n_f32(2.0f);
+    const float32x4_t vc3      = vdupq_n_f32(0.33333333f);
+    const float32x4_t vc5      = vdupq_n_f32(0.20000000f);
+    const float32x4_t vc7      = vdupq_n_f32(0.14285714f);
+    const float32x4_t vinvln10 = vdupq_n_f32(0.4342944819f);
+    const float32x4_t vlog10_2 = vdupq_n_f32(0.3010299957f);
+    const float32x4_t vfl      = vdupq_n_f32(floor_log10);
+    const float32x4_t vscale   = vdupq_n_f32(inv_span * 255.0f);
+    const float32x4_t vzero    = vdupq_n_f32(0.0f);
+    const float32x4_t v255     = vdupq_n_f32(255.0f);
+
+    for (; i + 4u <= bins; i += 4u) {
+        float32x4_t vx = vmaxq_f32(vld1q_f32(pwr + i), vmin_p);
+        uint32x4_t vu = vreinterpretq_u32_f32(vx);
+        int32x4_t ve = vsubq_s32(vreinterpretq_s32_u32(vshrq_n_u32(vu, 23)), vexp_127);
+        float32x4_t vm = vreinterpretq_f32_u32(vorrq_u32(vandq_u32(vu, vmask_m), vexp_one));
+        float32x4_t num = vsubq_f32(vm, vone);
+        float32x4_t den = vaddq_f32(vm, vone);
+        float32x4_t rcp = vrecpeq_f32(den);
+        rcp = vmulq_f32(rcp, vsubq_f32(vtwo, vmulq_f32(den, rcp)));
+        rcp = vmulq_f32(rcp, vsubq_f32(vtwo, vmulq_f32(den, rcp)));
+        float32x4_t vf = vmulq_f32(num, rcp);
+        float32x4_t vf2 = vmulq_f32(vf, vf);
+        float32x4_t poly = vmlaq_f32(vc5, vf2, vc7);
+        poly = vmlaq_f32(vc3, vf2, poly);
+        poly = vmlaq_f32(vone, vf2, poly);
+        float32x4_t lnm = vmulq_f32(vmulq_f32(vtwo, vf), poly);
+        float32x4_t log10v = vmlaq_f32(vmulq_f32(lnm, vinvln10), vcvtq_f32_s32(ve), vlog10_2);
+        float32x4_t mag = vmulq_f32(vsubq_f32(log10v, vfl), vscale);
+        mag = vminq_f32(vmaxq_f32(mag, vzero), v255);
+        uint32x4_t u32 = vcvtq_u32_f32(mag);
+        uint32_t tmp[4];
+        vst1q_u32(tmp, u32);
+        out[i + 0u] = (uint8_t)tmp[0];
+        out[i + 1u] = (uint8_t)tmp[1];
+        out[i + 2u] = (uint8_t)tmp[2];
+        out[i + 3u] = (uint8_t)tmp[3];
+    }
+#endif
+    for (; i < bins; ++i) {
+        float x = pwr[i] > 1e-9f ? pwr[i] : 1e-9f;
+        float mag = (cw_dsp_fast_log10f(x) - floor_log10) * inv_span;
+        int m8 = (mag <= 0.0f) ? 0 : (mag >= 1.0f ? 255 : (int)(mag * 255.0f));
+        out[i] = (uint8_t)m8;
+    }
+}
+
 void cw_dsp_lut_blit_i8_to_565(const uint8_t *src_i8, uint16_t *dst_565,
                                const uint16_t lut256[256], size_t sw, size_t dw)
 {
