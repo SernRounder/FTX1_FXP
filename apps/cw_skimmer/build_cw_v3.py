@@ -49,8 +49,8 @@ REQUIRED_CAPS = (
 
 APP_NAME_ZH = "CW 译码"
 APP_NAME_EN = "CW SKIMMER"
-APP_SUMMARY_ZH = "双瀑布图多通道 CW 译码与发射"
-APP_SUMMARY_EN = "Dual-waterfall multi-CH CW decoder & TX"
+APP_SUMMARY_ZH = "双瀑布图 4 通道 CW 译码与发射"
+APP_SUMMARY_EN = "Dual RF+AF 4-CH CW decoder & TX"
 
 
 def resolve_zig() -> Path:
@@ -132,7 +132,7 @@ def build_arm_app(out_app: Path, bdir: Path, zig: Path) -> dict[str, object]:
     common_arm = [
         str(zig),
         "cc",
-        "-target", "thumb-freestanding-eabihf",
+        "-target", "thumb-freestanding-eabi",
         "-mcpu=cortex_a9",
         "-mfpu=neon",
         "-mfloat-abi=softfp",
@@ -150,20 +150,50 @@ def build_arm_app(out_app: Path, bdir: Path, zig: Path) -> dict[str, object]:
         f"-I{IMPL_DIR}",
         f"-I{CW_DIR}",
     ]
+    # Zig 0.14 translates thumb-freestanding-eabi with -mno-implicit-float and -vfp2,
+    # which breaks LLVM NEON vector legalization under -mfloat-abi=softfp.
+    compile_neon_fix = [
+        "-mimplicit-float",
+        "-Xclang", "-target-feature", "-Xclang", "+vfp2",
+    ]
 
     objs: list[Path] = []
     for name in ("cw_v3_core.c", "cw_v3_ui.c", "cw_v3_dsp.c"):
         src = CW_DIR / name
         obj = bdir / f"{src.stem}.o"
         subprocess.run(
-            [*common_arm, "-Oz", "-Wall", "-Wextra", "-Werror", "-c", str(src), "-o", str(obj)],
+            [
+                *common_arm,
+                *compile_neon_fix,
+                "-Oz",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-Wframe-larger-than=2048",
+                "-c",
+                str(src),
+                "-o",
+                str(obj),
+            ],
             check=True,
         )
         objs.append(obj)
 
     skim_obj = bdir / "cw_skimmer.o"
     subprocess.run(
-        [*common_arm, "-O2", "-w", "-c", str(CW_DIR / "cw_skimmer.c"), "-o", str(skim_obj)],
+        [
+            *common_arm,
+            *compile_neon_fix,
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wframe-larger-than=5120",
+            "-c",
+            str(CW_DIR / "cw_skimmer.c"),
+            "-o",
+            str(skim_obj),
+        ],
         check=True,
     )
     objs.append(skim_obj)
@@ -192,7 +222,7 @@ def build_arm_app(out_app: Path, bdir: Path, zig: Path) -> dict[str, object]:
         summary_zh=APP_SUMMARY_ZH,
         summary_en=APP_SUMMARY_EN,
         capabilities=REQUIRED_CAPS,
-        min_platform=fsx_v3_pack.PLATFORM_VERSION,
+        min_platform=fsx_v3_pack.DEFAULT_MIN_PLATFORM,
         icon_path=icon_png,
     )
     return meta

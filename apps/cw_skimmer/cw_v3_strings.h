@@ -132,7 +132,7 @@ static const char *const CW_STR_ZH[CW_STR_COUNT] = {
     /* App identity & onboarding */
     [CW_STR_APP_TITLE]          = "CW 译码",
     [CW_STR_WELCOME_TITLE]      = "CW 译码器 V3.0",
-    [CW_STR_WELCOME_L1]         = "双瀑布图 RF+AF | 全宽射频频谱",
+    [CW_STR_WELCOME_L1]         = "双瀑布 RF+AF | 最多 4 通道译码",
     [CW_STR_WELCOME_L2]         = "点击射频瀑布快速调谐 | 跨度 5k-100k",
     [CW_STR_WELCOME_L3]         = "副旋钮切换焦点 | 按下确认操作",
     [CW_STR_WELCOME_L4]         = "点击下方发报框输入摩尔斯报文",
@@ -254,7 +254,7 @@ static const char *const CW_STR_EN[CW_STR_COUNT] = {
     /* App identity & onboarding */
     [CW_STR_APP_TITLE]          = "CW SKIMMER",
     [CW_STR_WELCOME_TITLE]      = "CW SKIMMER V3.0",
-    [CW_STR_WELCOME_L1]         = "DUAL RF+AF | FULL RF SCOPE",
+    [CW_STR_WELCOME_L1]         = "DUAL RF+AF | 4-CH CW DECODE",
     [CW_STR_WELCOME_L2]         = "TAP RF TO QSY | SPAN: 5k-100k",
     [CW_STR_WELCOME_L3]         = "SUB DIAL: SELECT | PRESS: CLICK",
     [CW_STR_WELCOME_L4]         = "TAP TX BOX BELOW TO ENTER CW TX",

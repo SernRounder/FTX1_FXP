@@ -23,6 +23,8 @@ void  cw_dsp_goertzel_bank_f32(const float *in, size_t n, const float *coeffs,
                                float *pwr_out, size_t n_ch);
 void  cw_dsp_cpx_mag2_db_u8(const float *cpx, uint8_t *out, size_t bins,
                             float scale, float bias);
+void  cw_dsp_pwr_log10_u8(const float *pwr, uint8_t *out, size_t bins,
+                          float floor_log10, float inv_span);
 void  cw_dsp_lut_blit_i8_to_565(const uint8_t *src_i8, uint16_t *dst_565,
                                 const uint16_t lut256[256], size_t sw, size_t dw);
 

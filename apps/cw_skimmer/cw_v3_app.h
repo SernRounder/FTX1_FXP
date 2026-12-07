@@ -86,7 +86,7 @@ enum cw_font_size_id {
 enum {
     CW_AUD_STACK_BYTES = 8u * 1024u,
     CW_DEC_STACK_BYTES = 24u * 1024u,
-    CW_RX_RING_CAP     = 16384u,
+    CW_RX_RING_CAP     = 8192u, /* 512 ms @ 16 kHz (bounds worst-case audio backlog) */
     CW_RX_RING_MASK    = CW_RX_RING_CAP - 1u,
 
     CW_AUD_FLG_TX      = 1u << 0,
@@ -99,7 +99,7 @@ enum {
     CW_WF_BINS         = 256u, /* AF FFT bins 0..255 (~0..3000 Hz) */
     CW_AF_WF_MAX_W     = 224u, /* Max AF waterfall columns stored in ring */
     CW_RF_WF_MAX_W     = 224u, /* Max RF waterfall columns stored in ring */
-    CW_RF_WF_H         = 370u, /* RF waterfall vertical resolution (row 0 = +span/2) */
+    CW_RF_WF_H         = 346u, /* RF waterfall vertical resolution (1:1 with PLOT_H, row 0 = +span/2) */
     CW_BLIT_STRIP_W    = 256u, /* Cacheable RGB565 blit scratch width */
     CW_BLIT_STRIP_H    = 32u,  /* Cacheable RGB565 blit scratch rows */
 
@@ -113,12 +113,13 @@ enum {
     CW_PAUSE_ON_OVERFLOW_MS = 2500u,
     CW_MARQUEE_STEP_MS      = 220u,
     CW_SLOT_STALE_MS        = 45000u,
+    CW_SLOT_MIN_DWELL_MS    = 4000u,
     CW_RF_SPAN_COUNT        = 5u, /* 5k, 10k, 20k, 50k, 100k */
     CW_WPM_PRESET_COUNT     = 6u, /* 12, 15, 18, 20, 24, 28 */
 };
 
 enum cw_view_mode {
-    CW_VIEW_DUAL  = 0, /* Dual vertical RF waterfall + compact AF waterfall */
+    CW_VIEW_DUAL  = 0, /* Dual vertical RF waterfall + compact 3k AF waterfall */
     CW_VIEW_RF    = 1, /* Full-width vertical RF waterfall + RF spectrum + CH rail */
     CW_VIEW_COUNT = 2,
 };
@@ -235,9 +236,11 @@ struct cw_config {
 };
 
 struct cw_ui_slot {
+    uint64_t vfo_hz;
     uint32_t ch_id;
     uint32_t last_drop_cols;
     uint32_t last_update_ms;
+    uint32_t assigned_ms;
     uint32_t pause_until_ms;
     uint32_t last_scroll_ms;
     uint16_t hz;
@@ -271,21 +274,28 @@ struct cw_app {
     uint8_t                  has_rtos_sync;  /* FSX_V3_CAP_RTOS_SYNC */
 
     /* Active display & radio filter settings */
-    uint8_t                  view_mode;
+    volatile uint8_t         view_mode;      /* enum cw_view_mode (atomic for cw-dec) */
     uint8_t                  rf_span_idx;
     uint8_t                  rf_snap;
     uint8_t                  apf_on;
+    uint8_t                  apf_vfo;
+    uint8_t                  cfg_dirty;
     uint16_t                 filter_hz;
 
     /* CAT init/restore tracking */
     uint8_t                  cat_init_done;
+    uint8_t                  cat_init_retries;
     uint8_t                  orig_scope_valid;
+    uint8_t                  orig_scope_got_span;
+    uint8_t                  orig_scope_got_mode;
     uint8_t                  orig_scope_span;
     uint8_t                  orig_scope_mode;
+    uint32_t                 cat_init_next_ms;
 
     /* Cached radio telemetry snapshot (updated every frame) */
     fsx_v3_radio_state_ex_t  radio;
     uint8_t                  radio_valid;
+    volatile uint8_t         radio_is_tx;
 
     /* RTOS handles & stack leases */
     fsx_v3_flg_t             aud_flg;
@@ -317,15 +327,32 @@ struct cw_app {
     uint16_t                 wf_lut[256];
     uint8_t                  spec_live[CW_WF_BINS];
     uint32_t                 wf_head;
+    volatile uint32_t        af_wf_gen;
     volatile uint32_t        rx_frames;
 
-    /* Vertical RF waterfall (column-major: CW_RF_WF_MAX_W x CW_RF_WF_H) */
+    /* Vertical RF waterfall (UI-thread owned, column-major: CW_RF_WF_MAX_W x CW_RF_WF_H) */
     uint8_t                 *rf_wf_ring;
+    uint64_t                 rf_col_vfo[CW_RF_WF_MAX_W];
     uint8_t                  rf_spec_live[CW_RF_WF_H];
+    uint8_t                  rf_raw_bins[FSX_V3_SCOPE_BINS];
+    uint64_t                 rf_raw_vfo_hz;
+    uint64_t                 rf_spec_vfo_hz;
+    uint8_t                  rf_raw_valid;
     uint32_t                 rf_wf_head;
+    uint32_t                 rf_wf_gen;
     volatile uint32_t        rf_frames;
     uint64_t                 rf_last_vfo_hz;
     fsx_v3_scope_frame_t     scope_tmp; /* off-stack scratch (828 B) */
+
+    /* Per-channel real character timestamp & VFO tracking (for stable slot scoring) */
+    uint32_t                 ch_last_id[CW_SKIMMER_MAX_CH];
+    int32_t                  ch_last_char_frame[CW_SKIMMER_MAX_CH];
+    uint32_t                 ch_last_update_ms[CW_SKIMMER_MAX_CH];
+    uint64_t                 ch_vfo_hz[CW_SKIMMER_MAX_CH];
+    uint8_t                  ch_rtc_h[CW_SKIMMER_MAX_CH];
+    uint8_t                  ch_rtc_m[CW_SKIMMER_MAX_CH];
+    uint8_t                  ch_rtc_s[CW_SKIMMER_MAX_CH];
+    uint8_t                  ch_has_rtc[CW_SKIMMER_MAX_CH];
 
     /* Cacheable RGB565 strip scratch buffer for fast blit_rect */
     uint16_t                *blit_buf; /* CW_BLIT_STRIP_W * CW_BLIT_STRIP_H */
@@ -339,7 +366,7 @@ struct cw_app {
 
     uint16_t                 rx_peak;
     volatile uint8_t         af_smooth_px;
-    uint8_t                  af_peak_px;
+    volatile uint8_t         af_peak_px;
     uint8_t                  key_glow[CW_MAX_SLOTS];
     uint8_t                  snr_px[CW_MAX_SLOTS];
 
@@ -350,8 +377,11 @@ struct cw_app {
     uint32_t                 tx_el_pos;
     uint32_t                 tx_el_len;
     volatile uint32_t        tx_done_samples;
+    volatile uint32_t        tx_written_samples;
     uint32_t                 tx_total_samples;
     uint16_t                 tx_active_hz;
+    uint16_t                 tx_pcm_off;
+    uint16_t                 tx_pcm_rem;
     volatile uint8_t         tx_state;
     uint8_t                  tx_seg;
     volatile uint8_t         tx_char_idx;
@@ -361,9 +391,10 @@ struct cw_app {
     uint8_t                  hw_cw_ever_used;
     char                     tx_send_buf[CW_TX_MAX_CHARS + 1];
 
-    uint64_t                 last_vfo_hz;
-    uint16_t                 last_pitch_hz;
-    uint8_t                  last_mode;
+    uint64_t                 last_vfo_hz;      /* Owned exclusively by cw-dec after init */
+    volatile uint16_t        last_pitch_hz;
+    uint16_t                 last_eff_pref_hz; /* Owned exclusively by cw-dec after init */
+    uint8_t                  last_mode;        /* Owned exclusively by cw-dec after init */
     uint8_t                  selected_slot;
 
     /* Touch debouncing state */
@@ -426,8 +457,11 @@ void        cw_app_step_gain_mode(int delta);
 void        cw_app_step_tx_wpm(int delta);
 void        cw_app_step_tx_tone(int delta_hz);
 void        cw_app_toggle_tx_follow(void);
+int         cw_app_set_filter_bw_hz(uint16_t target_hz, int show_toast);
 void        cw_app_step_filter_bw(int delta);
 void        cw_app_toggle_apf(void);
+void        cw_app_save_cfg(void);
+int         cw_app_rf_row_offset(uint64_t cur_vfo_hz, uint64_t col_vfo_hz, uint32_t span_hz);
 void        cw_app_set_radio_mode(uint8_t mode);
 void        cw_app_step_tx_power(int delta_watts);
 void        cw_app_adjust_utc_ms(int32_t delta_ms);
@@ -451,12 +485,15 @@ void        cw_app_request_exit(void);
 
 /* ---- UI contract implemented by cw_v3_ui.c (@cw-ui) ---- */
 void cw_ui_init_tables(struct cw_app *app);
+void cw_ui_invalidate_all(void);
+void cw_ui_invalidate_topbar(void);
 void cw_ui_draw_frame(struct cw_app *app, uint32_t fb);
+void cw_ui_draw_frame_full(struct cw_app *app, uint32_t fb);
 void cw_ui_open_kb(void);
 void cw_ui_open_settings(void);
 void cw_ui_close_modals(void);
 int  cw_ui_handle_back(void); /* Returns 1 if a modal/KB was closed, 0 for core to abort TX / exit */
-void cw_ui_handle_touch(uint8_t act, int x, int y);
+int  cw_ui_handle_touch(uint8_t act, int x, int y);
 void cw_ui_focus_step(int delta);
 void cw_ui_focus_activate(void);
 void cw_ui_aux_step(int delta);

@@ -5,7 +5,7 @@
 #include "cw_skimmer_tables.h"
 
 /* Real-audio CW Skimmer 2.1 decoder adapted for FTX-1F DISPLAY (16 kHz PCM,
-   effective passband <= 4 kHz, zero I/Q, max 8 simultaneously tracked channels). */
+   effective passband <= 3 kHz, zero I/Q, max 4 simultaneously tracked channels). */
 
 enum {
     CW_SKIMMER_IN_RATE = 16000,
@@ -13,12 +13,12 @@ enum {
     CW_SKIMMER_HOP = 128,
     CW_SKIMMER_FFT_N = 1024,
     CW_SKIMMER_OVERLAP = 8,
-    CW_SKIMMER_N_BINS = 384,       /* positive real bins 0..383 (0..4500 Hz) */
+    CW_SKIMMER_N_BINS = 288,       /* positive real bins 0..287 (0..3375 Hz, >= 16-bin margin above 3 kHz) */
     CW_SKIMMER_LO_BIN = 13,        /* ~152 Hz (keeps >= 10-bin shape margin) */
-    CW_SKIMMER_HI_BIN = 358,       /* ~4195 Hz (keeps >= 10-bin shape margin) */
+    CW_SKIMMER_HI_BIN = 256,       /* 3000 Hz (matches FTX-1 <= 3 kHz AF passband) */
     CW_SKIMMER_HIST_LEN = 16,
     CW_SKIMMER_WARMUP = 15,
-    CW_SKIMMER_MAX_CH = 8,
+    CW_SKIMMER_MAX_CH = 4,
     CW_SKIMMER_SEGMENTS = 3,
     CW_SKIMMER_COLUMNS = 52,
     CW_SKIMMER_OTHER_CHARS = 24,
@@ -60,7 +60,7 @@ struct cw_display_snapshot {
     uint8_t pad1;
     struct cw_display_other others[CW_SKIMMER_MAX_CH - 1];
 };
-_Static_assert(sizeof(struct cw_display_snapshot) == 416,
+_Static_assert(sizeof(struct cw_display_snapshot) == 288,
                "snapshot layout must have zero implicit padding and be 4-byte aligned");
 
 struct cw_slide11 {
@@ -151,7 +151,20 @@ struct cw_envelope {
     float dip_min_thr[CW_SKIMMER_ENV_SLOTS];
     float final_thr[CW_SKIMMER_ENV_SLOTS];
     uint8_t active[CW_SKIMMER_ENV_SLOTS];
+    uint8_t head;
+    uint8_t pad_env;
 };
+
+static inline int cw_env_slot(const struct cw_envelope *e, int idx)
+{
+    int p = (int)e->head + idx;
+    return p >= CW_SKIMMER_ENV_SLOTS ? (p - CW_SKIMMER_ENV_SLOTS) : p;
+}
+
+static inline uint8_t cw_env_active(const struct cw_envelope *e)
+{
+    return e->active[cw_env_slot(e, 1)];
+}
 
 struct cw_stats {
     float mu[5];
@@ -246,14 +259,17 @@ struct cw_channel {
 struct cw_skimmer {
     /* DSP frontend tables and buffers */
     float win_half[CW_SKIMMER_FFT_N / 2 + 1];
+    float resamp_coeff_rev[CW_RESAMP_PHASES][CW_RESAMP_TAPS];
+    uint16_t bitrev[CW_SKIMMER_FFT_N / 2];
     float ring[CW_SKIMMER_FFT_N];
     float resamp_hist[CW_RESAMP_TAPS];
     float spec_hist[CW_SKIMMER_HIST_LEN][CW_SKIMMER_N_BINS];
+    float spec_med[CW_SKIMMER_HIST_LEN];
     float avg_spec[CW_SKIMMER_N_BINS];
     float peak_ratio[CW_SKIMMER_N_BINS];
     uint8_t detected[CW_SKIMMER_N_BINS];
     uint8_t birdie_mask[CW_SKIMMER_N_BINS];
-    /* Shared WFST step scratch to avoid duplicating 3 KiB x 8 per channel */
+    /* Shared WFST step scratch to avoid duplicating 3 KiB x 4 per channel */
     float wfst_tmp_sc[CW_WFST_CHAR_NODES];
     uint8_t wfst_tmp_len[CW_WFST_CHAR_NODES];
 
