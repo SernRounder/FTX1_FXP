@@ -24,6 +24,10 @@
     {"name": "fat_remove", "address": "0x6046C080", "bytes": "70402de90050a0e1702b00eb"},
     {"name": "fat_mkdir", "address": "0x60474C24", "bytes": "70402de90050a0e1870800eb"},
     {"name": "scope_cb_60461394", "address": "0x60461394", "bytes": "0010a0e1c0019fe5e27d01ea"},
-    {"name": "uart_tx_604c1a1c", "address": "0x604C1A1C", "bytes": "70402de90050a0e154409fe5"}
+    {"name": "uart_tx_604c1a1c", "address": "0x604C1A1C", "bytes": "70402de90050a0e154409fe5"},
+    {"name": "fat_fopen", "address": "0x6046995C", "bytes": "70402de90150a0e10060a0e1"},
+    {"name": "fat_fclose", "address": "0x60469E90", "bytes": "70402de90050a0e1ec3300eb"},
+    {"name": "fat_fseek", "address": "0x6046B5F0", "bytes": "f0412de90250a0e10160a0e1"},
+    {"name": "time_us", "address": "0x6041669C", "bytes": "70002de940419fe538119fe5"}
   ]
 }

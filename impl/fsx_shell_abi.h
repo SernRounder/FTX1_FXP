@@ -284,6 +284,8 @@ typedef struct {
     uint32_t (*get_radio_update_ms)(void);
     uint32_t (*get_radio_live_valid)(void);
     int32_t  (*sd_rmdir)(const char *path);
+    void     (*heartbeat_tick)(void);
+    int32_t  (*sd_move)(const char *old_path, const char *new_path);
 } fsx_shell_host_t;
 
 typedef struct {
@@ -311,6 +313,7 @@ typedef struct {
     void (*draw_text_aa)(uint32_t fb, int32_t x, int32_t y,
                          const char *utf8, uint16_t color, uint32_t size_id);
     uint32_t (*measure_text_aa)(const char *utf8, uint32_t size_id);
+    void (*cancel_io)(void);
 } fsx_shell_service_t;
 
 fsx_shell_service_t *fsx_v3_get_shell_service(const fsx_shell_host_t *host);

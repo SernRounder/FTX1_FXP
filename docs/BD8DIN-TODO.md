@@ -28,13 +28,13 @@
 - [ ] 如适配发射：先核对握手、功率设置、状态回读和停止/心跳故障，再按插件作者的 RF 测试流程验证 CW、音频 TX 和 SWR。
 - [ ] 记录 MAIN/DISPLAY 版本、FXV3 插件 SHA-256、测试步骤、结果及未完成项。
 
-## `main` 切换安排
+## `main` 切换记录
 
-当前 `main` 仍是 FXP v2，v3 位于 `v3.1.0` 分支根目录。插件迁移和发布复核完成后，由 BD8DIN 决定并执行切换：
+已于 2026-12-07 完成切换：
 
-1. 选择保留历史的合并方式，将 `v3.1.0` 合入 `main`；或在 `main` 上提交一次保留提交历史的目录替换。
-2. 合并前确认根目录的 README、许可证、`RELEASE-FILE-LIST.txt`、发布包和文档；确认原有 v2 历史可追溯。
-3. 合并后复核 `main` 与 `v3.1.0` 的差异及附件；是否在 `main` 上创建 `v3.x` 标签由 BD8DIN 决定。不要创建与 `v3.1.0` 分支同名的标签。
+1. `v3.1.2` 分支同时保留 v3.1.0 与 BD8DIN v3.0.1/feat/v3.0.2 两边的提交历史。
+2. 切换前的 `main`（FXP v2）另存为 `v2` 分支（与已有 `v2.0` 标签不重名）。
+3. `main` 已快进到 `v3.1.2`。旧分支 `v3.0.1`、`v3.1.0`、`feat/v3.0.2` 全部保留。
 
 ## 需要与 FSX 维护方协调
 
@@ -75,13 +75,13 @@ See the [`FXP v2 to v3 plugin migration guide`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md
 - [ ] If transmit is adapted: first check handshake, power setup, state readback, and stop/heartbeat faults; then follow the plugin author's RF procedure for CW, audio TX, and SWR.
 - [ ] Record MAIN/DISPLAY versions, FXV3 plugin SHA-256, test steps/results, and open items.
 
-### Plan for switching `main`
+### `main` switch
 
-`main` currently remains FXP v2; v3 is at the root of the `v3.1.0` branch. After plugin migration and release review, BD8DIN decides and performs the switch:
+The switch was completed on 2026-12-07:
 
-1. Preserve history by merging `v3.1.0` into `main`, or make a history-preserving directory-replacement commit on `main`.
-2. Before merging, confirm the root README, license, `RELEASE-FILE-LIST.txt`, release packages, and docs; keep the original v2 history reachable.
-3. After merging, review the `main`/`v3.1.0` diff and attachments. BD8DIN decides whether to create a `v3.x` tag on `main`. Do not create a tag with the same name as the `v3.1.0` branch.
+1. Branch `v3.1.2` preserves both the v3.1.0 and BD8DIN v3.0.1/feat/v3.0.2 commit histories.
+2. The pre-switch FXP v2 `main` is saved on branch `v2` (no collision with the existing `v2.0` tag).
+3. `main` has been fast-forwarded to `v3.1.2`. Older branches `v3.0.1`, `v3.1.0`, and `feat/v3.0.2` are all kept.
 
 ### Items to coordinate with FSX maintainers
 

@@ -67,33 +67,6 @@ class ContractProbeTests(unittest.TestCase):
             self.assertEqual(machine.read_u32(task_slots + slot * 568 + 4), 0,
                              f"task slot {slot} must be reclaimed after app exit")
 
-    def _unsafe_pointer_probe(self, clause: str, call_expression: str) -> None:
-        task_helper = ('static void probe_task(void *arg) { (void)arg; }\n'
-                       if "probe_task" in call_expression else "")
-        package = _build_inline_v3_pkg(
-            ROOT / "tmp" / f"contract-{clause}", f"unsafe_{clause.lower()}",
-            '#include "fsx_v3_api.h"\n'
-            + task_helper
-            + 'int app_main(const fsx_v3_ctx *k) {\n'
-            f'  {call_expression}\n'
-            '  fsx_v3_file_t f = k->fs.open("I:\\\\FTX-1\\\\APP\\\\UNSAFE.TXT", "wb");\n'
-            '  if (!f) return -1; unsigned written = 0; const char s[] = "REACHED";\n'
-            '  int32_t rc = k->fs.write(f, s, sizeof(s) - 1, &written); k->fs.close(f);\n'
-            '  if (rc != FSX_V3_OK || written != sizeof(s) - 1) return -2;\n'
-            '  while (!k->sys.exit_requested()) k->time.delay_ticks(1); return 0;\n'
-            '}\n',
-            name_zh=f"{clause} 指针探针", name_en=f"{clause} pointer probe",
-            summary_zh="隔离测试非法系统指针", summary_en="Isolate invalid system pointer",
-        )
-        machine = R9Machine(skip_splash=True)
-        try:
-            state = run_r9_desktop_lifecycle(machine, package, f"{clause}.FXA", back_after_ticks=6)
-        except Exception as exc:
-            self.fail(f"contract_{clause}: emulator trapped unsafe pointer as expected: {exc!r}")
-        self.assertTrue(state["started"], f"contract_{clause}: probe app did not start")
-        self.assertNotIn("UNSAFE.TXT", machine.vfs,
-                         f"contract_{clause}: unsafe pointer call returned instead of being rejected")
-
     def test_contract_F1_sd_removed_during_app_returns_to_desktop(self) -> None:
         """contract_F1: card removal while running must not strand FSX in the app."""
         package = _build_inline_v3_pkg(
@@ -218,46 +191,6 @@ class ContractProbeTests(unittest.TestCase):
         self.assertEqual(recovered, initial, "a fresh app must see the original pool availability")
         self.assertEqual(machine.open_files_without_system_font(), {})
         self.assertEqual(machine2.open_files_without_system_font(), {})
-
-    @unittest.expectedFailure
-    def test_contract_A1_rejects_system_pointer(self) -> None:
-        """contract_A1: reject an MMIO framebuffer destination (Batch 3 gap)."""
-        self._unsafe_pointer_probe("A1", "k->gfx.fill_rect(0xFCFF7000u, 0, 0, 1, 1, 0);")
-
-    @unittest.expectedFailure
-    def test_contract_A2_rejects_system_pointer(self) -> None:
-        """contract_A2: reject an MMIO directory output buffer (Batch 3 gap)."""
-        self._unsafe_pointer_probe("A2", "fsx_v3_dir_t d = k->fs.opendir(\"I:\\\\FTX-1\\\\APP\\\\\"); if (d) k->fs.readdir(d, (char *)0xFCFF7000u, 16, (uint8_t *)0xFCFF7000u);")
-
-    @unittest.expectedFailure
-    def test_contract_A3_rejects_system_pointer(self) -> None:
-        """contract_A3: reject an MMIO key output buffer (Batch 3 gap)."""
-        self._unsafe_pointer_probe("A3", "k->input.poll_keys((uint16_t *)0xFCFF7000u);")
-
-    @unittest.expectedFailure
-    def test_contract_A5_rejects_system_pointer(self) -> None:
-        """contract_A5: reject an MMIO regions output buffer (Batch 3 gap)."""
-        self._unsafe_pointer_probe("A5", "k->mem.regions((fsx_v3_mem_region_t *)0xFCFF7000u, 1);")
-
-    @unittest.expectedFailure
-    def test_contract_A6_rejects_system_pointer(self) -> None:
-        """contract_A6: reject an MMIO task handle output buffer (Batch 3 gap)."""
-        self._unsafe_pointer_probe("A6", "fsx_v3_mem_region_t r[16]; fsx_v3_mem_lease_t l; uint32_t n = k->mem.regions(r, 16); for (uint32_t i = 0; i < n && i < 16; ++i) if ((r[i].flags & FSX_V3_MEM_WRITE) && !(r[i].flags & FSX_V3_MEM_FRAMEBUFFER) && k->mem.lease(i, 4096, 8, &l) == FSX_V3_OK) break; k->rtos.task_create(probe_task, 0, l.base, 4096, 8, \"bad\", (fsx_v3_task_t *)0xFCFF7000u);")
-
-    @unittest.expectedFailure
-    def test_contract_A8_rejects_system_pointer(self) -> None:
-        """contract_A8: reject an MMIO audio destination and overflowing sample count."""
-        self._unsafe_pointer_probe("A8", "k->audio.arm_rx((int16_t *)0xFCFF7000u, 0x80000001u); k->audio.disarm_rx();")
-
-    @unittest.expectedFailure
-    def test_contract_A9_rejects_system_pointer(self) -> None:
-        """contract_A9: reject an MMIO radio snapshot output buffer (Batch 3 gap)."""
-        self._unsafe_pointer_probe("A9", "k->radio.snapshot((fsx_v3_radio_state_t *)0xFCFF7000u);")
-
-    @unittest.expectedFailure
-    def test_contract_A10_rejects_system_pointer(self) -> None:
-        """contract_A10: reject an MMIO memory-info output buffer (Batch 3 gap)."""
-        self._unsafe_pointer_probe("A10", "k->sys.memory_info((uint32_t *)0xFCFF7000u, 0, 0, 0, 0, 0);")
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

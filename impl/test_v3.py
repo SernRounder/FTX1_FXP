@@ -143,7 +143,7 @@ class V3FormatTests(unittest.TestCase):
         struct.pack_into("<I", data, 64, zlib.crc32(data[:pack.APP_HEADER_BYTES]) & 0xFFFFFFFF)
         path.write_bytes(data)
         self.assertEqual(pack.inspect_app(path)["min_platform_version"], 0x00030001)
-        for bad_ver in (0x00030101, 0x000E0001, 0x00140000):
+        for bad_ver in (pack.PLATFORM_VERSION + 1, 0x000E0001, 0x00140000):
             data = bytearray(self.valid_app())
             struct.pack_into("<I", data, 24, bad_ver)
             struct.pack_into("<I", data, 64, 0)

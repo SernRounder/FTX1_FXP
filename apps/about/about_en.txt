@@ -22,4 +22,4 @@ Fixed issues
 Exit animation stack overflow; FB2 audio DMA region overlap
 BACK recovery for hard hangs; unified rotating FSX.LOG
 Runtime module CRC validation; corrupt modules blocked before entry
-System files protected from writes; card removal returns I/O error
+Apps must preserve system files; path format checks remain; card removal returns I/O error

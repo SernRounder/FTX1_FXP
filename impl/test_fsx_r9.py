@@ -5205,6 +5205,45 @@ class FSXR9FullTests(unittest.TestCase):
         self.assertEqual(visible_writes, [],
                          "Launcher drawing wrote directly into the visible framebuffer.")
 
+    def test_81_w4b_sub_dial_selects_across_pages_and_press_launches(self) -> None:
+        template = (SD_APP / "FREQHUD.FXA").read_bytes()
+        machine = R9Machine(skip_splash=True)
+        machine.vfs = {"SWAP.BIN": (SD_APP / "SWAP.BIN").read_bytes()}
+        machine.vfs.update({f"APP{i:02d}.FXA": template for i in range(11)})
+        injected = {"value": False}
+        launch_args: list[int] = []
+
+        def stop_at_launch(uc, _address, _size, _user_data) -> None:
+            launch_args.append(uc.reg_read(UC_ARM_REG_R0))
+            uc.emu_stop()
+
+        launch_addr = machine.mod_syms["launch_plugin_with_anim"] & ~1
+        machine.mu.hook_add(UC_HOOK_CODE, stop_at_launch,
+                            begin=launch_addr, end=launch_addr)
+
+        def inject_sub_dial(mach: R9Machine, _count: int) -> None:
+            if injected["value"] or not mach.flip_calls or mach.read_u32(mach.syms["fsx"] + 0x5C) != 11:
+                return
+            mach.mu.mem_write(mach.syms["fsx_enc_accum"] + 4, struct.pack("<i", 9))
+            head_addr = mach.syms["fsx_key_ring_head"]
+            tail_addr = mach.syms["fsx_key_ring_tail"]
+            head = mach.read_u32(head_addr)
+            self.assertEqual(head, mach.read_u32(tail_addr), "The desktop key queue must be drained before injection.")
+            ring_addr = mach.syms["fsx_key_ring"] + (head & 15) * 4
+            mach.mu.mem_write(ring_addr, struct.pack("<HBB", 0x0320, 1, 0))
+            mach.write_u32(head_addr, head + 1)
+            injected["value"] = True
+
+        machine.on_delay_cb = inject_sub_dial
+        machine.max_delays = 80
+        machine.run_from_root_hook(max_ticks=56)
+        self.assertTrue(injected["value"], "The SUB DIAL selection event was not injected.")
+        self.assertEqual(machine.read_u32(machine.mod_syms["g_selected_idx"]), 9,
+                         "SUB DIAL delta must select app 10 across the page boundary.")
+        self.assertEqual(machine.read_u32(machine.syms["fsx"] + 0x68), 1,
+                         "SUB DIAL selection must switch to the selected app's page.")
+        self.assertEqual(launch_args, [9], "SUB DIAL press must launch the selected app.")
+
     def test_77_u4_background_icon_refill_changes_only_its_grid_cell(self) -> None:
         machine, _before, frames, visible_writes = self._u4_page_trace(
             11, 1, warm_secondary=False, stop_after_frames=2)
@@ -5556,6 +5595,17 @@ int app_main(const fsx_v3_ctx *k) {
         machine.mu.mem_write(site, b"\x00\xBF\x00\xBF")
         self.assertEqual(bytes(machine.mu.mem_read(site, 4)), b"\x00\xBF\x00\xBF",
                          "The isolated launch image did not receive the NOP mutation.")
+        recover_start = machine.mod_syms["finish_plugin_exit_recover"] & ~1
+        recover_end = machine.mod_syms["icon_page_has_pending"] & ~1
+        recover_body = bytes(machine.mu.mem_read(recover_start, recover_end - recover_start))
+        recover_matches = [insn.address for insn in decoder.disasm(recover_body, recover_start)
+                           if insn.id == ARM_INS_BL and (insn.operands[0].imm & ~1) == target]
+        self.assertEqual(len(recover_matches), 1,
+                         "The app-return cleanup must contain one secondary invalidation call.")
+        recover_site = recover_matches[0]
+        machine.mu.mem_write(recover_site, b"\x00\xBF\x00\xBF")
+        self.assertEqual(bytes(machine.mu.mem_read(recover_site, 4)), b"\x00\xBF\x00\xBF",
+                         "The isolated app-return image did not receive the NOP mutation.")
         return site
 
     def _t6_run_launch_scenario(self, app_count: int, *, mutate: bool) -> tuple[R9Machine, dict[str, object]]:

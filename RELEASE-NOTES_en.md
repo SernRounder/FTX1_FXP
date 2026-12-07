@@ -1,16 +1,23 @@
-# Release Notes: FSX v3.1.0
+# Release Notes: FSX v3.1.2
 
-This release is built on **BD8DIN v3.0.1** and merges FSX platform fixes together with the publicized offline verification suite. The platform version is updated to `FSX_V3_PLATFORM_VERSION = 0x00030100` (`FSX v3.1.0`) while keeping the application and module **ABI unchanged at `0x0301`**. Existing apps and plugins built with `min_platform_version = 0x00030001` (including CW, FT8, FT4, and JS8) **run without recompilation**.
+v3.1.2 merges FSX v3.1.0 with **BD8DIN v3.0.2**, including upstream firmware, RTOS, UART, SUB DIAL desktop, FT8/FT4/JS8, and CW Skimmer updates. The platform is `FSX_V3_PLATFORM_VERSION = 0x00030102` (`FSX v3.1.2`); the application and module **ABI remains `0x0301`**, and the default minimum compatible platform remains `0x00030001`. The first `0x2B40` DISPLAY bytes remain unchanged, with all 23 patch sites retained.
 
-## 1. Highlights and merged platform fixes
+## v3.1.2 merge and user decisions
+
+- **BD8DIN v3.0.2 integration:** the launcher supports SUB DIAL selection across pages and press-to-launch; the merge includes RTOS waiter, 12 kHz resampling, screenshot/UART, and NORTi stack-alignment fixes, plus the updated FT8 decoder and dual-frame CW Skimmer. The MAIN `PB` CAT interceptor is removed.
+- **Plugin guards removed per the user's decision:** plugin file writes are no longer denied by protected system-path rules, and non-null pointer address ranges, mappings, permissions, or reserved regions are not checked. String termination/length, path drive/root/format/length, null-pointer, and zero-length checks remain. Callers must provide accessible buffers and preserve UI, SWAP, and other system resources. Tasks may use caller-managed B0 static stacks without `mem.lease()`; the platform does not validate entry-point ranges.
+- **v3.1.0 on-radio fixes retained:** tiered BACK recovery and TX-only stop, 30 s TX lease cap, `get_live_state()` / `valid_mask`, sync-waiter wakeup on exit, font/icon recovery, `stat`/`rename`/`move`/`rmdir`/idempotent `mkdir` semantics, ROM-signature safe degradation, and ABI offsets.
+- **Verification and delivery:** the public regression registry removes assertions that only enforced the retired guards while retaining unrelated filesystem and memory/boot assertions. `release/` excludes test apps; the separate HIL tree carries test apps and BD8DIN plugins. The four SFL hashes are locked in `tools/build_release.py` and release checksums are in `release/SHA256SUMS.txt`; each removed guard assertion is listed in the v3.1.2 merge commit message.
+
+## Historical: v3.1.0 platform fixes
 
 - **Built on BD8DIN v3.0.1:** includes the 800-bin RSPI2 `scope` ring, unified ASCII CAT RPC via the MAIN C4 gateway, 2 concurrent open files (`FONT.FXF` lazy suspend), 2.0 s BACK grace and `set_back_mode`, key passthrough and `beep`, 3-point NORTi VFPv3-D32/NEON task context switching, 4-slot generational RTOS sync primitives, UTC timezone-offset fix, and UART/encoder stability fixes.
 - **On-radio filesystem fixes:** unifies path normalization (`I:\...`); `fs.stat()` reads RAM `FILE* + 0x2C` size for open files; `fs.rename()` dispatches same-dir `FAT_RENAME` (leaf name) and cross-dir `FAT_MOVE` (`0x60473914`); `fs.remove()` refuses open files and removes empty directories (`0x6046BF0C`); `fs.mkdir()` returns `FSX_V3_OK` without a deny log on already-existing protected directories such as `I:\FTX-1\APP`.
 - **Exit resource recovery:** suspends `UI/FONT.FXF` at both module exit and shell teardown (`suspend_file()`) and runs `desktop_recover_resources()` before returning to the desktop so system fonts and page icons stay intact.
-- **Protected paths, tiered BACK, and transmit safety:** enforces protected-path checks across all 5 mutating `fs` operations; BACK stops controlled TX/CW/SWR without closing the RX audio ring; long BACK keeps tiered recovery (healthy apps return without rebooting; hard-hung apps reboot; orphan long press ignored); `tx.start()` clamps leases to 30 s in both the API wrapper and `fsx_tx`; removes fabricated `get_state_ex()` defaults and adds `radio.get_live_state()`; wakes blocked sync waiters before task join; verifies NORTi/FAT ROM prologues with safe degradation on mismatch.
+- **Historical v3.1.0 path policy (write protection removed in v3.1.2):** BACK stops controlled TX/CW/SWR without closing the RX audio ring; long BACK keeps tiered recovery (healthy apps return without rebooting; hard-hung apps reboot; orphan long press ignored); `tx.start()` clamps leases to 30 s in both the API wrapper and `fsx_tx`; removes fabricated `get_state_ex()` defaults and adds `radio.get_live_state()`; wakes blocked sync waiters before task join; verifies NORTi/FAT ROM prologues with safe degradation on mismatch.
 - **Publicized test suite:** publishes the portable offline simulation suite, contract probes, 48 fault mutations, and reproducible release pipeline (`impl/verify_pipeline.py`, `impl/mutation_checks.py`, `docs/TESTING_en.md`).
 
-## 2. Upstream BD8DIN v3.0.1 changes (carried into v3.1.0)
+## Historical: original BD8DIN v3.0.1 changes (first carried into v3.1.0)
 
 - **RF spectrum capture ring (`ctx->scope`, `FSX_V3_CAP_SCOPE` bit 17):** hooks DISPLAY RSPI2 spectrum transfers (`0x6044500C`) to provide a 4-slot 800-bin ring (`rx_enable`/`rx_read`/`stream_info`) inside the reserved `AD` area, fast-pathing directly to stock code when disabled and stopping automatically on app exit or emergency stop.
 - **Unified ASCII CAT RPC & radio-state fixes (`ctx->radio.cat_rpc`, `FSX_V3_CAP_CAT_RPC` bit 18):**
@@ -36,7 +43,7 @@ This release is built on **BD8DIN v3.0.1** and merges FSX platform fixes togethe
   - **CW Skimmer (`CW.ftx1app`):** bilingual FSX v3.0.1 UI with dual RF+AF waterfalls, multi-channel decoding, hardware CW keying, and audio TX.
   - **FT8 / FT4 / JS8 (`FT8.ftx1app`, `FT4.ftx1app`, `JS8.ftx1app`):** migrated to ABI `0x0301` with bilingual UI, CAT RPC, and guarded audio-ring/TX leases; JS8 Normal dictionary pages are generated by `apps/ft8/build_js8_dictionary.py` into `FTX-1/APP/DATA/js8/JSC/00.BIN..FF.BIN`.
 
-## 3. Integration & release-engineering details
+## Historical: v3.1.0 integration & release-engineering details
 
 - **FXP MAIN C4 relocation:** places the incremental FXP MAIN C4 segment inside `0xFFF7C880..0xFFF7D4E4` (1,264 B written at `0xFFF7C880–0xFFF7CD6F`), strictly after `mic-func-cjk` (`0xFFF7C600..0xFFF7C869`) with zero overlap, preserving all Chinese MAIN recipes and locking all four release SFL SHA-256 hashes in `tools/build_release.py`.
 - **Bilingual firmware & core app rebuild:** rebuilds zh/en `FSX.ftx1sys` and the 10 built-in platform `.ftx1app` packages in `release/{zh,en}/FTX-1/`.

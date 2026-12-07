@@ -1,6 +1,6 @@
 # FSX v3 测试与验证指南
 
-本文档说明 FSX v3.1.0 仓库的离线测试分层、依赖环境、可移植环境变量、完整流水线与单项测试运行方式、变异检查机制，以及新增测试的规范。
+本文档说明 FSX v3.1.2 仓库的离线测试分层、依赖环境、可移植环境变量、完整流水线与单项测试运行方式、变异检查机制，以及新增测试的规范。
 
 ---
 
@@ -10,7 +10,7 @@
 
 | 分层 | 入口 / 用例来源 | 验证内容 | 放行范围 |
 |---|---|---|---|
-| **platform** | `impl/run_tests.py platform`、`impl/contract_checks/*.py`、`impl/mutation_checks.py` | 固件构建、空间与 ABI 边界、23 处补丁点与双向反汇编解码、前 `0x2B40` 字节不变、SWAP/B1/FB2/AD 内存隔离、BACK 分级退出与停发、2 并发文件与统一 FAT 语义（`stat`/`rename`/`remove`/`rmdir`/`mkdir`）、退出字体/图标恢复、受保护路径拦截、RTOS 同步与唤醒、ROM 签名安全降级、TX 状态机与 30 s 租约钳位、48 项故障变异 | 触及固件、启动、SWAP、安全隔离或发射路径时的必过门槛 |
+| **platform** | `impl/run_tests.py platform`、`impl/contract_checks/*.py`、`impl/mutation_checks.py` | 固件构建、空间与 ABI 边界、23 处补丁点与双向反汇编解码、前 `0x2B40` 字节不变、SWAP/B1/FB2/AD 内存隔离、BACK 分级退出与停发、2 并发文件与统一 FAT 语义（`stat`/`rename`/`remove`/`rmdir`/`mkdir`）、路径归一/格式/长度检查与 UI 写入回归、退出字体/图标恢复、RTOS 同步与唤醒、ROM 签名安全降级、TX 状态机与 30 s 租约钳位、故障变异 | 触及固件、启动、SWAP、安全隔离或发射路径时的必过门槛 |
 | **apps** | `impl/run_tests.py apps`、`apps/test_probe_unicorn.py`、`apps/ft8/test_ft8_v3_host.py` | 内置应用（DEMO/DEMO3/CUBE3D/FREQHUD/SYSINFO/AUDIOCAP/DMRDIAG/TOUCHCAL/VFPBENCH）、`PROBE`、实机测试应用（含 `RATEPROBE` 文件写入与实时基准）及第三方/移植应用容器与离线仿真 | 应用层与 UI 改动回归 |
 | **实机（HIL）** | 实机刷写与面板/按键/RF 测试 | 真实电台 LCD 时序、触摸校准、音频 DMA 真实采样率、UART E8/F8 物理波特率与链路握手、RSPI2 频谱流、发射链路与看门狗恢复 | 离线仿真不能替代的实机确认项 |
 
@@ -110,14 +110,16 @@ bash -c 'ulimit -v 16000000; python3 impl/contract_checks/b2a/verify_b2a.py'
 
 `mutation_checks.py` 用于验证测试断言本身没有“走过场”。对每项条目：
 1. 若属于工具链/测试桩变异（harness mutation），在内存中注入单点故障（如损坏恢复寄存器、泄漏 `.ftx1app` 句柄、模拟向可见帧缓冲绘制）；
-2. 若属于固件变异（`FIRMWARE_MUTATIONS`），复制一份隔离工作树，在其中注入单点源码退化（如删除保护路径检查、在 `get_state_ex()` 恢复 `cw_pitch=900` / `filter=2400` 伪造默认值、跳过退出时 `suspend_file()` 与 `desktop_recover_resources()`、恢复对已存在受保护目录 `mkdir` 的拒绝、去掉 `release_all_sync_waiters()` 唤醒、取消 30 s TX 租约钳位），重新编译 SFL；
+2. 若属于固件变异（`FIRMWARE_MUTATIONS`），复制一份隔离工作树，在其中注入单点源码退化（如在 `get_state_ex()` 恢复 `cw_pitch=900` / `filter=2400` 伪造默认值、跳过退出时 `suspend_file()` 与 `desktop_recover_resources()`、破坏已存在目录 `mkdir` 的幂等行为、去掉 `release_all_sync_waiters()` 唤醒、取消 30 s TX 租约钳位），重新编译 SFL；
 3. 运行对应的目标测试用例，并**断言该用例必然失败且输出匹配的错误信息**。只有故障成功注入且被目标测试抓到，`MUTATION_RESULT` 的 `caught` 才为 `true`。
 
 主要新增测试与变异条目：
-- `test_min_platform_v301_package_accepted_on_v310_platform`（`platform`）：验证 `min_platform=0x00030001`（及 `0x00030000`）旧应用包在 `0x00030100` 平台无需重编译即可通过装载与运行。
+- `test_min_platform_v301_package_accepted_on_v312_platform`（`platform`）：验证 `min_platform=0x00030001`（及 `0x00030000`）旧应用包在 `0x00030102` 平台无需重编译即可通过装载与运行。
 - `test_v31_v31test_files_page_sequence_and_normalization`（`platform`）：完整重演 `V31TEST` 文件页操作顺序与大小写/分隔符规范化、跨目录移动及空目录删除。
 - `test_v31_exit_without_close_recovers_font_and_icons`（`platform`）+ `w2d-exit-resource-recovery` 变异：验证遗留打开文件及未缓存字形读取后退出可正常回收句柄并恢复桌面字库与图标。
-- `test_w2e_mkdir_existing_protected_dir_succeeds_without_log`（`platform`）+ `w2e-mkdir-existing-protected` 变异：验证对已存在的 `I:\FTX-1\APP` 等目录执行 `mkdir` 返回 `FSX_V3_OK` 且不写 `deny write` 日志，同时仍拒绝不存在的受保护目录及受保护文件。
+- `test_contract_A2_path_normalization_and_ui_write`（`platform`）：验证 UI 文件可写、SWAP 可读及超长路径仍被拒绝；平台不拦截系统路径写入。
+- `test_w2e_mkdir_existing_dir_is_idempotent`（`platform`）+ `w2e-mkdir-existing` 变异：验证对已存在目录执行 `mkdir` 返回 `FSX_V3_OK` 且不写拒绝日志。
+- `test_81_w4b_sub_dial_selects_across_pages_and_press_launches`（`platform`）：验证 SUB DIAL 可跨页选择应用，按压启动当前选中项。
 - `test_rateprobe_writes_csv_and_shows_write_error`（`apps`）：验证 `RATEPROBE` 将含实时参考基准的 CSV/日志写入 `DATA\RATEPROBE\`，并在 `mkdir`/写入失败时如实报错。
 - `w2c-fake-defaults` 变异：验证 `get_state_ex()` 伪造默认值回归会被 `verify_v31.py` 捕获。
 

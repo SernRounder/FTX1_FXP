@@ -509,6 +509,11 @@ int app_main(const fsx_v3_ctx *k) {
         called_reset = {"count": 0}
         def _on_bad_reset(uc, _a, _s, _u) -> None:
             called_reset["count"] += 1
+            # The deliberately bypassed-guard mutation reaches the ROM reset.
+            # Model its hardware side effect so leave_mode can finish draining.
+            uc.mem_write(0x607C02BD, b"\x00")
+            uc.mem_write(0x607C02BF, b"\x00")
+            uc.mem_write(0x607C02C4, b"\x00")
             uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
 
         machine.mu.hook_add(UC_HOOK_CODE, _on_bad_reset,

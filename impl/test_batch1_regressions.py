@@ -35,16 +35,16 @@ class Batch1RegressionTests(unittest.TestCase):
         """contract_V5: require identical SFL hashes from identical build inputs."""
         self._run("verify_05_reproducible_build.py")
 
-    def test_contract_V1_platform_version_is_v20(self) -> None:
-        """contract_V1: require v3.1.0 (0x00030100) platform version in package and runtime metadata."""
+    def test_contract_V1_platform_version_is_v312(self) -> None:
+        """contract_V1: require v3.1.2 (0x00030102) in package and runtime metadata."""
         self._run("verify_06_version_v20.py")
 
     def _run_b15(self, script: str) -> None:
         runpy.run_path(str(VERIFY_B15 / script), run_name="__main__")
 
-    def test_contract_A2_protected_system_files_reject_write(self) -> None:
-        """contract_A2: protect system files from app write opens."""
-        self._run_b15("verify_a2_fs_open_protect.py")
+    def test_contract_A2_path_normalization_and_ui_write(self) -> None:
+        """contract_A2: allow UI writes while retaining normalized path length checks."""
+        self._run_b15("verify_a2_path_normalization.py")
 
     def test_contract_A8_audio_null_and_overflow_are_rejected(self) -> None:
         """contract_A8: reject NULL capture buffers and sample-size overflow."""

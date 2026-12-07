@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 WORK = ROOT.parent
-os.environ["TMPDIR"] = str(WORK / "tmp")
+os.environ["TMPDIR"] = str(Path(os.environ.get("FSX_TASK_TMPDIR", WORK / "tmp")).resolve())
 sys.path.insert(0, str(WORK / "impl"))
 
 import numpy as np  # type: ignore

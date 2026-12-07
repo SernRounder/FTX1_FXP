@@ -68,10 +68,6 @@ TARGETS = {
         "test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit",
         "disable checked task-service compatibility in an isolated firmware copy",
     ),
-    "contract-b15-a2": (
-        "test_batch1_regressions.Batch1RegressionTests.test_contract_A2_protected_system_files_reject_write",
-        "disable protected-file write rejection in an isolated firmware copy",
-    ),
     "contract-b15-a8": (
         "test_batch1_regressions.Batch1RegressionTests.test_contract_A8_audio_null_and_overflow_are_rejected",
         "remove the NULL audio-buffer guard in an isolated firmware copy",
@@ -156,9 +152,9 @@ TARGETS = {
         "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_exit_without_close_recovers_font_and_icons",
         "skip suspend_file and desktop_recover_resources on app exit",
     ),
-    "w2e-mkdir-existing-protected": (
-        "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_protected_dir_succeeds_without_log",
-        "restore protected-directory rejection in api_fs_mkdir even when the directory already exists",
+    "w2e-mkdir-existing": (
+        "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_dir_is_idempotent",
+        "break idempotent mkdir behavior for an already-existing directory",
     ),
     "u2-scan-limit": (
         "test_fsx_r9.FSXR9FullTests.test_63_u2_scan_limits_sorting_and_header_only_reads",
@@ -211,7 +207,7 @@ TARGETS = {
 }
 
 FIRMWARE_MUTATIONS = {
-    "contract-r2-task-signature", "contract-b15-a2", "contract-b15-a8",
+    "contract-r2-task-signature", "contract-b15-a8",
     "contract-b15-f5", "contract-b15-p1",
     "v31-app-return-stop", "v31-back-soft-stop", "v31-sd-pull-stop",
     "v31-shutdown-stop", "v31-return-radio-stop", "v31-module-missing-stop",
@@ -219,7 +215,7 @@ FIRMWARE_MUTATIONS = {
     "v31a-back-events", "v31a-back-stop-scope", "v31a-back-long-not-delivered",
     "v31a-radio-unknown-zero", "v31a-lease-cap",
     "v31b-sync-exit-wakeup", "w2a-rom-sig-guard", "w2c-fake-defaults",
-    "w2d-exit-resource-recovery", "w2e-mkdir-existing-protected",
+    "w2d-exit-resource-recovery", "w2e-mkdir-existing",
     "u2-scan-limit", "u2-icon-chunk", "u2-launch-last", "u2-case-sort-sensitive",
     "u3-page-roundtrip", "u3-blank-placeholder", "u3-app-handoff", "u3-secondary-refill",
     "u4-secondary-present", "u4-fast-dial", "u4-full-icon-redraw",
@@ -231,7 +227,7 @@ EXPECTED_ASSERTIONS = {
     "swap-byte": "self.assertEqual(bytes(m.mu.mem_read(B0_START, B0_SIZE)), p_b0)",
     "nor-write": "DMRDIAG must never issue NOR erase/write services",
     "ram-write": "FSX wrote outside SWAP-covered regions:",
-    "app-file-leak": "'FSX00001.BMP' not found in {}",
+    "app-file-leak": "v3 app return leaked a filesystem handle",
     "demo3-screenshot-deadlock": "Deadlock: twai_sem",
     "v3-sem-leak": "platform must retain its single resource-lock semaphore across FSX re-entry",
     "freqhud-visible-draw": "directly to visible FB before flip",
@@ -524,11 +520,6 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
         _replace_once(module,
                       "return v3_equal((const volatile uint8_t *)(uintptr_t)(V3_NORTI_BASE + V3_ROM_CREATE), create_sig) &&",
                       "return 0u && v3_equal((const volatile uint8_t *)(uintptr_t)(V3_NORTI_BASE + V3_ROM_CREATE), create_sig) &&")
-    elif name == "contract-b15-a2":
-        _replace_once(module,
-                      "v3_is_protected_system_path(win_path) || v3_is_protected_mutation_path(win_path)",
-                      "(v3_is_protected_system_path(win_path) && 0u) || "
-                      "(v3_is_protected_mutation_path(win_path) && 0u)")
     elif name == "contract-b15-a8":
         _replace_once(fsx, "if (!dst_buf || max_samples == 0u || max_samples > 0x7FFFFFFFu ||",
                       "if (max_samples == 0u || max_samples > 0x7FFFFFFFu ||")
@@ -568,11 +559,13 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
                           "            if (code == KEY_BACK && (fsx_key_passthrough_mask & (1u << 10u)) == 0u) {")
         elif name == "v31a-rtos-flag-reuse":
             _replace_once(module,
-                          "(void)rom_clr_flg((uint32_t)g_flgs[index].flgid, 0u);\n    if (init_ptn != 0u)",
+                          "(void)rom_clr_flg((uint32_t)flgid, 0u);\n    if (init_ptn != 0u)",
                           "(void)0;\n    if (init_ptn != 0u)")
             _replace_once(module,
-                          "    (void)rom_clr_flg((uint32_t)g_flgs[i].flgid, 0u);\n    resource_unlock();",
-                          "    (void)0;\n    resource_unlock();")
+                          "        if (g_flgs[(uint32_t)slot].waiters == 0u)\n"
+                          "            (void)rom_clr_flg((uint32_t)flgid, 0u);",
+                          "        if (g_flgs[(uint32_t)slot].waiters == 0u)\n"
+                          "            (void)0;")
         elif name == "v31a-back-events":
             _replace_once(fsx, "fsx_back_mode = (mode != 0u) ? 1u : 0u;",
                           "fsx_back_mode = (mode != 0u) ? 0u : 0u;")
@@ -606,8 +599,8 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
                       "static void release_all_sync_waiters(void)\n{\n    if (1 || !g_rom_sync_ok)\n        return;")
     elif name == "w2a-rom-sig-guard":
         _replace_once(copy_root / "impl" / "fsx_tx.c",
-                      "if (rom_sig_match(STOCK_UART_TX_RESET, uart_tx_reset_sig))",
-                      "if (1 || rom_sig_match(STOCK_UART_TX_RESET, uart_tx_reset_sig))")
+                      '        "bl fsx_rom_sig_equal\\n"',
+                      '        "movs r0, #1\\n"')
     elif name == "w2c-fake-defaults":
         _replace_once(module,
                       "    out->my_grid[0] = '\\0';\n",
@@ -626,7 +619,7 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
         _replace_once(copy_root / "impl" / "fsx_v3_module.c",
                       "(void)fsx_v3_font_suspend_file_locked();",
                       "(void)0;")
-    elif name == "w2e-mkdir-existing-protected":
+    elif name == "w2e-mkdir-existing":
         _replace_once(module,
                       "    if (g_legacy && g_legacy->sd_opendir && g_legacy->sd_closedir) {\n"
                       "        void *dp = g_legacy->sd_opendir(win_path);\n"
@@ -758,7 +751,6 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
     output = proc.stdout
     expected = {
         "contract-r2-task-signature": "probe did not start",
-        "contract-b15-a2": "Expected all 12 checks",
         "contract-b15-a8": "api_audiocap_arm(NULL) must return 0",
         "contract-b15-f5": "Pull read must return",
         "contract-b15-p1": "launch rejection must write FSX.LOG",
@@ -780,7 +772,7 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
         "w2a-rom-sig-guard": "mismatched ROM signature must skip STOCK_UART_TX_RESET",
         "w2c-fake-defaults": "Unknown CW pitch must be zero until a valid source is available",
         "w2d-exit-resource-recovery": "desktop exit recovery must reload current page icons synchronously",
-        "w2e-mkdir-existing-protected": "mkdir on already-existing protected dir must return FSX_V3_OK without deny log",
+        "w2e-mkdir-existing": "mkdir on an already-existing directory must return FSX_V3_OK",
         "u2-scan-limit": "U2 cap mismatch for 40 files",
         "u2-icon-chunk": "A slow-card read step exceeded its 512 B frame budget.",
         "u2-launch-last": "The shell launched an app other than sorted entry 40.",

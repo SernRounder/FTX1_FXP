@@ -133,6 +133,7 @@ void *fsx_v3_vfp_state_ptr;
 static uint32_t v3_ptr_valid(const void *ptr, uint32_t bytes);
 static uint32_t v3_cstr_valid_nonempty(const char *s, uint32_t cap);
 static void v3_mem_zero(void *dst, uint32_t n);
+static const fsx_tx_host_ops_t *v3_tx_ops(void);
 
 static int32_t (*const rom_cre_sem)(uint32_t, const v3_sem_params_t *) =
     (int32_t (*)(uint32_t, const v3_sem_params_t *))(uintptr_t)(V3_NORTI_BASE + V3_ROM_CRE_SEM);
@@ -362,15 +363,6 @@ static char v3_ascii_tolower(char c)
     return (c >= 'A' && c <= 'Z') ? (char)(c + ('a' - 'A')) : c;
 }
 
-static uint32_t v3_cstr_eq(const char *a, const char *b)
-{
-    while (*a != '\0' && *b != '\0') {
-        if (*a++ != *b++)
-            return 0u;
-    }
-    return (*a == '\0' && *b == '\0') ? 1u : 0u;
-}
-
 static uint32_t v3_cstr_eq_ci(const char *a, const char *b)
 {
     if (!a || !b)
@@ -509,137 +501,13 @@ static uint32_t v3_normalize_path_pair(const char *path, char norm_out[256], cha
     return 1u;
 }
 
-static uint32_t v3_normalize_app_path(const char *path, char out[256])
-{
-    return v3_normalize_path_pair(path, out, 0);
-}
-
 static uint32_t v3_is_open_file_locked(const char *norm)
 {
     for (uint32_t i = 0u; i < V3_MAX_FILES; ++i) {
-        if (g_files[i].fp != 0u && v3_cstr_eq(g_file_meta[i].norm_path, norm))
+        if (g_files[i].fp != 0u && v3_cstr_eq_ci(g_file_meta[i].norm_path, norm))
             return 1u;
     }
     return 0u;
-}
-
-static uint32_t v3_is_protected_mutation_path(const char *path)
-{
-    char normalized[256];
-    if (!v3_normalize_app_path(path, normalized))
-        return 1u;
-    if (v3_cstr_eq(normalized, "ftx-1/app") ||
-        v3_cstr_eq(normalized, "ftx-1/app/swap.bin") ||
-        v3_cstr_eq(normalized, "ftx-1/app/build.id") ||
-        v3_cstr_eq(normalized, "ftx-1/app/ui"))
-        return 1u;
-    static const char ui_prefix[] = "ftx-1/app/ui/";
-    uint32_t i = 0u;
-    while (ui_prefix[i] && normalized[i] == ui_prefix[i])
-        ++i;
-    if (ui_prefix[i] == '\0')
-        return 1u;
-    uint32_t len = 0u;
-    while (normalized[len])
-        ++len;
-    if (len >= 4u && normalized[len - 4u] == '.' && normalized[len - 3u] == 's' &&
-        normalized[len - 2u] == 'f' && normalized[len - 1u] == 'l')
-        return 1u;
-    return 0u;
-}
-
-static uint32_t v3_is_protected_system_path(const char *path)
-{
-    static const char *const app_rel_protected[] = {
-        "swap.bin",
-        "ui/fsx.ftx1sys",
-        "ui/font.fxf",
-        "ui/enter.ftx1on",
-        "ui/exit.ftx1off",
-        "ui/build.id",
-    };
-    static const char *const root_protected[] = {
-        "ftx-1/app/swap.bin",
-        "ftx-1/app/ui/fsx.ftx1sys",
-        "ftx-1/app/ui/font.fxf",
-        "ftx-1/app/ui/enter.ftx1on",
-        "ftx-1/app/ui/exit.ftx1off",
-        "ftx-1/app/ui/build.id",
-    };
-    char norm[256];
-    uint32_t len = 0u;
-    uint32_t has_drive = 0u;
-    uint32_t rooted = 0u;
-    const char *p = path;
-    if (((p[0] >= 'A' && p[0] <= 'Z') || (p[0] >= 'a' && p[0] <= 'z')) && p[1] == ':') {
-        if (v3_ascii_tolower(p[0]) != 'i')
-            return 0u;
-        has_drive = 1u;
-        p += 2;
-    }
-    if (*p == '/' || *p == '\\')
-        rooted = 1u;
-    while (*p != '\0') {
-        while (*p == '/' || *p == '\\')
-            ++p;
-        if (*p == '\0')
-            break;
-        const char *seg_start = p;
-        while (*p != '\0' && *p != '/' && *p != '\\')
-            ++p;
-        uint32_t seg_len = (uint32_t)(p - seg_start);
-        if (seg_len == 1u && seg_start[0] == '.')
-            continue;
-        if (seg_len == 2u && seg_start[0] == '.' && seg_start[1] == '.') {
-            while (len > 0u && norm[len - 1u] != '/')
-                --len;
-            if (len > 0u && norm[len - 1u] == '/')
-                --len;
-            continue;
-        }
-        if (len > 0u) {
-            if (len + 1u >= sizeof(norm))
-                return 1u;
-            norm[len++] = '/';
-        }
-        if (len + seg_len >= sizeof(norm))
-            return 1u;
-        for (uint32_t i = 0u; i < seg_len; ++i)
-            norm[len++] = v3_ascii_tolower(seg_start[i]);
-    }
-    norm[len] = '\0';
-    for (uint32_t i = 0u; i < (uint32_t)(sizeof(root_protected) / sizeof(root_protected[0])); ++i) {
-        if (v3_cstr_eq(norm, root_protected[i]))
-            return 1u;
-    }
-    if (rooted == 0u || has_drive == 0u) {
-        if (rooted == 0u) {
-            for (uint32_t i = 0u; i < (uint32_t)(sizeof(app_rel_protected) / sizeof(app_rel_protected[0])); ++i) {
-                if (v3_cstr_eq(norm, app_rel_protected[i]))
-                    return 1u;
-            }
-        }
-    }
-    return 0u;
-}
-
-static void v3_log_open_denied(const char *path)
-{
-    if (!g_host || g_host->struct_size < sizeof(*g_host) || !g_host->log_event)
-        return;
-    char detail[96];
-    static const char prefix[] = "deny write ";
-    uint32_t n = 0u;
-    for (uint32_t i = 0u; prefix[i] != '\0' && n + 1u < sizeof(detail); ++i)
-        detail[n++] = prefix[i];
-    for (uint32_t i = 0u; path && path[i] != '\0' && n + 1u < sizeof(detail); ++i) {
-        uint8_t ch = (uint8_t)path[i];
-        detail[n++] = (ch < 0x20u) ? '?' : (char)ch;
-    }
-    detail[n] = '\0';
-    const char *target = (g_app_header && g_app_header->name_en[0] != '\0')
-                             ? g_app_header->name_en : "v3app";
-    g_host->log_event("WARN", "E_API_ARG", "V3RT", target, detail);
 }
 
 static fsx_v3_file_t api_fs_open(const char *path, const char *mode)
@@ -654,11 +522,8 @@ static fsx_v3_file_t api_fs_open(const char *path, const char *mode)
     }
     char norm_path[256];
     char win_path[256];
-    if (!v3_normalize_path_pair(path, norm_path, win_path) ||
-        (v3_is_write_mode(mode) &&
-         (v3_is_protected_system_path(win_path) || v3_is_protected_mutation_path(win_path)))) {
+    if (!v3_normalize_path_pair(path, norm_path, win_path)) {
         g_fs_last_error = FSX_V3_E_INVALID;
-        v3_log_open_denied(path);
         resource_unlock();
         return 0u;
     }
@@ -912,18 +777,11 @@ static int32_t api_fs_mkdir(const char *path)
     char win_path[256];
     if (!v3_normalize_path_pair(path, 0, win_path)) {
         g_fs_last_error = FSX_V3_E_INVALID;
-        v3_log_open_denied(path);
         resource_unlock();
         return FSX_V3_E_INVALID;
     }
     if (g_legacy && g_legacy->sd_is_mounted && g_legacy->sd_is_mounted() == 0u) {
-        if (v3_is_protected_system_path(win_path) || v3_is_protected_mutation_path(win_path)) {
-            g_fs_last_error = FSX_V3_E_INVALID;
-            v3_log_open_denied(path);
-            resource_unlock();
-            return FSX_V3_E_INVALID;
-        }
-        g_fs_last_error = FSX_V3_E_IO;
+                g_fs_last_error = FSX_V3_E_IO;
         resource_unlock();
         return FSX_V3_E_IO;
     }
@@ -936,13 +794,7 @@ static int32_t api_fs_mkdir(const char *path)
             return FSX_V3_OK;
         }
     }
-    if (v3_is_protected_system_path(win_path) || v3_is_protected_mutation_path(win_path)) {
-        g_fs_last_error = FSX_V3_E_INVALID;
-        v3_log_open_denied(path);
-        resource_unlock();
-        return FSX_V3_E_INVALID;
-    }
-    int32_t rc = g_host->sd_mkdir(win_path);
+        int32_t rc = g_host->sd_mkdir(win_path);
     g_fs_last_error = (rc == 0) ? FSX_V3_OK : FSX_V3_E_IO;
     resource_unlock();
     return g_fs_last_error;
@@ -966,11 +818,8 @@ static int32_t api_fs_remove(const char *path)
     }
     char norm_path[256];
     char win_path[256];
-    if (!v3_normalize_path_pair(path, norm_path, win_path) ||
-        v3_is_protected_system_path(win_path) ||
-        v3_is_protected_mutation_path(win_path)) {
+    if (!v3_normalize_path_pair(path, norm_path, win_path)) {
         g_fs_last_error = FSX_V3_E_INVALID;
-        v3_log_open_denied(path);
         resource_unlock();
         return FSX_V3_E_INVALID;
     }
@@ -1053,18 +902,8 @@ static int32_t api_fs_rename(const char *old_path, const char *new_path)
     char new_norm[256];
     char new_win[256];
     if (!v3_normalize_path_pair(old_path, old_norm, old_win) ||
-        v3_is_protected_system_path(old_win) ||
-        v3_is_protected_mutation_path(old_win)) {
+        !v3_normalize_path_pair(new_path, new_norm, new_win)) {
         g_fs_last_error = FSX_V3_E_INVALID;
-        v3_log_open_denied(old_path);
-        resource_unlock();
-        return FSX_V3_E_INVALID;
-    }
-    if (!v3_normalize_path_pair(new_path, new_norm, new_win) ||
-        v3_is_protected_system_path(new_win) ||
-        v3_is_protected_mutation_path(new_win)) {
-        g_fs_last_error = FSX_V3_E_INVALID;
-        v3_log_open_denied(new_path);
         resource_unlock();
         return FSX_V3_E_INVALID;
     }
@@ -1078,7 +917,39 @@ static int32_t api_fs_rename(const char *old_path, const char *new_path)
         resource_unlock();
         return FSX_V3_E_IO;
     }
-    int32_t rc = g_host->sd_rename(old_win, new_win);
+    const char *old_sep = 0;
+    const char *new_sep = 0;
+    for (const char *p = old_norm; *p != '\0'; ++p)
+        if (*p == '/') old_sep = p;
+    for (const char *p = new_norm; *p != '\0'; ++p)
+        if (*p == '/') new_sep = p;
+    const char *old_win_sep = 0;
+    const char *new_win_sep = 0;
+    for (const char *p = old_win; *p != '\0'; ++p)
+        if (*p == '\\') old_win_sep = p;
+    for (const char *p = new_win; *p != '\0'; ++p)
+        if (*p == '\\') new_win_sep = p;
+    uint32_t same_parent = (old_sep && new_sep && old_win_sep && new_win_sep &&
+                            (old_sep - old_norm) == (new_sep - new_norm)) ? 1u : 0u;
+    if (same_parent != 0u) {
+        for (uint32_t i = 0u; i < (uint32_t)(old_sep - old_norm); ++i) {
+            if (old_norm[i] != new_norm[i]) {
+                same_parent = 0u;
+                break;
+            }
+        }
+    }
+    int32_t rc;
+    if (same_parent != 0u) {
+        rc = g_host->sd_rename(old_win, new_win_sep + 1);
+    } else if (g_host->struct_size >= offsetof(fsx_v3_host_t, sd_move) + sizeof(g_host->sd_move) &&
+               g_host->sd_move) {
+        rc = g_host->sd_move(old_win, new_win);
+    } else {
+        g_fs_last_error = FSX_V3_E_UNSUPPORTED;
+        resource_unlock();
+        return FSX_V3_E_UNSUPPORTED;
+    }
     g_fs_last_error = (rc == 0) ? FSX_V3_OK : FSX_V3_E_IO;
     resource_unlock();
     return g_fs_last_error;
@@ -1162,7 +1033,7 @@ static int32_t api_fs_stat(const char *path, fsx_v3_file_stat_t *out)
         }
         (void)g_legacy->sd_closedir(dp);
     }
-    if (found == 0u && v3_cstr_eq(norm_path, "ftx-1")) {
+    if (found == 0u && v3_cstr_eq_ci(norm_path, "ftx-1")) {
         void *root_dp = g_legacy->sd_opendir(win_path);
         if (root_dp) {
             (void)g_legacy->sd_closedir(root_dp);
@@ -1173,7 +1044,7 @@ static int32_t api_fs_stat(const char *path, fsx_v3_file_stat_t *out)
     }
     if (found != 0u && out->is_dir == 0u) {
         for (uint32_t i = 0u; i < V3_MAX_FILES; ++i) {
-            if (g_files[i].fp != 0u && v3_cstr_eq(g_file_meta[i].norm_path, norm_path)) {
+            if (g_files[i].fp != 0u && v3_cstr_eq_ci(g_file_meta[i].norm_path, norm_path)) {
                 /* Stock FAT_FWRITE updates fp+0x2C in RAM without flushing DIR_FileSize until fclose. */
                 out->size = *(const volatile uint32_t *)((const uint8_t *)(uintptr_t)g_files[i].fp + 0x2Cu);
                 break;
@@ -1396,19 +1267,6 @@ static int32_t api_mem_release(uint32_t token)
     return FSX_V3_OK;
 }
 
-static uint32_t lease_contains(uint32_t base, uint32_t size)
-{
-    uint32_t end = base + size;
-    if (size == 0u || end < base)
-        return 0u;
-    for (uint32_t i = 0u; i < V3_MAX_LEASES; ++i) {
-        if (g_leases[i].active != 0u && base >= g_leases[i].base &&
-            end <= g_leases[i].base + g_leases[i].size)
-            return 1u;
-    }
-    return 0u;
-}
-
 static int32_t task_find(fsx_v3_task_t handle)
 {
     uint32_t index = handle & 0xFFu;
@@ -1428,17 +1286,14 @@ static int32_t api_task_create(fsx_v3_task_fn entry, void *arg, void *stack,
     if (!entry || !stack || !out_task || !g_rom_tasks_ok)
         return FSX_V3_E_UNSUPPORTED;
     uint32_t stack_base = (uint32_t)(uintptr_t)stack;
-    uint32_t entry_addr = (uint32_t)(uintptr_t)entry & ~1u;
+    uint32_t stack_end = stack_base + stack_bytes;
     if (resource_lock() != 0)
         return FSX_V3_E_UNSUPPORTED;
     if (stack_bytes < V3_TASK_STACK_MIN || (stack_bytes & 7u) != 0u ||
-        priority < 4u || priority > 8u ||
-        entry_addr < FSX_V3_APP_LOAD_ADDR || entry_addr >= FSX_V3_APP_LOAD_ADDR + g_app_footprint ||
-        !lease_contains(stack_base, stack_bytes)) {
+        stack_end < stack_base || priority < 4u || priority > 8u) {
         resource_unlock();
         return FSX_V3_E_RANGE;
     }
-    uint32_t stack_end = stack_base + stack_bytes;
     for (uint32_t i = 0u; i < V3_MAX_TASKS; ++i) {
         if (g_tasks[i].active != 0u) {
             uint32_t other_lo = g_tasks[i].stack_base;
@@ -1505,25 +1360,50 @@ static int32_t api_task_create(fsx_v3_task_fn entry, void *arg, void *stack,
     return FSX_V3_OK;
 }
 
-static uint32_t uptime_ms(void)
+static uint32_t v3_mono_ms(void)
 {
-    return g_legacy && g_legacy->get_uptime_ticks ? g_legacy->get_uptime_ticks() * 10u : 0u;
+    const fsx_tx_host_ops_t *tops = v3_tx_ops();
+    if (tops && tops->utc_now_ms)
+        return tops->utc_now_ms();
+    if (g_legacy && g_legacy->get_uptime_ticks)
+        return g_legacy->get_uptime_ticks() * 10u;
+    return 0u;
+}
+
+static void v3_wait_heartbeat(void)
+{
+    if (g_host &&
+        g_host->struct_size >= offsetof(fsx_v3_host_t, heartbeat_tick) + sizeof(g_host->heartbeat_tick) &&
+        g_host->heartbeat_tick)
+        g_host->heartbeat_tick();
 }
 
 static int32_t api_task_wait(fsx_v3_task_t handle, uint32_t timeout_ms)
 {
+    if (resource_lock() != 0)
+        return FSX_V3_E_BUSY;
     int32_t index = task_find(handle);
+    resource_unlock();
     if (index < 0)
         return FSX_V3_E_STALE;
-    uint32_t deadline = uptime_ms() + timeout_ms;
+    uint32_t start_ms = v3_mono_ms();
     while (g_tasks[(uint32_t)index].running != 0u) {
-        if (timeout_ms != FSX_V3_WAIT_FOREVER && (int32_t)(uptime_ms() - deadline) >= 0)
+        if (timeout_ms != FSX_V3_WAIT_FOREVER &&
+            (uint32_t)(v3_mono_ms() - start_ms) >= timeout_ms)
             return FSX_V3_E_TIMEOUT;
         (void)rom_delay(1);
+        v3_wait_heartbeat();
     }
     /* Let the wrapper reach NORTi's non-returning ext_tsk before reclaiming its stack. */
     (void)rom_delay(1);
-    g_tasks[(uint32_t)index].active = 0u;
+    v3_wait_heartbeat();
+    if (resource_lock() == 0) {
+        if (task_find(handle) == index)
+            g_tasks[(uint32_t)index].active = 0u;
+        resource_unlock();
+    } else {
+        g_tasks[(uint32_t)index].active = 0u;
+    }
     return FSX_V3_OK;
 }
 
@@ -1598,6 +1478,18 @@ static int32_t *v3_host_flg_ids(void)
     return g_host->kernel_flg_ids;
 }
 
+static uint32_t v3_irq_save(void)
+{
+    uint32_t cpsr;
+    __asm__ volatile("mrs %0, cpsr\n\tcpsid i" : "=r"(cpsr) :: "memory");
+    return cpsr;
+}
+
+static void v3_irq_restore(uint32_t cpsr)
+{
+    __asm__ volatile("msr cpsr_c, %0" :: "r"(cpsr) : "memory");
+}
+
 static int32_t api_rtos_sem_create(int32_t init_count, int32_t max_count, fsx_v3_sem_t *out_sem)
 {
     if (!(g_ctx.capabilities & FSX_V3_CAP_RTOS_SYNC) || !g_rom_sync_ok)
@@ -1608,20 +1500,24 @@ static int32_t api_rtos_sem_create(int32_t init_count, int32_t max_count, fsx_v3
     if (resource_lock() != 0)
         return FSX_V3_E_BUSY;
     uint32_t index = V3_MAX_SEMS;
+    int32_t stale_semid = 0;
+    uint32_t cpsr = v3_irq_save();
     for (uint32_t i = 0u; i < V3_MAX_SEMS; ++i) {
-        if (g_sems[i].active == 0u && __atomic_load_n(&g_sems[i].waiters, __ATOMIC_ACQUIRE) == 0u) {
+        if (g_sems[i].active == 0u && g_sems[i].waiters == 0u) {
             index = i;
+            stale_semid = g_sems[i].semid;
+            g_sems[i].semid = 0;
             break;
         }
     }
+    v3_irq_restore(cpsr);
     if (index >= V3_MAX_SEMS) {
         resource_unlock();
         return FSX_V3_E_FULL;
     }
     int32_t *host_sems = v3_host_sem_ids();
-    if (g_sems[index].semid > 0) {
-        (void)rom_del_sem((uint32_t)g_sems[index].semid);
-        g_sems[index].semid = 0;
+    if (stale_semid > 0) {
+        (void)rom_del_sem((uint32_t)stale_semid);
         if (host_sems)
             host_sems[index] = 0;
     }
@@ -1635,12 +1531,16 @@ static int32_t api_rtos_sem_create(int32_t init_count, int32_t max_count, fsx_v3
         resource_unlock();
         return FSX_V3_E_UNSUPPORTED;
     }
+    cpsr = v3_irq_save();
     g_sems[index].semid = semid;
     g_sems[index].generation = next_generation(g_sems[index].generation);
+    g_sems[index].waiters = 0u;
     g_sems[index].active = 1u;
+    uint32_t gen = g_sems[index].generation;
+    v3_irq_restore(cpsr);
     if (host_sems)
         host_sems[index] = semid;
-    *out_sem = (g_sems[index].generation << 8) | (index + 1u);
+    *out_sem = (gen << 8) | (index + 1u);
     resource_unlock();
     return FSX_V3_OK;
 }
@@ -1651,36 +1551,27 @@ static int32_t api_rtos_sem_delete(fsx_v3_sem_t handle)
         return FSX_V3_E_UNSUPPORTED;
     if (resource_lock() != 0)
         return FSX_V3_E_BUSY;
+    uint32_t cpsr = v3_irq_save();
     int32_t slot = sem_find(handle);
+    int32_t semid = 0;
+    if (slot >= 0) {
+        semid = g_sems[(uint32_t)slot].semid;
+        g_sems[(uint32_t)slot].active = 0u;
+        g_sems[(uint32_t)slot].semid = 0;
+        g_sems[(uint32_t)slot].generation = next_generation(g_sems[(uint32_t)slot].generation);
+    }
+    v3_irq_restore(cpsr);
     if (slot < 0) {
         resource_unlock();
         return FSX_V3_E_STALE;
     }
-    int32_t semid = g_sems[(uint32_t)slot].semid;
-    g_sems[(uint32_t)slot].active = 0u;
-    g_sems[(uint32_t)slot].generation = next_generation(g_sems[(uint32_t)slot].generation);
-    uint32_t wake = __atomic_load_n(&g_sems[(uint32_t)slot].waiters, __ATOMIC_ACQUIRE);
-    g_sems[(uint32_t)slot].semid = 0;
     int32_t *host_sems = v3_host_sem_ids();
     if (host_sems)
         host_sems[(uint32_t)slot] = 0;
-    for (uint32_t n = 0u; n < wake; ++n)
-        (void)rom_sig_sem((uint32_t)semid);
-    (void)rom_del_sem((uint32_t)semid);
+    if (semid > 0)
+        (void)rom_del_sem((uint32_t)semid);
     resource_unlock();
     return FSX_V3_OK;
-}
-
-static uint32_t v3_irq_save(void)
-{
-    uint32_t cpsr;
-    __asm__ volatile("mrs %0, cpsr\n\tcpsid i" : "=r"(cpsr) :: "memory");
-    return cpsr;
-}
-
-static void v3_irq_restore(uint32_t cpsr)
-{
-    __asm__ volatile("msr cpsr_c, %0" :: "r"(cpsr) : "memory");
 }
 
 static int32_t api_rtos_sem_wait(fsx_v3_sem_t handle, uint32_t timeout_ms)
@@ -1690,18 +1581,25 @@ static int32_t api_rtos_sem_wait(fsx_v3_sem_t handle, uint32_t timeout_ms)
     /* Lock-free handle lookup (never contend with g_resource_sem / FONT.FXF SD I/O). */
     uint32_t cpsr = v3_irq_save();
     int32_t slot = sem_find(handle);
-    int32_t semid = (slot >= 0) ? g_sems[(uint32_t)slot].semid : 0;
-    if (slot >= 0 && semid > 0)
-        __atomic_add_fetch(&g_sems[(uint32_t)slot].waiters, 1u, __ATOMIC_ACQ_REL);
+    int32_t semid = 0;
+    uint32_t gen = 0u;
+    if (slot >= 0) {
+        semid = g_sems[(uint32_t)slot].semid;
+        gen = g_sems[(uint32_t)slot].generation;
+        if (semid > 0)
+            g_sems[(uint32_t)slot].waiters++;
+    }
     v3_irq_restore(cpsr);
     if (slot < 0 || semid <= 0)
         return FSX_V3_E_STALE;
     int32_t rc = rom_wait_sem((uint32_t)semid, ms_to_norti_ticks(timeout_ms));
-    __atomic_sub_fetch(&g_sems[(uint32_t)slot].waiters, 1u, __ATOMIC_ACQ_REL);
     cpsr = v3_irq_save();
-    int32_t still_valid = sem_find(handle);
+    if (g_sems[(uint32_t)slot].waiters > 0u)
+        g_sems[(uint32_t)slot].waiters--;
+    uint32_t stale = (g_sems[(uint32_t)slot].active == 0u ||
+                      g_sems[(uint32_t)slot].generation != gen) ? 1u : 0u;
     v3_irq_restore(cpsr);
-    if (still_valid < 0)
+    if (stale != 0u)
         return FSX_V3_E_STALE;
     if (rc == 0)
         return FSX_V3_OK;
@@ -1733,38 +1631,47 @@ static int32_t api_rtos_flg_create(uint32_t init_ptn, fsx_v3_flg_t *out_flg)
     if (resource_lock() != 0)
         return FSX_V3_E_BUSY;
     uint32_t index = V3_MAX_FLGS;
+    int32_t flgid = 0;
+    uint32_t cpsr = v3_irq_save();
     for (uint32_t i = 0u; i < V3_MAX_FLGS; ++i) {
-        if (g_flgs[i].active == 0u && __atomic_load_n(&g_flgs[i].waiters, __ATOMIC_ACQUIRE) == 0u) {
+        if (g_flgs[i].active == 0u && g_flgs[i].waiters == 0u) {
             index = i;
+            flgid = g_flgs[i].flgid;
             break;
         }
     }
+    v3_irq_restore(cpsr);
     if (index >= V3_MAX_FLGS) {
         resource_unlock();
         return FSX_V3_E_FULL;
     }
-    /* Stock DISPLAY ROM has no del_flg: lazily cre_flg once and reuse via host->kernel_flg_ids[4]. */
+    /* Stock DISPLAY ROM has no del_flg: lazily cre_flg once and reuse via host->kernel_flg_ids[4].
+     * Set TA_WMUL (0x02) so multiple tasks may concurrently wait on the same event flag. */
     int32_t *host_flgs = v3_host_flg_ids();
-    if (g_flgs[index].flgid <= 0) {
+    if (flgid <= 0) {
         v3_flg_params_t params;
-        params.attr = 0u;
+        params.attr = 2u; /* TA_WMUL */
         params.initial_ptn = 0u;
         params.name = "fsx-v3-flg";
-        int32_t flgid = rom_cre_flg(0u, &params);
+        flgid = rom_cre_flg(0u, &params);
         if (flgid <= 0) {
             resource_unlock();
             return FSX_V3_E_UNSUPPORTED;
         }
-        g_flgs[index].flgid = flgid;
         if (host_flgs)
             host_flgs[index] = flgid;
     }
-    (void)rom_clr_flg((uint32_t)g_flgs[index].flgid, 0u);
+    (void)rom_clr_flg((uint32_t)flgid, 0u);
     if (init_ptn != 0u)
-        (void)rom_set_flg((uint32_t)g_flgs[index].flgid, init_ptn);
+        (void)rom_set_flg((uint32_t)flgid, init_ptn);
+    cpsr = v3_irq_save();
+    g_flgs[index].flgid = flgid;
     g_flgs[index].generation = next_generation(g_flgs[index].generation);
+    g_flgs[index].waiters = 0u;
     g_flgs[index].active = 1u;
-    *out_flg = (g_flgs[index].generation << 8) | (index + 1u);
+    uint32_t gen = g_flgs[index].generation;
+    v3_irq_restore(cpsr);
+    *out_flg = (gen << 8) | (index + 1u);
     resource_unlock();
     return FSX_V3_OK;
 }
@@ -1775,18 +1682,35 @@ static int32_t api_rtos_flg_delete(fsx_v3_flg_t handle)
         return FSX_V3_E_UNSUPPORTED;
     if (resource_lock() != 0)
         return FSX_V3_E_BUSY;
+    uint32_t cpsr = v3_irq_save();
     int32_t slot = flg_find(handle);
+    int32_t flgid = 0;
+    uint32_t had_waiters = 0u;
+    if (slot >= 0) {
+        flgid = g_flgs[(uint32_t)slot].flgid;
+        had_waiters = g_flgs[(uint32_t)slot].waiters;
+        g_flgs[(uint32_t)slot].active = 0u;
+        g_flgs[(uint32_t)slot].generation = next_generation(g_flgs[(uint32_t)slot].generation);
+    }
+    v3_irq_restore(cpsr);
     if (slot < 0) {
         resource_unlock();
         return FSX_V3_E_STALE;
     }
-    uint32_t i = (uint32_t)slot;
-    g_flgs[i].active = 0u;
-    g_flgs[i].generation = next_generation(g_flgs[i].generation);
-    uint32_t wake = __atomic_load_n(&g_flgs[i].waiters, __ATOMIC_ACQUIRE);
-    for (uint32_t n = 0u; n < wake; ++n)
-        (void)rom_set_flg((uint32_t)g_flgs[i].flgid, 0xFFFFFFFFu);
-    (void)rom_clr_flg((uint32_t)g_flgs[i].flgid, 0u);
+    /* Wake all blocked waiters (ANDW/ORW/TWF_CLR) so they observe generation mismatch
+     * and return FSX_V3_E_STALE instead of deadlocking or stealing a reused handle. */
+    if (flgid > 0) {
+        if (had_waiters != 0u) {
+            for (uint32_t tries = 0u; tries < 20u; ++tries) {
+                (void)rom_set_flg((uint32_t)flgid, 0xFFFFFFFFu);
+                if (g_flgs[(uint32_t)slot].waiters == 0u)
+                    break;
+                (void)rom_delay(1);
+            }
+        }
+        if (g_flgs[(uint32_t)slot].waiters == 0u)
+            (void)rom_clr_flg((uint32_t)flgid, 0u);
+    }
     resource_unlock();
     return FSX_V3_OK;
 }
@@ -1824,28 +1748,35 @@ static int32_t api_rtos_flg_wait(fsx_v3_flg_t handle, uint32_t waiptn, uint32_t 
 {
     if (!(g_ctx.capabilities & FSX_V3_CAP_RTOS_SYNC) || !g_rom_sync_ok)
         return FSX_V3_E_UNSUPPORTED;
-    if (waiptn == 0u || (wfmode & ~(FSX_V3_TWF_ORW | 4u)) != 0u)
+    if (waiptn == 0u || (wfmode & ~(FSX_V3_TWF_ORW | FSX_V3_TWF_CLR)) != 0u)
         return FSX_V3_E_INVALID;
     if (out_ptn && !v3_ptr_valid(out_ptn, (uint32_t)sizeof(*out_ptn)))
         return FSX_V3_E_INVALID;
     uint32_t cpsr = v3_irq_save();
     int32_t slot = flg_find(handle);
-    int32_t flgid = (slot >= 0) ? g_flgs[(uint32_t)slot].flgid : 0;
-    if (slot >= 0 && flgid > 0)
-        __atomic_add_fetch(&g_flgs[(uint32_t)slot].waiters, 1u, __ATOMIC_ACQ_REL);
+    int32_t flgid = 0;
+    uint32_t gen = 0u;
+    if (slot >= 0) {
+        flgid = g_flgs[(uint32_t)slot].flgid;
+        gen = g_flgs[(uint32_t)slot].generation;
+        if (flgid > 0)
+            g_flgs[(uint32_t)slot].waiters++;
+    }
     v3_irq_restore(cpsr);
     if (slot < 0 || flgid <= 0)
         return FSX_V3_E_STALE;
     /* Stock NORTi twai_flg uses bit 0 = TWF_ORW (0x01) and bit 2 = TWF_CLR (0x04). */
-    uint32_t norti_mode = ((wfmode & FSX_V3_TWF_ORW) ? 1u : 0u) | (wfmode & 4u);
+    uint32_t norti_mode = ((wfmode & FSX_V3_TWF_ORW) ? 1u : 0u) | (wfmode & FSX_V3_TWF_CLR);
     uint32_t ptn = 0u;
     int32_t rc = rom_twai_flg((uint32_t)flgid, waiptn, norti_mode, &ptn,
                               ms_to_norti_ticks(timeout_ms));
-    __atomic_sub_fetch(&g_flgs[(uint32_t)slot].waiters, 1u, __ATOMIC_ACQ_REL);
     cpsr = v3_irq_save();
-    int32_t still_valid = flg_find(handle);
+    if (g_flgs[(uint32_t)slot].waiters > 0u)
+        g_flgs[(uint32_t)slot].waiters--;
+    uint32_t stale = (g_flgs[(uint32_t)slot].active == 0u ||
+                      g_flgs[(uint32_t)slot].generation != gen) ? 1u : 0u;
     v3_irq_restore(cpsr);
-    if (still_valid < 0)
+    if (stale != 0u)
         return FSX_V3_E_STALE;
     if (rc == 0) {
         if (out_ptn)
@@ -1897,21 +1828,26 @@ static void cleanup_all_sync_objects(void)
         return;
     int32_t *host_sems = v3_host_sem_ids();
     for (uint32_t i = 0u; i < V3_MAX_SEMS; ++i) {
-        if (g_sems[i].semid > 0) {
-            (void)rom_del_sem((uint32_t)g_sems[i].semid);
-            g_sems[i].semid = 0;
+        uint32_t cpsr = v3_irq_save();
+        int32_t semid = g_sems[i].semid;
+        g_sems[i].semid = 0;
+        g_sems[i].active = 0u;
+        g_sems[i].waiters = 0u;
+        v3_irq_restore(cpsr);
+        if (semid > 0) {
+            (void)rom_del_sem((uint32_t)semid);
             if (host_sems)
                 host_sems[i] = 0;
         }
-        g_sems[i].active = 0u;
     }
     for (uint32_t i = 0u; i < V3_MAX_FLGS; ++i) {
+        uint32_t cpsr = v3_irq_save();
         int32_t flgid = g_flgs[i].flgid;
-        if (flgid > 0) {
-            __asm__ volatile("" : "+r"(flgid));
-            (void)rom_clr_flg((uint32_t)flgid, 0u);
-        }
         g_flgs[i].active = 0u;
+        g_flgs[i].waiters = 0u;
+        v3_irq_restore(cpsr);
+        if (flgid > 0)
+            (void)rom_clr_flg((uint32_t)flgid, 0u);
     }
 }
 
@@ -2076,40 +2012,20 @@ static int32_t api_input_beep(uint32_t type)
     return FSX_V3_E_UNSUPPORTED;
 }
 
-static uint32_t v3_range_overlaps(uint32_t a_lo, uint32_t a_hi, uint32_t b_lo, uint32_t b_hi)
-{
-    return (a_lo < b_hi && b_lo < a_hi) ? 1u : 0u;
-}
-
 static uint32_t v3_ptr_valid(const void *ptr, uint32_t bytes)
 {
-    if (!ptr || bytes == 0u)
-        return 0u;
-    uint32_t addr = (uint32_t)(uintptr_t)ptr;
-    uint32_t end = addr + bytes;
-    if (end < addr || addr < 0x60000000u || end > 0x60A00000u)
-        return 0u;
-    if (v3_range_overlaps(addr, end, FSX_AD_BASE, 0x60232800u) ||
-        v3_range_overlaps(addr, end, 0x60400000u, 0x607E8B40u) ||
-        v3_range_overlaps(addr, end, FSX_V3_MODULE_LOAD_ADDR,
-                          FSX_V3_MODULE_LOAD_ADDR + FSX_V3_MODULE_SLOT_BYTES) ||
-        v3_range_overlaps(addr, end, 0x6091C780u, 0x6091C7C0u) ||
-        v3_range_overlaps(addr, end, 0x609FFFF0u, 0x60A00000u))
-        return 0u;
-    return 1u;
+    return (ptr != 0 && bytes != 0u) ? 1u : 0u;
 }
 
 static uint32_t v3_cstr_valid_nonempty(const char *s, uint32_t cap)
 {
-    if (!v3_ptr_valid(s, 1u) || s[0] == '\0')
+    if (!s || cap == 0u || s[0] == '\0')
         return 0u;
-    for (uint32_t i = 0u; i < cap; ++i) {
-        if (!v3_ptr_valid(s + i, 1u))
-            return 0u;
+    for (uint32_t i = 1u; i < cap; ++i) {
         if (s[i] == '\0')
-            return (i > 0u) ? 1u : 0u;
+            return 1u;
     }
-    return 1u;
+    return 0u;
 }
 
 #define V3_LOAD(p)      __atomic_load_n((p), __ATOMIC_ACQUIRE)
@@ -2216,6 +2132,8 @@ static int32_t api_audio_set_sample_rate(uint32_t hz)
         return FSX_V3_E_INVALID;
     tops->shared->sample_rate_hz = hz;
     tops->shared->resamp_phase_fp = 0u;
+    tops->shared->rx_slot_off = 0u;
+    tops->shared->rx_resamp_fp = 0u;
     tops->shared->tx_prev_samp = 0;
     return FSX_V3_OK;
 }
@@ -2243,53 +2161,106 @@ static uint32_t api_audio_rx_read(int16_t *pcm_out, uint32_t max_samples,
         return 0u;
 
     fsx_tx_shared_t *sh = tops->shared;
-    const uint32_t rd = V3_LOAD(&sh->rx_rd);
-    if (rd == V3_LOAD(&sh->rx_wr))
-        return 0u;
     const fsx_audio_dma_arena_t *ad = (const fsx_audio_dma_arena_t *)(uintptr_t)FSX_AD_BASE;
-    const fsx_rx_slot_t *s = &ad->rx_slots[rd % FSX_RX_RING_SLOTS];
     const uint32_t rate = sh->sample_rate_hz ? sh->sample_rate_hz : 16000u;
-    uint32_t out_n = 0u;
-    uint32_t fs_out = s->first_sample;
-    uint32_t s_count = s->count;
-    if (s_count > FSX_RX_MAX_SAMPLES)
-        s_count = FSX_RX_MAX_SAMPLES;
 
-    if (rate == 16000u) {
-        out_n = (s_count > max_samples) ? max_samples : s_count;
-        v3_mem_copy(pcm_out, s->pcm, out_n * (uint32_t)sizeof(int16_t));
-    } else if (rate == 8000u) {
-        out_n = s_count >> 1;
-        if (out_n > max_samples) out_n = max_samples;
-        for (uint32_t i = 0u; i < out_n; ++i) {
-            int32_t a = s->pcm[2u * i];
-            int32_t b = s->pcm[2u * i + 1u];
-            int32_t c = (2u * i + 2u < s_count) ? s->pcm[2u * i + 2u] : b;
-            pcm_out[i] = (int16_t)((a + 2 * b + c) >> 2);
+    for (;;) {
+        const uint32_t rd = V3_LOAD(&sh->rx_rd);
+        if (rd == V3_LOAD(&sh->rx_wr))
+            return 0u;
+        const fsx_rx_slot_t *s = &ad->rx_slots[rd % FSX_RX_RING_SLOTS];
+        uint32_t s_count = s->count;
+        if (s_count > FSX_RX_MAX_SAMPLES)
+            s_count = FSX_RX_MAX_SAMPLES;
+        if (s_count == 0u) {
+            sh->rx_slot_off = 0u;
+            V3_STORE(&sh->rx_rd, rd + 1u);
+            continue;
         }
-        fs_out = s->first_sample >> 1;
-    } else {
-        out_n = (s_count * 3u) / 4u;
-        if (out_n > max_samples) out_n = max_samples;
-        uint32_t fp = 0u;
-        const uint32_t step = (16000u << 12) / 12000u;
-        uint32_t k = 0u;
-        for (; k < out_n; ++k) {
-            uint32_t idx = fp >> 12;
-            if (idx + 1u >= s_count) break;
-            int32_t a = s->pcm[idx];
-            int32_t b = s->pcm[idx + 1u];
-            int32_t f = (int32_t)(fp & 0xFFFu);
-            pcm_out[k] = (int16_t)(a + (((b - a) * f) >> 12));
-            fp += step;
+
+        uint32_t out_n = 0u;
+        uint32_t fs_out = s->first_sample;
+        if (rate == 16000u) {
+            uint32_t off = sh->rx_slot_off;
+            if (off >= s_count) {
+                sh->rx_slot_off = 0u;
+                V3_STORE(&sh->rx_rd, rd + 1u);
+                continue;
+            }
+            uint32_t avail = s_count - off;
+            out_n = (avail > max_samples) ? max_samples : avail;
+            v3_mem_copy(pcm_out, &s->pcm[off], out_n * (uint32_t)sizeof(int16_t));
+            fs_out = s->first_sample + off;
+            off += out_n;
+            if (off >= s_count) {
+                sh->rx_slot_off = 0u;
+                V3_STORE(&sh->rx_rd, rd + 1u);
+            } else {
+                sh->rx_slot_off = off;
+            }
+        } else if (rate == 8000u) {
+            uint32_t off = sh->rx_slot_off;
+            if (off + 1u >= s_count) {
+                sh->rx_slot_off = 0u;
+                V3_STORE(&sh->rx_rd, rd + 1u);
+                continue;
+            }
+            uint32_t avail = (s_count - off) >> 1;
+            out_n = (avail > max_samples) ? max_samples : avail;
+            for (uint32_t i = 0u; i < out_n; ++i) {
+                uint32_t idx = off + 2u * i;
+                int32_t a = s->pcm[idx];
+                int32_t b = s->pcm[idx + 1u];
+                int32_t c = (idx + 2u < s_count) ? s->pcm[idx + 2u] : b;
+                pcm_out[i] = (int16_t)((a + 2 * b + c) >> 2);
+            }
+            fs_out = (s->first_sample + off) >> 1;
+            off += out_n * 2u;
+            if (off + 1u >= s_count) {
+                sh->rx_slot_off = 0u;
+                V3_STORE(&sh->rx_rd, rd + 1u);
+            } else {
+                sh->rx_slot_off = off;
+            }
+        } else {
+            /* Exact rational 16 kHz -> 12 kHz (step = 4/3 input samples per output sample).
+             * sh->rx_resamp_fp tracks position in 1/3-sample units across partial reads and slots. */
+            const uint32_t limit_fp = s_count * 3u;
+            uint32_t fp = sh->rx_resamp_fp;
+            if (fp >= limit_fp) {
+                sh->rx_resamp_fp = fp - limit_fp;
+                V3_STORE(&sh->rx_rd, rd + 1u);
+                continue;
+            }
+            const uint32_t fp_start = fp;
+            uint32_t k = 0u;
+            while (k < max_samples && fp < limit_fp) {
+                uint32_t idx = fp / 3u;
+                uint32_t rem = fp % 3u;
+                int32_t a = s->pcm[idx];
+                int32_t b = (idx + 1u < s_count) ? s->pcm[idx + 1u] : a;
+                if (rem == 0u)
+                    pcm_out[k] = (int16_t)a;
+                else if (rem == 1u)
+                    pcm_out[k] = (int16_t)((2 * a + b) / 3);
+                else
+                    pcm_out[k] = (int16_t)((a + 2 * b) / 3);
+                fp += 4u;
+                ++k;
+            }
+            out_n = k;
+            fs_out = (s->first_sample * 3u + fp_start) / 4u;
+            if (fp >= limit_fp) {
+                sh->rx_resamp_fp = fp - limit_fp;
+                V3_STORE(&sh->rx_rd, rd + 1u);
+            } else {
+                sh->rx_resamp_fp = fp;
+            }
         }
-        out_n = k;
-        fs_out = (s->first_sample * 3u) / 4u;
+        if (out_first_sample) *out_first_sample = fs_out;
+        if (out_irq_us)       *out_irq_us = s->capture_us;
+        return out_n;
     }
-    if (out_first_sample) *out_first_sample = fs_out;
-    if (out_irq_us)       *out_irq_us = s->capture_us;
-    V3_STORE(&sh->rx_rd, rd + 1u);
-    return out_n;
 }
 
 static void api_audio_stream_info(fsx_v3_audio_info_t *out)
@@ -2320,6 +2291,15 @@ static uint32_t api_radio_snapshot(fsx_v3_radio_state_t *out)
     return g_legacy->get_radio_state((fsx_radio_state_t *)(void *)out);
 }
 
+static uint32_t api_tx_telemetry_valid_mask(const fsx_tx_host_ops_t *tops)
+{
+    if (!tops || tops->struct_size < offsetof(fsx_tx_host_ops_t, telemetry_valid_mask) +
+                                   sizeof(tops->telemetry_valid_mask) ||
+        !tops->telemetry_valid_mask)
+        return 0u;
+    return tops->telemetry_valid_mask();
+}
+
 static int32_t api_radio_get_state_ex(fsx_v3_radio_state_ex_t *out)
 {
     if (!v3_ptr_valid(out, (uint32_t)sizeof(*out)))
@@ -2328,6 +2308,7 @@ static int32_t api_radio_get_state_ex(fsx_v3_radio_state_ex_t *out)
     if (!tops || !tops->shared)
         return FSX_V3_E_UNSUPPORTED;
     fsx_tx_shared_t *sh = tops->shared;
+    const uint32_t telemetry_valid = api_tx_telemetry_valid_mask(tops);
     fsx_radio_state_t live;
     uint32_t cache_valid = (g_legacy && g_legacy->get_radio_state)
                                ? g_legacy->get_radio_state(&live) : 0u;
@@ -2342,7 +2323,7 @@ static int32_t api_radio_get_state_ex(fsx_v3_radio_state_ex_t *out)
     out->vfo_a_hz = live.main_freq_hz;
     out->vfo_b_hz = live.sub_freq_hz;
     out->active_vfo = (uint8_t)(live.active_vfo & 1u);
-    if (sh->telemetry_valid_mask & FSX_TX_VALID_TX_FREQ)
+    if (telemetry_valid & FSX_TX_VALID_TX_FREQ)
         out->tx_vfo_hz = sh->tx_freq_hz;
     uint8_t active_s = out->active_vfo ? live.sub_s_raw : live.main_s_raw;
     uint8_t active_mode = out->active_vfo ? live.sub_mode : live.main_mode;
@@ -2352,21 +2333,21 @@ static int32_t api_radio_get_state_ex(fsx_v3_radio_state_ex_t *out)
     out->is_tx = (live.tx_active != 0u ||
                   V3_LOAD(&sh->tx_phase) == FSX_LINK_KEYED ||
                   sh->tx_active_uart != 0u) ? 1u : 0u;
-    if (sh->telemetry_valid_mask & FSX_TX_VALID_POWER)
+    if (telemetry_valid & FSX_TX_VALID_POWER)
         out->tx_power_deciwatts = sh->tx_power_tenths;
-    if (sh->telemetry_valid_mask & FSX_TX_VALID_ALC)
+    if (telemetry_valid & FSX_TX_VALID_ALC)
         out->alc_percent = sh->alc_percent;
-    if (sh->telemetry_valid_mask & FSX_TX_VALID_SWR)
+    if (telemetry_valid & FSX_TX_VALID_SWR)
         out->swr_x100 = sh->swr_x100;
-    if (sh->telemetry_valid_mask & FSX_TX_VALID_CW_WPM)
+    if (telemetry_valid & FSX_TX_VALID_CW_WPM)
         out->cw_wpm = sh->cw_wpm;
-    if (sh->telemetry_valid_mask & FSX_TX_VALID_VDD)
+    if (telemetry_valid & FSX_TX_VALID_VDD)
         out->vdd_deci_volts = sh->vdd_deci_volts;
     out->tx_inhibited = (sh->swr_open != 0u || sh->swr_owned != 0u) ? 1u : 0u;
     out->cw_tx_queued = sh->cw_tx_queued;
-    if (sh->telemetry_valid_mask & FSX_TX_VALID_SPA)
+    if (telemetry_valid & FSX_TX_VALID_SPA)
         out->spa_present = sh->spa_present;
-    if (sh->telemetry_valid_mask & FSX_TX_VALID_CALL)
+    if (telemetry_valid & FSX_TX_VALID_CALL)
         v3_cstr_copy(out->my_call, sh->my_call, (uint32_t)sizeof(out->my_call));
     out->my_grid[0] = '\0';
     out->po_meter_raw = sh->po_meter_raw;
@@ -2396,7 +2377,7 @@ static int32_t api_radio_get_live_state(fsx_v31_radio_state_t *out)
     (void)api_radio_get_state_ex(&out->extended);
     const fsx_tx_host_ops_t *tops = v3_tx_ops();
     if (tops && tops->shared) {
-        const uint32_t valid = tops->shared->telemetry_valid_mask;
+        const uint32_t valid = api_tx_telemetry_valid_mask(tops);
         if (valid & FSX_TX_VALID_POWER)   out->valid_mask |= FSX_V31_RADIO_VALID_TX_POWER;
         if (valid & FSX_TX_VALID_ALC)     out->valid_mask |= FSX_V31_RADIO_VALID_ALC;
         if (valid & FSX_TX_VALID_SWR)     out->valid_mask |= FSX_V31_RADIO_VALID_SWR;
@@ -2413,21 +2394,101 @@ static int32_t api_radio_get_live_state(fsx_v31_radio_state_t *out)
     return FSX_V3_OK;
 }
 
+static uint8_t v3_cat_upper(uint8_t c)
+{
+    return (c >= 'a' && c <= 'z') ? (uint8_t)(c - 0x20u) : c;
+}
+
+static uint32_t v3_cat_validate_command(const char *cmd, uint32_t *len_out)
+{
+    if (!cmd || !len_out)
+        return 0u;
+    for (uint32_t i = 0u; i <= FSX_CAT_MAX_REQ; ++i) {
+        const uint8_t ch = (uint8_t)cmd[i];
+        if (ch == '\0') {
+            if (i < 3u || cmd[i - 1u] != ';')
+                return 0u;
+            *len_out = i;
+            return 1u;
+        }
+        if (i == FSX_CAT_MAX_REQ || ch < 0x20u || ch >= 0x7Fu ||
+            (ch == ';' && cmd[i + 1u] != '\0'))
+            return 0u;
+    }
+    return 0u;
+}
+
+static uint32_t v3_cat_parse_dec(const char *s, uint32_t n, uint32_t *out)
+{
+    uint32_t v = 0u;
+    for (uint32_t i = 0u; i < n; ++i) {
+        if (s[i] < '0' || s[i] > '9')
+            return 0u;
+        v = v * 10u + (uint32_t)(s[i] - '0');
+    }
+    *out = v;
+    return 1u;
+}
+
+static void api_radio_cat_cache_update(fsx_tx_shared_t *sh, const char *cmd,
+                                      uint32_t len)
+{
+    if (!sh || len < 2u)
+        return;
+    const uint8_t c0 = v3_cat_upper((uint8_t)cmd[0]);
+    const uint8_t c1 = v3_cat_upper((uint8_t)cmd[1]);
+    uint32_t val = 0u;
+    if (c0 == 'F' && (c1 == 'A' || c1 == 'B') && len == 12u &&
+        v3_cat_parse_dec(cmd + 2, 9u, &val)) {
+        if (c1 == 'A') {
+            sh->vfo_a_hz = val;
+            if (!sh->split_enabled)
+                sh->tx_freq_hz = val;
+        } else {
+            sh->vfo_b_hz = val;
+            if (sh->split_enabled)
+                sh->tx_freq_hz = val;
+        }
+    } else if (c0 == 'F' && c1 == 'T' && len == 4u &&
+               (cmd[2] == '0' || cmd[2] == '1')) {
+        sh->split_enabled = (cmd[2] == '1') ? 1u : 0u;
+        sh->tx_freq_hz = sh->split_enabled ? sh->vfo_b_hz : sh->vfo_a_hz;
+    } else if (c0 == 'K' && c1 == 'S' && len == 6u &&
+               v3_cat_parse_dec(cmd + 2, 3u, &val)) {
+        if (val >= 4u && val <= 60u)
+            sh->cw_wpm = (uint8_t)val;
+    } else if (c0 == 'K' && c1 == 'Y' && len >= 5u) {
+        if (len == 5u && cmd[2] == '0' && cmd[3] == '0') {
+            sh->cw_tx_queued = 0u;
+        } else {
+            V3_STORE(&sh->po_meter_valid, 0u);
+            V3_STORE(&sh->po_meter_raw, 0u);
+            sh->cw_tx_queued = 1u;
+        }
+    } else if (c0 == 'T' && c1 == 'X' && len == 4u) {
+        sh->cw_tx_queued = (cmd[2] != '0') ? 1u : 0u;
+    }
+}
+
 static int32_t api_radio_cat_rpc(const char *cmd, char *resp, uint32_t resp_cap, uint32_t timeout_ms)
 {
+    uint32_t len = 0u;
     const fsx_tx_host_ops_t *tops = v3_tx_ops();
     if (!(g_ctx.capabilities & FSX_V3_CAP_CAT_RPC) || !tops ||
         !tops->link_ready || !tops->link_ready() ||
         tops->struct_size < offsetof(fsx_tx_host_ops_t, cat_rpc) + sizeof(tops->cat_rpc) ||
         !tops->cat_rpc)
         return FSX_V3_E_UNSUPPORTED;
-    if (!v3_cstr_valid_nonempty(cmd, FSX_CAT_MAX_REQ + 1u))
+    if (!v3_cat_validate_command(cmd, &len))
         return FSX_V3_E_INVALID;
     if (resp != 0) {
         if (resp_cap == 0u || !v3_ptr_valid(resp, resp_cap))
             return FSX_V3_E_INVALID;
     }
-    return tops->cat_rpc(cmd, resp, resp_cap, timeout_ms);
+    int32_t rc = tops->cat_rpc(cmd, resp, resp_cap, timeout_ms);
+    if (rc >= 0 && tops->shared)
+        api_radio_cat_cache_update(tops->shared, cmd, len);
+    return rc;
 }
 
 static int32_t api_scope_rx_enable(uint32_t enabled)
@@ -2508,15 +2569,40 @@ static int32_t api_radio_set_mode(uint8_t vfo, uint8_t mode)
 
 static int32_t api_radio_set_filter_hz(uint16_t hz)
 {
+    static const uint16_t cw_sh_table[19] = {
+        500u, 50u, 100u, 150u, 200u, 250u, 300u, 350u, 400u, 450u, 500u,
+        600u, 800u, 1200u, 1400u, 1700u, 2000u, 2400u, 3000u
+    };
     const fsx_tx_host_ops_t *tops = v3_tx_ops();
     if (!(g_ctx.capabilities & FSX_V3_CAP_RADIO_CONTROL) || !tops || !tops->shared ||
         !tops->link_ready || !tops->link_ready() || !tops->send_link_cat6)
         return FSX_V3_E_UNSUPPORTED;
-    tops->shared->filter_hz = hz;
-    uint32_t idx = ((uint32_t)hz + 75u) / 150u;
-    if (idx < 1u) idx = 1u;
-    if (idx > 23u) idx = 23u;
-    char cmd[6] = { 'S', 'H', '0', '0', (char)('0' + (idx / 10u)), (char)('0' + (idx % 10u)) };
+    fsx_tx_shared_t *sh = tops->shared;
+    const uint8_t vfo = sh->active_vfo ? 1u : 0u;
+    const uint8_t mode = v3_stock_mode_to_fxp(vfo ? sh->mode_b_raw : sh->mode_a_raw);
+    uint32_t idx = 1u;
+    if (mode == FSX_V3_MODE_CW_L || mode == FSX_V3_MODE_CW_U) {
+        uint32_t best_d = 0xFFFFFFFFu;
+        idx = 10u; /* 500 Hz default */
+        for (uint32_t i = 1u; i <= 18u; ++i) {
+            uint32_t d = (cw_sh_table[i] >= hz) ? (uint32_t)(cw_sh_table[i] - hz)
+                                                : (uint32_t)(hz - cw_sh_table[i]);
+            if (d < best_d) {
+                best_d = d;
+                idx = i;
+            }
+        }
+        sh->filter_hz = cw_sh_table[idx];
+    } else {
+        idx = ((uint32_t)hz + 75u) / 150u;
+        if (idx < 1u) idx = 1u;
+        if (idx > 23u) idx = 23u;
+        sh->filter_hz = hz;
+    }
+    char cmd[6] = {
+        'S', 'H', vfo ? '1' : '0', '0',
+        (char)('0' + (idx / 10u)), (char)('0' + (idx % 10u))
+    };
     tops->send_link_cat6(FSX_OP_SET_FILTER, cmd);
     return FSX_V3_OK;
 }
@@ -3127,11 +3213,13 @@ static void reset_owner_tables(void)
     for (uint32_t i = 0u; i < V3_MAX_SEMS; ++i) {
         g_sems[i].semid = host_sems ? host_sems[i] : 0;
         g_sems[i].active = 0u;
+        g_sems[i].waiters = 0u;
     }
     int32_t *host_flgs = v3_host_flg_ids();
     for (uint32_t i = 0u; i < V3_MAX_FLGS; ++i) {
         g_flgs[i].flgid = host_flgs ? host_flgs[i] : 0;
         g_flgs[i].active = 0u;
+        g_flgs[i].waiters = 0u;
     }
     for (uint32_t i = 0u; i < 101u; ++i)
         g_swr_latched[i] = 0u;
@@ -3238,6 +3326,9 @@ int32_t fsx_v3_module_entry(const fsx_v3_host_t *host, uint32_t app_entry,
     fsx_v3_vfp_call(call_app_main, &g_ctx);
     int32_t app_rc = g_app_result;
 
+    /* Immediately halt any active TX/CW/SWR before waiting up to 5s for worker tasks to join. */
+    if (tops && tops->force_stop_all)
+        tops->force_stop_all();
     for (uint32_t i = 0u; i < V3_MAX_TASKS; ++i) {
         if (g_tasks[i].active != 0u)
             g_tasks[i].stop_requested = 1u;

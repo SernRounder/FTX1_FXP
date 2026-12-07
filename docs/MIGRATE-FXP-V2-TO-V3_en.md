@@ -12,7 +12,7 @@ See [`FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md) for t
 | Header and metadata | 512 B `struct fxp_manifest` (single-language `title`, `summary`, `icon_24x24_4bpp`) | 272 B `fsx_v3_app_header_t` (bilingual `name_zh`/`name_en`, `summary_zh`/`summary_en` required; optional 64×64 RGB565+A8 `ICO1` icon) | Provide Chinese and English names/descriptions (`language_bitmap = 3`); convert the icon from PNG to `ICO1` |
 | Entry declaration | `FXP_DECLARE_PLUGIN(main_fn)` (`.fxp_entry` section), `int plugin_main(const struct fxp_v2_ctx *k)` | Linker-script `ENTRY(app_main)`, signature `int app_main(const fsx_v3_ctx *k)` | Remove `FXP_DECLARE_PLUGIN` and use `app_main(const fsx_v3_ctx *k)` |
 | Load address | `FXP_PLUGIN_LOAD_BASE = 0x60100000` (flexible slot of 64 KiB–384 KiB) | `FSX_V3_APP_LOAD_ADDR = 0x607E8B40` (fixed B0 region, up to 768 KiB ending at `0x608A8B40`) | Link and rebuild with `impl/demo_v3.ld` |
-| Capability declaration | No explicit capability bitmap | `required_capabilities` (64-bit bitmap) and `min_platform_version` (`0x00030100`, or `0x00030001` / `0x00030000` for earlier floors) | Declare required capabilities when packaging and check each operation table's `struct_size` / `version` at entry |
+| Capability declaration | No explicit capability bitmap | `required_capabilities` (64-bit bitmap) and `min_platform_version` (`0x00030102`, or `0x00030001` / `0x00030000` for earlier floors) | Declare required capabilities when packaging and check each operation table's `struct_size` / `version` at entry |
 | Exit and event pump | `k->pump()` + `k->exit_requested()` | `k->sys.exit_requested()` + `k->input.back_pending()` + `k->time.delay_ticks()` | Remove `pump()` calls; call `delay_ticks()` each main-loop iteration and check `exit_requested()` |
 
 ## 2. API-group mapping
@@ -72,7 +72,7 @@ See [`FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](FXP-V2-TO-V3-PLUGIN-MIGRATION.md) for t
 
 | FXP V2 (`struct fxp_rtos_ops`) | FSX v3 (`fsx_v3_rtos_api_t`) | Notes and differences |
 |---|---|---|
-| `task_create(entry, arg, stack, bytes, prio, name)` | `task_create(entry, arg, stack, stack_bytes, priority, name, &out_task)` | Up to four tasks; priority `4..8`; stack size at least `2048` B and 8-byte aligned. The stack **must** be in a `mem.lease()` region owned by the app. |
+| `task_create(entry, arg, stack, bytes, prio, name)` | `task_create(entry, arg, stack, stack_bytes, priority, name, &out_task)` | Up to four tasks; priority `4..8`; caller-managed writable stack of at least `2048` B and 8-byte aligned. `mem.lease()` is optional and B0 static stacks are allowed; the caller must provide executable code and keep non-overlapping stacks alive until task exit. |
 | `task_join(handle, timeout_ms)` | `task_wait(task, timeout_ms)` | The foreground thread blocks while waiting for task exit. If the task does not exit before the timeout (for example, `5000` ms), the platform invokes its safe reboot fallback. |
 | `delay_ms` / `yield` | `time.delay_ticks(ticks)` | NORTi tick delay (10 ms per tick). |
 | No direct equivalent | `task_request_stop(task)`, `task_should_stop(task)` | Cooperative stop notification: the app must request stop and join all tasks it created before returning. |

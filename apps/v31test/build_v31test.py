@@ -17,7 +17,7 @@ LINKER = WORK / "impl" / "demo_v3.ld"
 
 
 def main() -> None:
-    os.environ["TMPDIR"] = str(WORK / "tmp")
+    os.environ["TMPDIR"] = str(Path(os.environ.get("FSX_TASK_TMPDIR", WORK / "tmp")).resolve())
     BUILD.mkdir(parents=True, exist_ok=True)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     obj = BUILD / "v31test.o"

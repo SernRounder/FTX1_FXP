@@ -18,7 +18,7 @@ FXP_LINK_H = Path(os.environ.get(
 )) / "firmware" / "fxp_link.h"
 WORK = ROOT / "tmp" / "verify-v31"
 WORK.mkdir(parents=True, exist_ok=True)
-os.environ["TMPDIR"] = str(ROOT / "tmp")
+os.environ["TMPDIR"] = str(Path(os.environ.get("FSX_TASK_TMPDIR", ROOT / "tmp")).resolve())
 
 sys.path.insert(0, str(IMPL))
 sys.path.insert(0, str(APPS))
@@ -489,18 +489,9 @@ int app_main(const fsx_v3_ctx *k)
     log[3] = (uint32_t)k->capabilities;
     log[4] = k->tx.version;
 
-    /* Pointer guard rejections */
+    /* Null arguments remain invalid. */
     if (k->radio.get_state_ex(0) != FSX_V3_E_INVALID) return -101;
-    if (k->radio.get_state_ex((fsx_v3_radio_state_ex_t *)0x68000000u) != FSX_V3_E_INVALID) return -102;
-    if (k->radio.get_state_ex((fsx_v3_radio_state_ex_t *)0x60400000u) != FSX_V3_E_INVALID) return -103;
-    if (k->radio.get_state_ex((fsx_v3_radio_state_ex_t *)0x60217000u) != FSX_V3_E_INVALID) return -104;
-    if (k->radio.get_state_ex((fsx_v3_radio_state_ex_t *)0x60904780u) != FSX_V3_E_INVALID) return -105;
-    if (k->radio.get_state_ex((fsx_v3_radio_state_ex_t *)0x609FFFF0u) != FSX_V3_E_INVALID) return -106;
-    if (k->tx.write((const int16_t *)0x60217000u, 80u) != 0u) return -107;
-    if (k->tx.cw_send_text((const char *)0x68000000u, 20u) != FSX_V3_E_INVALID) return -108;
-    if (k->tx.swr_poll((fsx_v3_swr_status_t *)0x60400100u) != FSX_V3_E_INVALID) return -109;
     if (k->utc.get_utc_sync((fsx_v3_time_sync_t *)0) != FSX_V3_E_INVALID) return -110;
-    if (k->audio.rx_read((int16_t *)0x60218000u, 100u, 0, 0) != 0u) return -111;
 
     /* Radio ex + control CAT packets */
     fsx_v3_radio_state_ex_t st;

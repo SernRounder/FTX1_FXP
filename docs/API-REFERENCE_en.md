@@ -1,6 +1,6 @@
-# FSX v3.1.0 API Reference (generated from `apps/fsx_v3_api.h`)
+# FSX v3.1.2 API Reference (generated from `apps/fsx_v3_api.h`)
 
-This page documents each function pointer in `apps/fsx_v3_api.h` (ABI `0x0301`, platform `0x00030100`, compatible with `min_platform >= 0x00030001`). Signatures and parameter names come from the header; return semantics, capability gates, and implementation notes are derived from `impl/fsx_v3_module.c`. Thread safety and timing bounds not established by source are marked unspecified/unmeasured.
+This page documents each function pointer in `apps/fsx_v3_api.h` (ABI `0x0301`, platform `0x00030102`, compatible with `min_platform >= 0x00030001`). Signatures and parameter names come from the header; return semantics, capability gates, and implementation notes are derived from `impl/fsx_v3_module.c`. Thread safety and timing bounds not established by source are marked unspecified/unmeasured.
 
 ## Global error codes
 
@@ -9,7 +9,7 @@ Global format error codes (individual functions return a subset)
 Evidence: `impl/fsx_v3_format.h:enum fsx_v3_status`; [A].
 
 - `0 FSX_V3_OK` success.
-- `-1 INVALID` invalid argument, pointer, path, or protected-path check failure.
+- `-1 INVALID` invalid argument, null pointer, path format, or path-length failure.
 - `-2 UNSUPPORTED` unavailable capability, version, link state, or ROM signature mismatch.
 - `-3 FULL` no free slot in a resource pool/queue.
 - `-4 STALE` expired or released handle.
@@ -179,7 +179,7 @@ Evidence: `impl/fsx_v3_format.h:enum fsx_v3_status`; [A].
 
 ### `fsx_v3_fs_api_t`
 
-Apps may hold up to 2 concurrent open files; opening a 2nd file lazily suspends `UI/FONT.FXF` while retaining its RAM index and glyph LRU cache, and app exit suspends it and verifies/recovers the font service on desktop return. `stat()` reads the RAM size (`FILE* + 0x2C`) for currently open files and uses `opendir`/`readdir` without consuming a file handle for closed files or directories; `rename()` uses `FAT_RENAME` (leaf filename) within a directory and `FAT_MOVE` (`0x60473914`) across directories; `remove()` rejects open files (`FSX_V3_E_BUSY`) and removes empty directories (via the `fsx_allow_rmdir`-gated hook at `0x6046BF0C`); `mkdir()` returns `FSX_V3_OK` without a deny log when the target already exists as a directory (including `I:\FTX-1\APP`). Nonexistent protected dirs, protected files, and traversal paths remain rejected. [Evidence: `apps/fsx_v3_api.h:fsx_v3_fs_api_t`; `impl/fsx_v3_module.c:fsx_v3_module_entry`; A]
+Apps may hold up to 2 concurrent open files; opening a 2nd file lazily suspends `UI/FONT.FXF` while retaining its RAM index and glyph LRU cache, and app exit suspends it and verifies/recovers the font service on desktop return. `stat()` reads the RAM size (`FILE* + 0x2C`) for currently open files and uses `opendir`/`readdir` without consuming a file handle for closed files or directories; `rename()` uses `FAT_RENAME` (leaf filename) within a directory and `FAT_MOVE` (`0x60473914`) across directories; `remove()` rejects open files (`FSX_V3_E_BUSY`) and removes empty directories (via the `fsx_allow_rmdir`-gated hook at `0x6046BF0C`); `mkdir()` returns `FSX_V3_OK` when the target already exists as a directory. Paths are normalized and checked for format/length, without protected-system-path write checks. [Evidence: `apps/fsx_v3_api.h:fsx_v3_fs_api_t`; `impl/fsx_v3_module.c:fsx_v3_module_entry`; A]
 
 #### `open`
 
@@ -565,7 +565,7 @@ Apps may hold up to 2 concurrent open files; opening a 2nd file lazily suspends 
 
 ### `fsx_v3_rtos_api_t`
 
-v3.0.1 adds 4-slot generational semaphores and event flags (`RTOS_SYNC`, gated by 8 verified NORTi ROM prologues). Exit teardown wakes blocked waiters before the task join barrier and releases all app sync objects. [Evidence: `apps/fsx_v3_api.h:fsx_v3_rtos_api_t`; `impl/fsx_v3_module.c:fsx_v3_module_entry`; A]
+Up to 4 background tasks may use caller-managed writable stacks that are at least 2,048 B and 8-byte aligned; B0 static stacks are supported and the platform does not require `mem.lease()`. The caller must keep each stack alive until its task exits. v3.0.1 adds 4-slot generational semaphores and event flags (`RTOS_SYNC`, gated by 8 verified NORTi ROM prologues). Exit teardown wakes blocked waiters before the task join barrier and releases all app sync objects. [Evidence: `apps/fsx_v3_api.h:fsx_v3_rtos_api_t`; `impl/fsx_v3_module.c:fsx_v3_module_entry`; A]
 
 #### `task_create`
 
@@ -1304,6 +1304,6 @@ v3.0.1 adds a 4-slot 800-bin RSPI2 spectrum capture ring (`FSX_V3_CAP_SCOPE`) in
 
 ## ABI notes
 
-The header declares ABI `0x0301` and platform version `0x00030100` (v3.1.0, compatible with `min_platform` `0x00030001`/`0x00030000` packages), using in-place table slots with trailing `reserved[]` arrays (`offsetof(fsx_v3_ctx, sys) == 556`, `offsetof(fsx_v3_ctx, scope) == 784`). Legacy `0x0300` apps must be recompiled against the `0x0301` header. Check `abi_version`, `struct_size`, `platform_version`, and `capabilities` before calling.
+The header declares ABI `0x0301` and platform version `0x00030102` (v3.1.2, compatible with ABI `0x0301` packages whose `min_platform` is at most `0x00030102`), using in-place table slots with trailing `reserved[]` arrays (`offsetof(fsx_v3_ctx, sys) == 556`, `offsetof(fsx_v3_ctx, scope) == 784`). Legacy `0x0300` apps must be recompiled against the `0x0301` header. Check `abi_version`, `struct_size`, `platform_version`, and `capabilities` before calling.
 
 **Evidence:** `apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_TX_API_VERSION/FSX_V3_PLATFORM_VERSION`, `fsx_v3_ctx`, static ABI assertions; [A].

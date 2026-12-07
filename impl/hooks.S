@@ -41,21 +41,21 @@ fsx_sender_original:
 fsx_root_hook:
     push {r0-r3, r12, lr}
     mrs r12, cpsr
-    push {r12}
+    push {r4, r12}
     ldr r12, =fsx_observe_root_task
     blx r12
     ldr r12, =fsx_key_state
     ldr r12, [r12]
     cmp r12, #3
     beq 2f
-    pop {r12}
+    pop {r4, r12}
     msr cpsr_f, r12
     pop {r0-r3, r12, lr}
     ldr r12, =0x604B0BAD
     ldr lr, =0x60443AEC
     bx r12
 2:
-    pop {r12}
+    pop {r4, r12}
     msr cpsr_f, r12
     pop {r0-r3, r12, lr}
     push {r0, r1}
@@ -726,7 +726,7 @@ fsx_app_label_str:
 fsx_empty_label_str:
     .asciz ""
 
-.section .text.aeabi_div,"ax",%progbits
+.section .text.aeabi_uidiv,"ax",%progbits
 .thumb
 .align 2
 .global __aeabi_uidiv
@@ -770,6 +770,7 @@ __aeabi_uidivmod:
 .size __aeabi_uidiv, .-__aeabi_uidiv
 .size __aeabi_uidivmod, .-__aeabi_uidivmod
 
+.section .text.aeabi_idiv,"ax",%progbits
 .align 2
 .global __aeabi_idiv
 .global __aeabi_idivmod

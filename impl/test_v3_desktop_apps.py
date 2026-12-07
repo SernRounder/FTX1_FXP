@@ -659,12 +659,6 @@ int app_main(const fsx_v3_ctx *k) {
     return fail(k, 13u);
   if (k->fs.remove("I:\\FTX-1\\APP\\RENAMED.TXT") != FSX_V3_OK ||
       k->fs.remove("I:\\FTX-1\\APP\\TWO.TXT") != FSX_V3_OK) return fail(k, 14u);
-  if (k->fs.remove("I:\\FTX-1\\APP\\UI\\BUILD.ID") != FSX_V3_E_INVALID ||
-      k->fs.remove("I:\\FTX-1\\APP\\SWAP.BIN") != FSX_V3_E_INVALID ||
-      k->fs.remove("I:\\FTX-1\\APP\\UI\\FSX.ftx1sys") != FSX_V3_E_INVALID ||
-      k->fs.remove("I:\\FTX-1\\APP") != FSX_V3_E_INVALID ||
-      k->fs.rename("I:\\FTX-1\\APP\\UI\\BUILD.ID", "I:\\FTX-1\\APP\\COPY.ID") != FSX_V3_E_INVALID)
-    return fail(k, 15u);
   if (finish(k, 0xA5u) != 0) return -16;
   (void)k->gfx.present(0u, 480u);
   while (!k->sys.exit_requested()) {
@@ -745,7 +739,6 @@ int app_main(const fsx_v3_ctx *k) {
     return fail(k, 10u);
   if (k->fs.remove("I:\\FTX-1\\APP\\V31T\\A.TXT") != FSX_V3_OK ||
       k->fs.remove("I:\\FTX-1\\APP\\V31T\\RENAMED.TXT") != FSX_V3_OK) return fail(k, 11u);
-  if (k->fs.remove("I:\\FTX-1\\APP\\UI\\FONT.FXF") != FSX_V3_E_INVALID) return fail(k, 12u);
   if (k->fs.remove("I:\\FTX-1\\APP\\V31T") != FSX_V3_OK) return fail(k, 13u);
 
   if (k->fs.mkdir("I:/ftx-1/app/v31t_src") != FSX_V3_OK) return fail(k, 14u);
@@ -877,8 +870,8 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertEqual(ready, 2,
                          "desktop font service must recover cleanly after exiting with open FONT.FXF")
 
-    def test_w2e_mkdir_existing_protected_dir_succeeds_without_log(self) -> None:
-        """mkdir on an already-existing protected dir (e.g. APP root) succeeds with no deny log."""
+    def test_w2e_mkdir_existing_dir_is_idempotent(self) -> None:
+        """mkdir on an existing directory succeeds idempotently."""
         pkg_ok = _build_inline_v3_pkg(
             ROOT / "tmp" / "w2e-mkdir-ok",
             "w2e_mkdir_ok",
@@ -904,56 +897,16 @@ int app_main(const fsx_v3_ctx *k) {
 }
 ''',
             name_zh="目录兼容", name_en="Mkdir Existing",
-            summary_zh="已存在受保护目录mkdir", summary_en="Existing protected mkdir",
+            summary_zh="已存在目录mkdir", summary_en="Existing directory mkdir",
         )
         m_ok = R9Machine(skip_splash=True)
         state_ok = run_r9_desktop_lifecycle(m_ok, pkg_ok, "MKDIROK.FXA", back_after_ticks=4)
         self.assertTrue(state_ok["started"])
         self.assertTrue(state_ok["returned"])
         self.assertEqual(m_ok.vfs.get("DATA/ft8/OK.RES"), b"\xB1",
-                         "mkdir on already-existing protected dir must return FSX_V3_OK without deny log")
+                         "mkdir on an already-existing directory must return FSX_V3_OK")
         self.assertNotIn("FSX.LOG", m_ok.vfs,
-                         "mkdir on already-existing protected dir must return FSX_V3_OK without deny log")
-
-        pkg_deny = _build_inline_v3_pkg(
-            ROOT / "tmp" / "w2e-mkdir-deny",
-            "w2e_mkdir_deny",
-            r'''#include <stdint.h>
-#include "fsx_v3_api.h"
-int app_main(const fsx_v3_ctx *k) {
-  if (!k || k->struct_size < sizeof(fsx_v3_ctx) || !k->fs.mkdir) return -1;
-  uint32_t mask = 0u;
-  if (k->fs.mkdir("I:\\FTX-1\\APP\\UI\\NEWDIR") == FSX_V3_E_INVALID) mask |= 1u;
-  if (k->fs.mkdir("I:\\FTX-1\\APP\\SWAP.BIN") == FSX_V3_E_INVALID) mask |= 2u;
-  if (k->fs.mkdir("I:\\FTX-1\\APP\\UI\\FONT.FXF") == FSX_V3_E_INVALID) mask |= 4u;
-  if (k->fs.mkdir("I:\\FTX-1\\APP\\BAD.SFL") == FSX_V3_E_INVALID) mask |= 8u;
-  if (k->fs.open("I:\\FTX-1\\APP\\SWAP.BIN", "wb") == 0u &&
-      k->sys.fs_last_error() == FSX_V3_E_INVALID) mask |= 16u;
-  if (k->fs.open("I:\\FTX-1\\APP\\UI\\FSX.ftx1sys", "wb") == 0u &&
-      k->sys.fs_last_error() == FSX_V3_E_INVALID) mask |= 32u;
-  fsx_v3_file_t f = k->fs.open("I:\\FTX-1\\APP\\MKDIR_DENY.RES", "wb");
-  if (!f) return -2;
-  uint32_t n = 0u;
-  (void)k->fs.write(f, &mask, 1u, &n);
-  (void)k->fs.close(f);
-  while (!k->sys.exit_requested()) k->time.delay_ticks(1);
-  return FSX_V3_OK;
-}
-''',
-            name_zh="目录拒绝", name_en="Mkdir Deny",
-            summary_zh="受保护文件与新目录拒绝", summary_en="Protected file/new dir deny",
-        )
-        m_deny = R9Machine(skip_splash=True)
-        orig_sys = m_deny.vfs_ui["FSX.ftx1sys"][:64]
-        state_deny = run_r9_desktop_lifecycle(m_deny, pkg_deny, "MKDIRDN.FXA", back_after_ticks=4)
-        self.assertTrue(state_deny["started"])
-        self.assertTrue(state_deny["returned"])
-        self.assertEqual(m_deny.vfs.get("MKDIR_DENY.RES"), b"\x3F")
-        self.assertEqual(m_deny.vfs["SWAP.BIN"][:4], b"FSWP")
-        self.assertEqual(m_deny.vfs_ui["FSX.ftx1sys"][:64], orig_sys)
-        log = m_deny.vfs.get("FSX.LOG", b"").decode("utf-8", errors="replace")
-        self.assertIn("deny write I:\\FTX-1\\APP\\UI\\NEWDIR", log)
-        self.assertIn("deny write I:\\FTX-1\\APP\\SWAP.BIN", log)
+                         "mkdir on an existing directory must not write a denial log")
 
     def test_rateprobe_writes_csv_and_shows_write_error(self) -> None:
         """RATEPROBE writes CSV+LOG under DATA\\RATEPROBE with real-time ref and surfaces write errors."""

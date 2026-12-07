@@ -1,8 +1,8 @@
-# FSX v3.1.0 架构说明
+# FSX v3.1.2 架构说明
 
 ## 版本与证据级别
 
-本文按 FSX v3.1.0（`FSX_V3_PLATFORM_VERSION = 0x00030100`）源码说明 DISPLAY 侧平台架构与第三方应用接口。应用 ABI 与模块 ABI 均为 `0x0301`，所有子表采用就地修订布局并在末尾预留 `reserved[]` 槽位（`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`）。[证据：`apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_PLATFORM_VERSION`、`fsx_v3_ctx`、静态 ABI 断言；A]
+本文按 FSX v3.1.2（`FSX_V3_PLATFORM_VERSION = 0x00030102`）源码说明 DISPLAY 侧平台架构与第三方应用接口。应用 ABI 与模块 ABI 均为 `0x0301`，所有子表采用就地修订布局并在末尾预留 `reserved[]` 槽位（`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`）。[证据：`apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_PLATFORM_VERSION`、`fsx_v3_ctx`、静态 ABI 断言；A]
 
 `[A]` 表示直接由源码、头文件或构建清单确认；`[B]` 表示离线仿真验证结果；`[I]` 表示按源码推算或仍需实机验证的解释。本文不把模拟结果当作实机测量。[证据：`impl/TEST_TIERS.md`；B]
 
@@ -58,7 +58,7 @@ DISPLAY 构建清单登记 **23 处**写入/挂接位置，涵盖：
 
 ## 内存布局
 
-以下是 v3.1.0 静态布局；实际可用空间会随图层和资源占用变化，应用应在运行时调用 `mem.regions()` / `mem.lease()` 查询。[证据：`impl/fsx.c:api_mem_regions`；`impl/fsx_v3_module.c:api_mem_lease`；A]
+以下是 v3.1.2 静态布局；实际可用空间会随图层和资源占用变化，应用应在运行时调用 `mem.regions()` / `mem.lease()` 查询。[证据：`impl/fsx.c:api_mem_regions`；`impl/fsx_v3_module.c:api_mem_lease`；A]
 
 | 区域 | 地址 / 大小 | 用途与边界 |
 |---|---|---|
@@ -75,11 +75,11 @@ DISPLAY 构建清单登记 **23 处**写入/挂接位置，涵盖：
 
 `app_main()` 是同步前台入口；根任务使用 NORTi 优先级 6，API 创建的后台任务（最多 4 个槽位）使用优先级 4–8 且需提供租赁栈。FSX 系统 tick 为 100 Hz（10 ms/tick），不代表音频采样时钟或 UART 帧周期。[证据：`impl/fsx_v3_module.c:fsx_v3_module_entry`、`api_task_create`；`impl/fsx_shell_abi.h:PMCCNTR_TICK_HZ`；A]
 
-同步原语：v3.1.0 提供 4 个信号量槽位（按需调用 `cre_sem`/`del_sem`）与 4 个事件标志槽位（懒创建跨重载复用 `kernel_flg_ids[4]`），仅在 8 个对应 ROM 服务序言校验通过后启用 `FSX_V3_CAP_RTOS_SYNC`。[证据：`impl/fsx_v3_module.c:V3_MAX_SEMS/V3_MAX_FLGS/check_sync_rom_signatures`；`impl/fsx_v3_rom_signatures.json`；A]
+同步原语：v3.1.2 提供 4 个信号量槽位（按需调用 `cre_sem`/`del_sem`）与 4 个事件标志槽位（懒创建跨重载复用 `kernel_flg_ids[4]`），仅在 8 个对应 ROM 服务序言校验通过后启用 `FSX_V3_CAP_RTOS_SYNC`。[证据：`impl/fsx_v3_module.c:V3_MAX_SEMS/V3_MAX_FLGS/check_sync_rom_signatures`；`impl/fsx_v3_rom_signatures.json`；A]
 
 ## SD 卡目录与 2 并发文件配额
 
-用户应用位于 `I:\FTX-1\APP`，系统日志为 `I:\FTX-1\APP\FSX.LOG`（含容量轮转），UI 资源位于 `I:\FTX-1\APP\UI`（含 `FSX.ftx1sys`、`FONT.FXF`、`ENTER.ftx1on`、`EXIT.ftx1off`、`BUILD.ID`），交换文件为 `I:\FTX-1\APP\SWAP.BIN`。所有文件系统接口经 `v3_normalize_path_pair()` 统一规范化路径，拒绝 `..` 越权、跨盘符及修改受保护系统文件；对已存在目录执行 `mkdir` 返回 `FSX_V3_OK` 且不写拒绝日志；`stat` 对打开中的文件直接读取 `FILE* + 0x2C` 长度；`rename` 同目录用 `FAT_RENAME`、跨目录用 `FAT_MOVE`（`0x60473914`）；`remove` 拒绝删除打开中文件并通过门控钩子 `0x6046BF0C` 支持删除空目录。[证据：`impl/fsx_shell.c:scan_sd_plugins`；`impl/fsx_v3_module.c:v3_normalize_path_pair/v3_is_protected_mutation_path/api_fs_stat/api_fs_remove`；`impl/fsx.c:api_sd_rename/api_sd_rmdir`；A]
+用户应用位于 `I:\FTX-1\APP`，系统日志为 `I:\FTX-1\APP\FSX.LOG`（含容量轮转），UI 资源位于 `I:\FTX-1\APP\UI`（含 `FSX.ftx1sys`、`FONT.FXF`、`ENTER.ftx1on`、`EXIT.ftx1off`、`BUILD.ID`），交换文件为 `I:\FTX-1\APP\SWAP.BIN`。所有文件系统接口经 `v3_normalize_path_pair()` 统一规范化路径，拒绝路径越界、跨盘符、格式错误和超长路径；插件 API 不执行系统路径写保护，应用须自行保护系统资源。对已存在目录执行 `mkdir` 返回 `FSX_V3_OK`；`stat` 对打开中的文件直接读取 `FILE* + 0x2C` 长度；`rename` 同目录用 `FAT_RENAME`、跨目录用 `FAT_MOVE`（`0x60473914`）；`remove` 拒绝删除打开中文件并通过门控钩子 `0x6046BF0C` 支持删除空目录。[证据：`impl/fsx_shell.c:scan_sd_plugins`；`impl/fsx_v3_module.c:v3_normalize_path_pair/api_fs_stat/api_fs_remove`；`impl/fsx.c:api_sd_rename/api_sd_rmdir`；A]
 
 原厂 MiSPO NORTi FAT 同时最多打开 2 个文件句柄。应用打开第 2 个并发文件时，运行时自动临时关闭 `UI/FONT.FXF`（保留 RAM 索引与字形 LRU 缓存），并发数降至 `< 2` 且发生字形缓存未命中时再按需重开；应用退出时双重挂起 `FONT.FXF` 避免关闭句柄后残留悬空槽位，并在回到桌面时通过 `recover_system()` 校验恢复。[证据：`impl/fsx_v3_module.c:api_fs_open`；`impl/fsx_v3_font.c:fsx_v3_font_suspend_file_locked/font_recover_system`；A]
 

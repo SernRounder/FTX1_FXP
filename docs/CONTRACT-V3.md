@@ -1,11 +1,11 @@
 # FSX v3 平台契约（CONTRACT-V3）
 
-- **平台版本**：`FSX_V3_PLATFORM_VERSION = 0x00030100`（FSX v3.1.0，ABI `0x0301`）。
-- **适用基线**：FSX v3.1.0 发布源码（平台源码、应用 SDK 头文件及已登记的测试）。
+- **平台版本**：`FSX_V3_PLATFORM_VERSION = 0x00030102`（FSX v3.1.2，ABI `0x0301`）。
+- **适用基线**：FSX v3.1.2 发布源码（平台源码、应用 SDK 头文件及已登记的测试）。
 - **证据等级**：`[A]` 为源码、头文件、静态断言或构建清单直接证实；`[B]` 为源码与平台仿真测试互证；`[I]` 为代码边界或未完成实机确认的判断。
 - **状态含义**：**已实现**表示文档保证在当前基线中有实现；**部分实现**表示存在本文指出的边界或执行缺口；**未实现**表示接口或功能当前不可用。平台测试在仿真中通过不等于实机验证。
 - **应用通则**：应用必须按 `abi_version`、`platform_version`、能力位和各接口表的 `struct_size` / `version` 检查兼容性；不得依赖标为“实现细节”的内存布局，不得向平台接口传入无效指针。
-- **验证名称**：下文测试名均来自 `impl/TEST_TIERS.md` 和 `impl/run_tests.py`；契约检查脚本按仓库相对路径标出。以 `expectedFailure` 装饰的平台测试是已知缺口探针，不作为通过证据。
+- **验证名称**：下文测试名均来自 `impl/TEST_TIERS.md` 和 `impl/run_tests.py`；契约检查脚本按仓库相对路径标出。
 
 ---
 
@@ -51,10 +51,10 @@
 ### M6：系统内存与指针边界
 
 - 系统代码、内核状态、模块槽、字体工作区、FSX 栈、金丝雀和音频 DMA 等平台区域不属于应用分配池；`mem.regions()` 对模块槽等明确切分排除。[A]
-- 当前若干接口会用 `v3_ptr_valid()` 检查参数是否落在粗略 RAM 范围并避开部分保留区；这不是完整的应用内存白名单。应用与系统仍共用地址空间，平台没有为应用启用 MMU 隔离；未经审核的原生代码仍可能直接访问系统地址。[A]
+- 插件侧 `v3_ptr_valid()` 只拒绝空指针或零长度，不验证地址范围、可写权限、内存映射或保留区；字符串参数仍检查非空、非空串及终止符上限。它不是应用内存白名单。应用与系统仍共用地址空间，平台没有为应用启用 MMU 隔离；未经审核的原生代码仍可能直接访问系统地址。[A]
 - **应用义务**：只读写应用自身代码/BSS、成功租用的内存、合法绘图目标和本任务栈；不得直接访问系统区、MMIO 或未分配地址。
-- **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `v3_ptr_valid()` / `list_regions_unlocked()`；接口指针校验覆盖面有限，且无 MMU 隔离。[A]
-- **验证方式**：`test_contract_probes.ContractProbeTests.test_contract_A1_rejects_system_pointer`、`test_contract_probes.ContractProbeTests.test_contract_A2_rejects_system_pointer` 和 `test_contract_probes.ContractProbeTests.test_contract_A8_rejects_system_pointer` 均标为 `expectedFailure`，记录接口指针隔离缺口；不是通过结果。[B]
+- **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `v3_ptr_valid()` / `list_regions_unlocked()`；插件 API 不提供地址白名单或 MMU 隔离。[A]
+- **验证方式**：`test_v3_runtime.V3RuntimeTests.test_static_b0_task_stack_and_live_timeout_fallback` 验证 B0 静态栈可建任务；空指针及音频长度溢出由 `verify_v31.py` 和 `verify_a8_audio_arm_null_overflow.py` 覆盖。[B]
 
 ### M7：栈与池金丝雀
 
@@ -83,10 +83,10 @@
 
 ### R2：后台任务
 
-- 最多 4 个并发后台任务。任务栈必须通过 `mem.lease()` 独占租用，至少 2,048 B、8 字节对齐；优先级限制为 4 至 8。应用主函数返回时平台请求所有任务停止，并最多等待 5,000 ms；超时会进入平台重启回退。V3.0.1 通过 NORTi 三点上下文切换挂钩（`0x604BF700`/`0x604BF880`/`0x604BF9B4`）与 2 KiB 常驻表为最多 6 个并发任务保存/恢复完整 VFPv3-D32/NEON（`d0-d31` + `fpscr`）上下文。[A]
-- 应用应周期性检查 `task_should_stop()`，退出前停止后台工作；不得在任务仍运行时释放其栈租约。
+- 最多 4 个并发后台任务。任务栈须为调用方管理的可写内存，至少 2,048 B、8 字节对齐；可使用 B0 静态栈，无须通过 `mem.lease()` 租用。应用须保证入口可执行、栈在任务结束前持续有效且任务间不重叠；优先级限制为 4 至 8。应用主函数返回时平台请求所有任务停止，并最多等待 5,000 ms；超时会进入平台重启回退。V3.0.1 通过 NORTi 三点上下文切换挂钩（`0x604BF700`/`0x604BF880`/`0x604BF9B4`）与 2 KiB 常驻表为最多 6 个并发任务保存/恢复完整 VFPv3-D32/NEON（`d0-d31` + `fpscr`）上下文。[A]
+- 应用应周期性检查 `task_should_stop()`，退出前停止后台工作；若用租约作栈，不得在任务仍运行时释放该租约。
 - **状态：已实现**（真实设备上的 NORTi 调度仍需实机确认 `[I]`）。依据：`impl/fsx_v3_module.c` 的 `V3_MAX_TASKS` / `V3_TASK_JOIN_MS`、`api_task_create()` / `api_task_wait()`，`impl/fsx_v3_task.S` 及 `impl/hooks.S` 的 VFP 上下文切换实现。
-- **验证方式**：`test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit`；`test_v3_runtime.V3RuntimeTests.test_live_task_timeout_invokes_platform_reboot_fallback`。[B]
+- **验证方式**：`test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit`；`test_v3_runtime.V3RuntimeTests.test_static_b0_task_stack_and_live_timeout_fallback`。[B]
 
 ### R3：资源锁与同步
 
@@ -121,7 +121,7 @@
 
 ### P2：FXV3 包头与能力门控
 
-- 包头为 272 B 小端结构，格式版本 2、ABI `0x0301`；固定加载标志必须设置，平台最小版本不得高于 `0x00030100`（`0x00030001` 与 `0x00030000` 等历史下限兼容包仍可通过）。平台验证包头 CRC、标志、地址、能力位、语言字段、保留字段及相关偏移；无效包不会进入 `app_main()`。[A]
+- 包头为 272 B 小端结构，格式版本 2、ABI `0x0301`；固定加载标志必须设置，平台最小版本不得高于 `0x00030102`（`0x00030001` 与 `0x00030000` 等历史下限兼容包仍可通过）。平台验证包头 CRC、标志、地址、能力位、语言字段、保留字段及相关偏移；无效包不会进入 `app_main()`。[A]
 - 包头元数据先用于扫描；完整兼容性检查在应用加载时执行。当前加载流程会先将代码暂存到 B0，再由运行时模块拒绝无效包；因此“拒绝执行”有保证，“拷贝前拒绝”不作保证。[A]
 - **状态：已实现**（加载执行门控；提前到 B0 拷贝前的预检未承诺）。依据：`impl/fsx_v3_format.h` 的格式常量，`impl/fsx_v3_module.c` 的 `v3_app_header_valid()`。
 - **验证方式**：`test_v3.V3FormatTests.test_bad_magic_and_header_crc_rejected`；`test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`；`test_v3.V3FormatTests.test_fixed_load_flag_is_required`。[B]
@@ -166,7 +166,7 @@
 
 - `app_main()` 返回后平台向后台任务发停止请求，并最多等待 **5,000 ms**。超过时限会进入重启回退，避免回收仍在运行任务所用的栈和应用代码。[A]
 - **状态：已实现。** 依据：`impl/fsx_v3_module.c` 的 `V3_TASK_JOIN_MS`、`api_task_wait()` 及 `fsx_v3_module_entry()`。
-- **验证方式**：`test_v3_runtime.V3RuntimeTests.test_live_task_timeout_invokes_platform_reboot_fallback`。[B]
+- **验证方式**：`test_v3_runtime.V3RuntimeTests.test_static_b0_task_stack_and_live_timeout_fallback`。[B]
 
 ### T5：时间与 RTC
 
@@ -185,21 +185,21 @@
 - 桌面翻页必须一次提交完整的新页；缺失的图标先显示空白占位。一次翻页只 present 一次；快速旋钮输入可合并到最终页。后台图标载入只提交对应图标格，不能先提交空白整页或中间画面。[B]
 - 部分接口接收的 `fb`、图像源或文本指针尚未做完整的应用范围和容量校验；应用仍必须自行保证地址、步幅、缓冲容量及字符串结束符正确。[A]
 - **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `api_gfx_canvas()` / `api_gfx_present()`，`impl/fsx_shell.c` 的 `render_and_present_launcher()` / `render_and_present_launcher_icon()`。
-- **验证方式**：桌面行为由 `test_fsx_r9.FSXR9FullTests.test_75_u4_11_and_40_app_page_flip_presents_one_complete_frame`、`test_fsx_r9.FSXR9FullTests.test_76_u4_fast_func_dial_delta_presents_only_the_last_page`、`test_fsx_r9.FSXR9FullTests.test_77_u4_background_icon_refill_changes_only_its_grid_cell` 验证；指针缺口由标为 `expectedFailure` 的 `test_contract_probes.ContractProbeTests.test_contract_A1_rejects_system_pointer` 记录。[B]
+- **验证方式**：桌面行为由 `test_fsx_r9.FSXR9FullTests.test_75_u4_11_and_40_app_page_flip_presents_one_complete_frame`、`test_fsx_r9.FSXR9FullTests.test_76_u4_fast_func_dial_delta_presents_only_the_last_page`、`test_fsx_r9.FSXR9FullTests.test_77_u4_background_icon_refill_changes_only_its_grid_cell` 和 `test_fsx_r9.FSXR9FullTests.test_81_w4b_sub_dial_selects_across_pages_and_press_launches` 验证；指针范围由调用方负责，插件 API 不提供统一地址白名单。[B]
 
 ### A2：`fs` 文件接口
 
-- 文件接口提供打开、读写、定位、查询位置（`tell`）、关闭、目录遍历以及 `mkdir`/`remove`/`rename`/`stat`。所有路径在调用底层 FAT 前均经 `v3_normalize_path_pair()` 规范化为 `I:\...`；失效句柄、无效参数、未挂载 SD 和并发文件超限会返回错误。应用最多同时打开 **2 个文件**（经 `FONT.FXF` 惰性让出）和 **4 个目录**；`stat()` 对打开中的文件读取原厂 `FILE* + 0x2C` 长度，其余情况经目录遍历读取且不消耗文件句柄。[A]
-- `fs.open()` 拒绝以写模式打开受保护的平台文件；`fs.mkdir()` 若目标已是已存在的目录（含 `I:\FTX-1\APP` 根目录）则直接返回 `FSX_V3_OK` 且不写拒绝日志，但仍拒绝不存在的受保护目录及受保护文件；`fs.rename()` 同目录切分单级文件名调用 `FAT_RENAME`、跨目录调用 `FAT_MOVE`（`0x60473914`），并拒绝源/目标受保护路径或打开中的源文件；`fs.remove()` 拒绝删除打开中的文件（`FSX_V3_E_BUSY`）与受保护路径，并支持通过受 `fsx_allow_rmdir` 门控的补丁点 `0x6046BF0C` 删除空目录（非空目录拒绝）。读写及句柄关闭会检查 SD/底层 I/O 状态。[A]
+- 文件接口提供打开、读写、定位、查询位置（`tell`）、关闭、目录遍历以及 `mkdir`/`remove`/`rename`/`stat`。所有路径在调用底层 FAT 前均经 `v3_normalize_path_pair()` 规范化为 `I:\...`，并检查盘符、格式、根目录边界和长度；失效句柄、无效参数、未挂载 SD 和并发文件超限会返回错误。应用最多同时打开 **2 个文件**（经 `FONT.FXF` 惰性让出）和 **4 个目录**；`stat()` 对打开中的文件读取原厂 `FILE* + 0x2C` 长度，其余情况经目录遍历读取且不消耗文件句柄。[A]
+- 插件 API 不再检查平台系统文件路径写保护：应用可对可访问路径调用写入、建删目录及重命名；应用代码须自行避免破坏 `UI/`、`SWAP.BIN`、构建标识、日志和其他系统文件。`fs.mkdir()` 对已存在目录返回 `FSX_V3_OK`；`fs.rename()` 同目录调用 `FAT_RENAME`、跨目录调用 `FAT_MOVE`（`0x60473914`），并拒绝打开中的源文件；`fs.remove()` 拒绝删除打开中的文件（`FSX_V3_E_BUSY`），支持通过 `0x6046BF0C` 删除空目录并拒绝非空目录。读写及句柄关闭会检查 SD/底层 I/O 状态。[A]
 - **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `v3_normalize_path_pair()` / `api_fs_open()` / `api_fs_read()` / `api_fs_write()` / `api_fs_readdir()` / `api_fs_mkdir()` / `api_fs_remove()` / `api_fs_rename()` / `api_fs_stat()` / `api_fs_tell()`，`impl/fsx.c` 的 `api_sd_rename()` / `api_sd_rmdir()`，以及 `impl/hooks.S` 的 `fsx_fat_remove_dir_hook`。
-- **验证方式**：系统文件拒写由 `test_batch1_regressions.Batch1RegressionTests.test_contract_A2_protected_system_files_reject_write` 与 `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_protected_dir_succeeds_without_log` 验证；SD 文件服务及 `stat`/`rename`/`remove`/`rmdir` 语义由 `test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir` 与 `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_v31test_files_page_sequence_and_normalization` 覆盖。指针缺口由标为 `expectedFailure` 的 `test_contract_probes.ContractProbeTests.test_contract_A2_rejects_system_pointer` 记录。[B]
+- **验证方式**：UI 写入许可与路径长度检查由 `test_batch1_regressions.Batch1RegressionTests.test_contract_A2_path_normalization_and_ui_write` 验证；已存在目录幂等由 `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_dir_is_idempotent` 验证；SD 文件服务及 `stat`/`rename`/`remove`/`rmdir` 语义由 `test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir` 与 `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_v31test_files_page_sequence_and_normalization` 覆盖。[B]
 
 ### A3：`input` 输入接口
 
 - 输入组提供触摸、按键、按键事件、旋钮、旋钮认领、BACK 状态、触摸诊断以及 V3.0.1 的 `set_back_mode()`、`set_key_passthrough()` 和 `beep()`；无效旋钮索引按安全空值处理。`KEY_POWER`、长按 `KEY_BACK`、长按 `KEY_SDX` 始终由平台保留不可透传；应用进出时自动复位 `back_mode` 与 `key_passthrough_mask`。[A]
 - 输出指针的空值处理按各函数实现；非空非法地址未由统一指针白名单覆盖。应用必须给所有非空输出参数提供有效可写缓冲。[A]
 - **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `populate_context()` 与 `impl/fsx.c` 输入服务函数。
-- **验证方式**：输入事件由 `test_fsx_r9.FSXR9FullTests.test_46_t8_3_key_event_ring_and_pop_key_event` 覆盖；输出指针缺口由标为 `expectedFailure` 的 `test_contract_probes.ContractProbeTests.test_contract_A3_rejects_system_pointer` 记录。[B]
+- **验证方式**：输入事件由 `test_fsx_r9.FSXR9FullTests.test_46_t8_3_key_event_ring_and_pop_key_event` 覆盖；输出缓冲有效性由调用方负责。[B]
 
 ### A4：`time` 时间接口
 
@@ -213,19 +213,19 @@
 - 内存组提供区域枚举、租约、释放、池分配和可用量查询。租约对齐必须为不大于 4,096 的 2 次幂；小于 4 的对齐按实现提升。无效索引、越界、活动后缓冲、代码区和陈旧令牌会被拒绝。[A]
 - `regions()` / `lease()` 的输出指针没有覆盖完整的地址/容量校验；`pool_alloc()` 与 `lease()` 也没有跨分配器冲突检查。应用须校验返回码和空指针，并遵守 M4。[A]
 - **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `api_mem_regions()` / `api_mem_lease()` / `api_mem_release()`，`impl/fsx.c` 的 `api_pool_alloc()`。
-- **验证方式**：租约/耗尽行为由 `test_contract_probes.ContractProbeTests.test_contract_R4_lease_release_invalidates_token`、`test_contract_probes.ContractProbeTests.test_contract_R5_pool_exhaustion_returns_null_and_recovers_on_exit` 覆盖；输出指针缺口由标为 `expectedFailure` 的 `test_contract_probes.ContractProbeTests.test_contract_A5_rejects_system_pointer` 记录。[B]
+- **验证方式**：租约/耗尽行为由 `test_contract_probes.ContractProbeTests.test_contract_R4_lease_release_invalidates_token`、`test_contract_probes.ContractProbeTests.test_contract_R5_pool_exhaustion_returns_null_and_recovers_on_exit` 覆盖；输出缓冲有效性由调用方负责。[B]
 
 ### A6：`rtos` 后台任务接口
 
-- 任务创建验证任务数、入口位于应用镜像、栈来自有效租约、栈大小与对齐、优先级和句柄；`task_wait()`、停止请求与停止状态接受代数句柄。[A]
+- 任务创建检查入口、栈和输出句柄非空，并验证任务数、栈大小/8 字节对齐、地址加法溢出、优先级及活动栈重叠；不检查任务入口位于应用镜像内，也不要求任务栈来自租约。`task_wait()`、停止请求与停止状态接受代数句柄。[A]
 - `out_task`、名称等参数仍需应用提供有效内存；统一的可写/可读地址范围校验未覆盖所有参数。
 - **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `api_task_create()` / `api_task_wait()`。
-- **验证方式**：任务容量由 `test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit`、`test_v3_runtime.V3RuntimeTests.test_module_rejects_unavailable_task_capability_before_app` 覆盖；输出句柄指针缺口由标为 `expectedFailure` 的 `test_contract_probes.ContractProbeTests.test_contract_A6_rejects_system_pointer` 记录。[B]
+- **验证方式**：任务容量由 `test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit`、`test_v3_runtime.V3RuntimeTests.test_static_b0_task_stack_and_live_timeout_fallback`、`test_v3_runtime.V3RuntimeTests.test_module_rejects_unavailable_task_capability_before_app` 覆盖；输出句柄缓冲有效性由调用方负责。[B]
 
 ### A7：`dsp` 接口
 
 - DSP 表保留供兼容使用，`version` 为 0、保留指针为空，平台不声明 `FSX_V3_CAP_DSP`；当前没有可调用的 DSP 服务。[A]
-- 应用只有在能力位和表版本均指示可用时才能调用 DSP；在 v3.1.0 中不得使用保留槽。
+- 应用只有在能力位和表版本均指示可用时才能调用 DSP；在 v3.1.2 中不得使用保留槽。
 - **状态：已实现**（契约目标是明确报告 DSP 不可用）。依据：`apps/fsx_v3_api.h` 的 `fsx_v3_dsp_api_t`，`impl/fsx_v3_module.c` 的 `populate_context()`。
 - **验证方式**：`test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`。[B]
 
@@ -234,21 +234,21 @@
 - 音频组支持接收采集、环形缓冲、采样率选择和音频状态；环形接口支持 8 kHz、12 kHz、16 kHz。DMA 数据只在满足安全状态时读写，帧和缓冲边界会受检查。[A]
 - `arm_rx()` 拒绝空目标、零长度及算术溢出，但不证明任意非空地址实际属于应用可写内存；所有非空输出缓冲必须有效，应用应在退出或释放缓冲前停止采集。[A]
 - **状态：部分实现。** 依据：`impl/fsx.c` 的 `api_audiocap_arm()` / `fsx_audiocap_tap()`，`impl/fsx_v3_module.c` 的 `api_audio_rx_read()` / `api_audio_set_sample_rate()`。
-- **验证方式**：空指针/溢出由 `test_batch1_regressions.Batch1RegressionTests.test_contract_A8_audio_null_and_overflow_are_rejected` 覆盖；非法目标地址缺口由标为 `expectedFailure` 的 `test_contract_probes.ContractProbeTests.test_contract_A8_rejects_system_pointer` 记录。[B]
+- **验证方式**：空指针/溢出由 `test_batch1_regressions.Batch1RegressionTests.test_contract_A8_audio_null_and_overflow_are_rejected` 覆盖；非空缓冲的可访问性由调用方负责。[B]
 
 ### A9：`radio` 电台状态与控制
 
 - `radio` 提供只读状态快照、扩展状态（`get_state_ex`，支持 VFO-A/B 模式区分、无 GPS 时 `my_grid` 置空、实时发射功率 `po_meter_raw`/`po_meter_valid`）、设频率/模式/滤波/功率/异频控制，以及 V3.0.1 统一 ASCII CAT RPC `cat_rpc()`（需 `FSX_V3_CAP_CAT_RPC` 与 MAIN 链路就绪）。[A]
 - 输出结构须由应用提供可写缓冲。指针检查仅覆盖粗略 RAM 边界，不能替代完整的应用范围验证。实际电台行为需实机确认。[I]
 - **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `api_radio_snapshot()` / `api_radio_get_state_ex()` / `api_radio_cat_rpc()` / `api_radio_set_freq_hz()` / `api_radio_set_tx_power_dw()`。
-- **验证方式**：链路与状态路径由 `test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat` 覆盖；输出指针探针 `test_contract_probes.ContractProbeTests.test_contract_A9_rejects_system_pointer` 标为 `expectedFailure`，记录一般地址白名单缺口。[B]
+- **验证方式**：链路与状态路径由 `test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat` 覆盖；输出缓冲有效性由调用方负责。[B]
 
 ### A10：`sys` 系统信息与退出接口
 
 - 系统组提供语言、平台版本、退出请求、重启、VFP、消息计数、金丝雀、内存信息和文件错误查询。`memory_info()` 的输出参数允许为空；诊断访问能力由包标志表示。[A]
 - 非空 `memory_info()` 输出指针未经过完整可写地址白名单检查。诊断标志不是 MMU 或运行期安全隔离。[A]
 - **状态：部分实现。** 依据：`impl/fsx_v3_module.c` 的 `api_sys_memory_info()` / `api_sys_exit_reboot()` / `populate_context()`。
-- **验证方式**：系统信息调用由 `test_fsx_r9.FSXR9FullTests.test_52_abi_v4_rtc_tz_uptime_main_msg_canary_meminfo` 覆盖；输出指针缺口由标为 `expectedFailure` 的 `test_contract_probes.ContractProbeTests.test_contract_A10_rejects_system_pointer` 记录。[B]
+- **验证方式**：系统信息调用由 `test_fsx_r9.FSXR9FullTests.test_52_abi_v4_rtc_tz_uptime_main_msg_canary_meminfo` 覆盖；输出缓冲有效性由调用方负责。[B]
 
 ### A11：`scope` RF 频谱采集接口
 
@@ -330,9 +330,9 @@
 
 ### V1：平台版本
 
-- 平台版本号为 `0x00030100`，即 FSX v3.1.0。`min_platform_version` 不大于 `0x00030100`（包括 `0x00030001` 与 `0x00030000`）且 ABI 为 `0x0301` 的包均可兼容运行；高于 `0x00030100` 的包不兼容并被拒绝。[A]
+- 平台版本号为 `0x00030102`，即 FSX v3.1.2。`min_platform_version` 不大于 `0x00030102`（包括 `0x00030001` 与 `0x00030000`）且 ABI 为 `0x0301` 的包均可兼容运行；高于 `0x00030102` 的包不兼容并被拒绝。[A]
 - **状态：已实现。** 依据：`impl/fsx_v3_format.h`、`apps/fsx_v3_api.h` 的 `FSX_V3_PLATFORM_VERSION`，`impl/fsx_v3_module.c` 的 `v3_app_header_valid()`。
-- **验证方式**：`impl/contract_checks/verify_06_version_v20.py`；`test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v310_platform`。[B]
+- **验证方式**：`impl/contract_checks/verify_06_version_v20.py`；`test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v312_platform`。[B]
 
 ### V2：ABI 与结构布局
 
@@ -343,7 +343,7 @@
 
 ### V3：契约修订规则
 
-- 本契约定义 FSX v3.1.0 的保证。保持 ABI 不变时，契约修订不得收紧既有应用义务或撤销既有保证；若必须作不兼容修改，应升级 ABI，并由包头校验拒绝不兼容应用。[A/I]
+- 本契约定义 FSX v3.1.2 的保证。保持 ABI 不变时，契约修订不得收紧既有应用义务或撤销既有保证；若必须作不兼容修改，应升级 ABI，并由包头校验拒绝不兼容应用。[A/I]
 - 应用应使用平台版本、ABI 和能力位判断可用功能，不得从构建日期或未公开内存特征推断兼容性。
 - **状态：已实现**（兼容门控已实现；治理规则由发布审查执行）。依据：`impl/fsx_v3_module.c` 的 `v3_app_header_valid()` / `fsx_v3_module_entry()`。
 - **验证方式**：`test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`；`impl/contract_checks/verify_06_version_v20.py`。[B]
@@ -364,7 +364,7 @@
 
 ---
 
-## 9｜v3.1.0 已知限制与后续批次
+## 9｜v3.1.2 已知限制与后续批次
 
 - **受控发射与 CAT RPC 接口**：能力位和 `tx` 表版本由 MAIN E8/F8 握手状态门控。平台每 400 ms 发送心跳，并按 `max_lease_ms` 自动续租；通用 `tx.start()` 传入 0 时使用 30,000 ms 默认值，非零值在 30,000 ms 硬上限内运行。`radio.cat_rpc()`（仅屏蔽 `PB`）直接转发至原厂 `stock_cat_dispatch()`，平台不对 `EX` 等写配置/EEPROM 指令作过滤。实机链路行为尚待验证，调用方法见 `docs/TX-API.md`。[A/I]
 - **无 MMU 隔离**：平台没有为应用切换隔离页表；X2/X3 的运行期保护依赖审核，无法约束任意原生代码。[A]

@@ -96,6 +96,7 @@
 | `test_fsx_r9.FSXR9FullTests.test_78_t6_real_launch_clears_secondary_cache_and_restores_page_images` | platform | 平台门槛：真实启动 FB1 探针并返回，验证契约 M（内存）的二级缓存失效与图标行为 |
 | `test_fsx_r9.FSXR9FullTests.test_79_t6_removed_launch_invalidation_fails_on_cache_and_pixels` | platform | 平台门槛：真实启动 FB1 探针并返回，验证契约 M（内存）的二级缓存失效与图标行为 |
 | `test_fsx_r9.FSXR9FullTests.test_80_u5_missing_icon_defaults_and_failures_commit_locally` | platform | 平台门槛：验证无图标默认图、载入占位和图标失败后的单格恢复 |
+| `test_fsx_r9.FSXR9FullTests.test_81_w4b_sub_dial_selects_across_pages_and_press_launches` | platform | 平台门槛：验证 SUB DIAL 跨分页选择与按压启动（A3） |
 | `test_dmrdiag.DMRDiagTests.test_01_dmrdiag_v3_metadata_and_payload_checks` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
 | `test_dmrdiag.DMRDiagTests.test_02_desktop_launch_render_back_and_nor_safety` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
 | `test_dmrdiag.DMRDiagTests.test_03_v16_sample_equivalence_and_structural_negative_logs` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
@@ -184,14 +185,14 @@
 | `test_v3_runtime.V3RuntimeTests.test_demo_v3_runtime_lifecycle` | apps | 验证指定随包应用的运行时行为 |
 | `test_v3_runtime.V3RuntimeTests.test_dmrdiag_v3_runtime_lifecycle` | apps | 验证指定随包应用的运行时行为 |
 | `test_v3_runtime.V3RuntimeTests.test_freqhud_v3_runtime_lifecycle` | apps | 验证指定随包应用的运行时行为 |
-| `test_v3_runtime.V3RuntimeTests.test_live_task_timeout_invokes_platform_reboot_fallback` | platform | 平台门槛：验证后台任务创建、停止、join 或能力降级；由 test_v3_runtime.test_live_task_timeout_invokes_platform_reboot_fallback 直接检查（R2） |
 | `test_v3_runtime.V3RuntimeTests.test_loader_rejects_module_file_crc_mismatch` | platform | 平台门槛：验证 FAT 句柄、挂载状态及 SD 故障后的清理；由 test_v3_runtime.test_loader_rejects_module_file_crc_mismatch 直接检查（R1/F5） |
 | `test_v3_runtime.V3RuntimeTests.test_migrated_apps_present_draw_and_return_on_back` | platform | 平台门槛：验证 BACK 通知、软卡死宽限、硬卡死恢复或退出屏障；由 test_v3_runtime.test_migrated_apps_present_draw_and_return_on_back 直接检查（T2/T3/T4） |
-| `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v310_platform` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_min_platform_v301_package_accepted_on_v310_platform 直接检查（P1/P2/P3） |
+| `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v312_platform` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_min_platform_v301_package_accepted_on_v312_platform 直接检查（P1/P2/P3） |
 | `test_v3_runtime.V3RuntimeTests.test_module_calls_app_and_returns_result` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_module_calls_app_and_returns_result 直接检查（P1/P2/P3） |
 | `test_v3_runtime.V3RuntimeTests.test_module_rejects_unavailable_task_capability_before_app` | platform | 平台门槛：验证后台任务创建、停止、join 或能力降级；由 test_v3_runtime.test_module_rejects_unavailable_task_capability_before_app 直接检查（R2） |
 | `test_v3_runtime.V3RuntimeTests.test_packaged_demo3_runs_presents_and_returns_on_back` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_packaged_demo3_runs_presents_and_returns_on_back 直接检查（P1/P2/P3） |
 | `test_v3_runtime.V3RuntimeTests.test_probe_v3_runtime_lifecycle` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_v3_runtime.test_probe_v3_runtime_lifecycle 直接检查（M1/F6） |
+| `test_v3_runtime.V3RuntimeTests.test_static_b0_task_stack_and_live_timeout_fallback` | platform | 平台门槛：检查栈或保护字的完整性及越界告警；由 test_v3_runtime.test_static_b0_task_stack_and_live_timeout_fallback 直接检查（M7） |
 | `test_v3_runtime.V3RuntimeTests.test_sysinfo_v3_runtime_lifecycle` | apps | 验证指定随包应用的运行时行为 |
 | `test_v3_runtime.V3RuntimeTests.test_touchcal_v3_runtime_lifecycle` | apps | 验证指定随包应用的运行时行为 |
 | `test_v3_runtime.V3RuntimeTests.test_trusted_diagnostic_flag_is_explicit_context_metadata` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_v3_runtime.test_trusted_diagnostic_flag_is_explicit_context_metadata 直接检查（M1/F6） |
@@ -224,7 +225,7 @@
 | `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_canvas_geometry_corners_center_and_top_clean` | platform | 平台门槛：核对画布/帧缓冲/FB2 的边界与保留区排除；由 test_v3_desktop_apps.test_v3_canvas_geometry_corners_center_and_top_clean 直接检查（M2/M3/M5） |
 | `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_supplement_font_in_memory_and_oversize_rejected` | platform | 平台门槛：验证系统字库读取、损坏拒绝和渲染回退；由 test_v3_desktop_apps.test_v3_supplement_font_in_memory_and_oversize_rejected 直接检查（F2） |
 | `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_vfpbench_desktop_launch_draw_and_back_return` | apps | 应用层：检查指定随包应用的桌面生命周期或绘制；平台装载/退出由 contract probes 覆盖（P3/T2） |
-| `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_protected_dir_succeeds_without_log` | platform | 平台门槛：验证契约 V5 的平台边界；由 test_v3_desktop_apps.test_w2e_mkdir_existing_protected_dir_succeeds_without_log 直接检查（V5） |
+| `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_dir_is_idempotent` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_v3_desktop_apps.test_w2e_mkdir_existing_dir_is_idempotent 直接检查（M1/F6） |
 | `test_font_runtime.FontFormatTests.test_about_source_character_without_any_cmap_glyph_fails_build` | platform | 平台门槛：验证契约 V5 的平台边界；由 test_font_runtime.test_about_source_character_without_any_cmap_glyph_fails_build 直接检查（V5） |
 | `test_font_runtime.FontFormatTests.test_default_charset_has_gb2312_and_technical_symbols` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_font_runtime.test_default_charset_has_gb2312_and_technical_symbols 直接检查（M1/F6） |
 | `test_font_runtime.FontFormatTests.test_default_letters_and_technical_symbols_render_real_cmap_glyphs` | platform | 平台门槛：验证绘图、画布呈现与可见帧缓冲隔离；由 test_font_runtime.test_default_letters_and_technical_symbols_render_real_cmap_glyphs 直接检查（A1/M3） |
@@ -256,14 +257,6 @@
 | `test_probe_unicorn_suite.ProbeUnicornTests.test_rtc_and_audio_pmccntr_calibration` | apps | 应用层：test_probe_unicorn_suite 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
 | `test_probe_unicorn_suite.ProbeUnicornTests.test_sentinel` | apps | 应用层：test_probe_unicorn_suite 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
 | `test_probe_unicorn_suite.ProbeUnicornTests.test_sentinel_metadata_crc` | apps | 应用层：test_probe_unicorn_suite 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
-| `test_contract_probes.ContractProbeTests.test_contract_A10_rejects_system_pointer` | platform | 平台门槛：最小 v3 探针验证契约 A10，不依赖随包应用功能 |
-| `test_contract_probes.ContractProbeTests.test_contract_A1_rejects_system_pointer` | platform | 平台门槛：最小 v3 探针验证契约 A1，不依赖随包应用功能 |
-| `test_contract_probes.ContractProbeTests.test_contract_A2_rejects_system_pointer` | platform | 平台门槛：最小 v3 探针验证契约 A2，不依赖随包应用功能 |
-| `test_contract_probes.ContractProbeTests.test_contract_A3_rejects_system_pointer` | platform | 平台门槛：最小 v3 探针验证契约 A3，不依赖随包应用功能 |
-| `test_contract_probes.ContractProbeTests.test_contract_A5_rejects_system_pointer` | platform | 平台门槛：最小 v3 探针验证契约 A5，不依赖随包应用功能 |
-| `test_contract_probes.ContractProbeTests.test_contract_A6_rejects_system_pointer` | platform | 平台门槛：最小 v3 探针验证契约 A6，不依赖随包应用功能 |
-| `test_contract_probes.ContractProbeTests.test_contract_A8_rejects_system_pointer` | platform | 平台门槛：最小 v3 探针验证契约 A8，不依赖随包应用功能 |
-| `test_contract_probes.ContractProbeTests.test_contract_A9_rejects_system_pointer` | platform | 平台门槛：最小 v3 探针验证契约 A9，不依赖随包应用功能 |
 | `test_contract_probes.ContractProbeTests.test_contract_F1_sd_removed_during_app_returns_to_desktop` | platform | 平台门槛：最小 v3 探针验证契约 F1，不依赖随包应用功能 |
 | `test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit` | platform | 平台门槛：最小 v3 探针验证契约 R2，不依赖随包应用功能 |
 | `test_contract_probes.ContractProbeTests.test_contract_R4_lease_release_invalidates_token` | platform | 平台门槛：最小 v3 探针验证契约 R4，不依赖随包应用功能 |
@@ -285,7 +278,7 @@
 | `test_v31a_contract.V31AContractTests.test_v31b_sync_exit_wakes_blocked_waiters_without_reboot` | platform | 平台门槛：验证 v3.1a 输入、同步、BACK、radio 有效位和 TX 租约行为 |
 | `test_txtest.TXTestTests.test_txtest_bilingual_package_two_step_lease_and_stop_mutations` | platform | 平台门槛：验证 X1 TXTEST 的最低功率、两步确认、5 秒租约、音频单音与停止路径 |
 | `test_txtest.TXTestTests.test_txtest_tx_start_lease_is_capped_and_simulation_is_bounded` | platform | 平台门槛：验证 X1 TXTEST 的最低功率、两步确认、5 秒租约、音频单音与停止路径 |
-| `test_batch1_regressions.Batch1RegressionTests.test_contract_A2_protected_system_files_reject_write` | platform | 平台门槛：正式回归验证契约 A2 的第 1 批平台行为 |
+| `test_batch1_regressions.Batch1RegressionTests.test_contract_A2_path_normalization_and_ui_write` | platform | 平台门槛：正式回归验证契约 A2 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_A8_audio_null_and_overflow_are_rejected` | platform | 平台门槛：正式回归验证契约 A8 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_F5_sd_pull_io_errors` | platform | 平台门槛：正式回归验证契约 F5 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_M5_fb2_excludes_audio_dma_region` | platform | 平台门槛：正式回归验证契约 M5 的第 1 批平台行为 |
@@ -293,6 +286,6 @@
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_P1_launch_magic_rejection_is_logged` | platform | 平台门槛：正式回归验证契约 P1 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths` | platform | 平台门槛：正式回归验证契约 T3 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_hard_hang_reboots` | platform | 平台门槛：正式回归验证契约 T3 的第 1 批平台行为 |
-| `test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v20` | platform | 平台门槛：正式回归验证契约 V1 的第 1 批平台行为 |
+| `test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v312` | platform | 平台门槛：正式回归验证契约 V1 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_V5_fsx_log_format_path_and_rotation` | platform | 平台门槛：正式回归验证契约 V5 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_V5_reproducible_build_identity` | platform | 平台门槛：正式回归验证契约 V5 的第 1 批平台行为 |

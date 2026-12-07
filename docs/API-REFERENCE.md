@@ -1,6 +1,6 @@
-# FSX v3.1.0 API 参考（由 `apps/fsx_v3_api.h` 生成）
+# FSX v3.1.2 API 参考（由 `apps/fsx_v3_api.h` 生成）
 
-本页逐项解析 `apps/fsx_v3_api.h`（ABI `0x0301`，当前平台 `0x00030100`，兼容 `min_platform >= 0x00030001`）中的函数指针。函数签名与参数来自头文件；返回语义、能力和实现提示依据 `impl/fsx_v3_module.c` 归纳。未由源码确定的线程安全或时间上限明确标为未保证/待实测。
+本页逐项解析 `apps/fsx_v3_api.h`（ABI `0x0301`，当前平台 `0x00030102`，兼容 `min_platform >= 0x00030001`）中的函数指针。函数签名与参数来自头文件；返回语义、能力和实现提示依据 `impl/fsx_v3_module.c` 归纳。未由源码确定的线程安全或时间上限明确标为未保证/待实测。
 
 ## 全局错误码
 
@@ -9,7 +9,7 @@
 证据：`impl/fsx_v3_format.h:enum fsx_v3_status`；[A]。
 
 - `0 FSX_V3_OK` 成功。
-- `-1 INVALID` 参数、指针、路径或受保护文件校验无效。
+- `-1 INVALID` 参数、空指针、路径格式或长度无效。
 - `-2 UNSUPPORTED` 能力、版本、链路状态或底层服务不可用。
 - `-3 FULL` 资源池/队列无空位。
 - `-4 STALE` 过期或已释放句柄。
@@ -179,7 +179,7 @@
 
 ### `fsx_v3_fs_api_t`
 
-应用最多同时打开 2 个文件；打开第 2 个时运行时自动让出 `UI/FONT.FXF` 句柄并保留 RAM 索引与字形缓存，应用退出时也会双重挂起并在回桌面时校验恢复。`stat()` 对打开中的文件直接读取原厂 `FILE* + 0x2C` 的 RAM 长度，对已关闭文件或目录经 `opendir`/`readdir` 读取且不消耗文件句柄；`rename()` 同目录调用 `FAT_RENAME`（单级文件名）、跨目录调用 `FAT_MOVE`（`0x60473914`）；`remove()` 拒绝删除打开中的文件并支持删除空目录（通过受 `fsx_allow_rmdir` 门控的 `0x6046BF0C` 钩子）；`mkdir()` 对已存在的目录（含 `I:\FTX-1\APP`）直接返回 `FSX_V3_OK` 而不写拒绝日志；其余受保护路径与越界操作均被拒绝。 [证据: `apps/fsx_v3_api.h:fsx_v3_fs_api_t`; `impl/fsx_v3_module.c:fsx_v3_module_entry`; A]
+应用最多同时打开 2 个文件；打开第 2 个时运行时自动让出 `UI/FONT.FXF` 句柄并保留 RAM 索引与字形缓存，应用退出时也会双重挂起并在回桌面时校验恢复。`stat()` 对打开中的文件直接读取原厂 `FILE* + 0x2C` 的 RAM 长度，对已关闭文件或目录经 `opendir`/`readdir` 读取且不消耗文件句柄；`rename()` 同目录调用 `FAT_RENAME`（单级文件名）、跨目录调用 `FAT_MOVE`（`0x60473914`）；`remove()` 拒绝删除打开中的文件并支持删除空目录（通过受 `fsx_allow_rmdir` 门控的 `0x6046BF0C` 钩子）；`mkdir()` 对已存在的目录直接返回 `FSX_V3_OK`。路径仅做 `I:\...` 归一和格式/长度检查，不做平台系统文件路径写保护。 [证据: `apps/fsx_v3_api.h:fsx_v3_fs_api_t`; `impl/fsx_v3_module.c:fsx_v3_module_entry`; A]
 
 #### `open`
 
@@ -565,7 +565,7 @@
 
 ### `fsx_v3_rtos_api_t`
 
-v3.0.1 提供 4 槽代数句柄信号量与事件标志（`RTOS_SYNC`，需校验 8 个 NORTi ROM 序言）；退出时先唤醒阻塞等待者，再 join 后台任务，最后释放同步对象。 [证据: `apps/fsx_v3_api.h:fsx_v3_rtos_api_t`; `impl/fsx_v3_module.c:fsx_v3_module_entry`; A]
+最多 4 个后台任务，栈至少 2,048 B 且 8 字节对齐，可使用 B0 静态栈或应用管理的可写内存；平台不要求栈来自 `mem.lease()`，但调用方须保证其生命周期与任务一致。v3.0.1 提供 4 槽代数句柄信号量与事件标志（`RTOS_SYNC`，需校验 8 个 NORTi ROM 序言）；退出时先唤醒阻塞等待者，再 join 后台任务，最后释放同步对象。 [证据: `apps/fsx_v3_api.h:fsx_v3_rtos_api_t`; `impl/fsx_v3_module.c:fsx_v3_module_entry`; A]
 
 #### `task_create`
 
@@ -1304,6 +1304,6 @@ v3.0.1 新增 RSPI2 800-bin 频谱采集环（4 槽，位于 AD 保留区），�
 
 ## ABI 说明
 
-头文件声明 ABI `0x0301`、平台版本 `0x00030100`（v3.1.0，兼容 `min_platform` 为 `0x00030001`/`0x00030000` 的包），采用原地修订的子表布局并全部末尾保留 `reserved[]` 槽位（`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`）。旧 `0x0300` 应用须使用 `0x0301` 头文件重新编译。应用入口应核验 `abi_version`、`struct_size`、`platform_version` 与所需能力后再调用。
+头文件声明 ABI `0x0301`、平台版本 `0x00030102`（v3.1.2，兼容 `min_platform` 不高于 `0x00030102` 且 ABI 为 `0x0301` 的包），采用原地修订的子表布局并全部末尾保留 `reserved[]` 槽位（`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`）。旧 `0x0300` 应用须使用 `0x0301` 头文件重新编译。应用入口应核验 `abi_version`、`struct_size`、`platform_version` 与所需能力后再调用。
 
 **Evidence:** `apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_TX_API_VERSION/FSX_V3_PLATFORM_VERSION`, `fsx_v3_ctx`, static ABI assertions; [A].

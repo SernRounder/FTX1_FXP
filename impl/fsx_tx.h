@@ -155,6 +155,8 @@ typedef struct {
     uint32_t swr_closing_until_ms;
 
     uint32_t rx_wr, rx_rd;
+    uint32_t rx_slot_off;
+    uint32_t rx_resamp_fp;
     uint32_t tx_wr, tx_rd;
     uint32_t scope_wr, scope_rd;
     uint32_t scope_total_frames;
@@ -193,8 +195,10 @@ typedef struct {
     uint8_t  cat_rpc_ready;
     uint8_t  scope_enabled;
     char     my_call[16];
-    uint32_t telemetry_valid_mask;
 } fsx_tx_shared_t;
+
+typedef char fsx_tx_shared_size_must_be_0x80[
+    (sizeof(fsx_tx_shared_t) == 0x80u) ? 1 : -1];
 
 enum fsx_tx_telemetry_valid {
     FSX_TX_VALID_POWER   = 1u << 0,
@@ -235,9 +239,11 @@ typedef struct {
     int32_t  (*scope_rx_enable)(uint32_t enabled);
     int32_t  (*cat_rpc)(const char *cmd, char *resp, uint32_t resp_cap, uint32_t timeout_ms);
     int32_t  (*beep_send)(uint32_t type);
+    uint32_t (*telemetry_valid_mask)(void);
 } fsx_tx_host_ops_t;
 
 extern const fsx_tx_host_ops_t g_fsx_tx_host_ops;
+uint32_t fsx_rom_sig_equal(uintptr_t addr, const uint8_t sig[12]);
 
 /* Resident hooks & lifecycle calls (resident in .stub_payload). */
 uint32_t fsx_radio_dma_source(uintptr_t stock);

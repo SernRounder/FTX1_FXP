@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate bilingual per-function FSX v3.1.0 API reference docs from apps/fsx_v3_api.h."""
+"""Generate bilingual per-function FSX v3.1.2 API reference docs from apps/fsx_v3_api.h."""
 from __future__ import annotations
 
 import argparse
@@ -89,8 +89,8 @@ METHOD_CAP_OVERRIDE = {
 
 LOCAL = {
     "zh": {
-        "title": "FSX v3.1.0 API 参考（由 `apps/fsx_v3_api.h` 生成）",
-        "intro": "本页逐项解析 `apps/fsx_v3_api.h`（ABI `0x0301`，当前平台 `0x00030100`，兼容 `min_platform >= 0x00030001`）中的函数指针。函数签名与参数来自头文件；返回语义、能力和实现提示依据 `impl/fsx_v3_module.c` 归纳。未由源码确定的线程安全或时间上限明确标为未保证/待实测。",
+        "title": "FSX v3.1.2 API 参考（由 `apps/fsx_v3_api.h` 生成）",
+        "intro": "本页逐项解析 `apps/fsx_v3_api.h`（ABI `0x0301`，当前平台 `0x00030102`，兼容 `min_platform >= 0x00030001`）中的函数指针。函数签名与参数来自头文件；返回语义、能力和实现提示依据 `impl/fsx_v3_module.c` 归纳。未由源码确定的线程安全或时间上限明确标为未保证/待实测。",
         "group": "接口组", "signature": "C 签名", "params": "参数", "ret": "返回值 / 错误",
         "caller": "调用上下文", "blocking": "阻塞性", "cap": "所需能力", "since": "版本边界", "evidence": "证据",
         "generic_params": "参数名称与类型见 C 签名；单位、范围和结构语义见对应类型定义。",
@@ -109,7 +109,7 @@ LOCAL = {
         "global_error_evidence": "证据：`impl/fsx_v3_format.h:enum fsx_v3_status`；[A]。",
         "errors": [
             "`0 FSX_V3_OK` 成功。",
-            "`-1 INVALID` 参数、指针、路径或受保护文件校验无效。",
+            "`-1 INVALID` 参数、空指针、路径格式或长度无效。",
             "`-2 UNSUPPORTED` 能力、版本、链路状态或底层服务不可用。",
             "`-3 FULL` 资源池/队列无空位。",
             "`-4 STALE` 过期或已释放句柄。",
@@ -121,9 +121,9 @@ LOCAL = {
         ],
         "group_notes": {
             "fsx_v3_dsp_api_t": "DSP 表仅作 ABI 占位（version = 0），不提供可调用函数。",
-            "fsx_v3_fs_api_t": "应用最多同时打开 2 个文件；打开第 2 个时运行时自动让出 `UI/FONT.FXF` 句柄并保留 RAM 索引与字形缓存，应用退出时也会双重挂起并在回桌面时校验恢复。`stat()` 对打开中的文件直接读取原厂 `FILE* + 0x2C` 的 RAM 长度，对已关闭文件或目录经 `opendir`/`readdir` 读取且不消耗文件句柄；`rename()` 同目录调用 `FAT_RENAME`（单级文件名）、跨目录调用 `FAT_MOVE`（`0x60473914`）；`remove()` 拒绝删除打开中的文件并支持删除空目录（通过受 `fsx_allow_rmdir` 门控的 `0x6046BF0C` 钩子）；`mkdir()` 对已存在的目录（含 `I:\\FTX-1\\APP`）直接返回 `FSX_V3_OK` 而不写拒绝日志；其余受保护路径与越界操作均被拒绝。",
+            "fsx_v3_fs_api_t": "应用最多同时打开 2 个文件；打开第 2 个时运行时自动让出 `UI/FONT.FXF` 句柄并保留 RAM 索引与字形缓存，应用退出时也会双重挂起并在回桌面时校验恢复。`stat()` 对打开中的文件直接读取原厂 `FILE* + 0x2C` 的 RAM 长度，对已关闭文件或目录经 `opendir`/`readdir` 读取且不消耗文件句柄；`rename()` 同目录调用 `FAT_RENAME`（单级文件名）、跨目录调用 `FAT_MOVE`（`0x60473914`）；`remove()` 拒绝删除打开中的文件并支持删除空目录（通过受 `fsx_allow_rmdir` 门控的 `0x6046BF0C` 钩子）；`mkdir()` 对已存在的目录直接返回 `FSX_V3_OK`。路径仅做 `I:\\...` 归一和格式/长度检查，不做平台系统文件路径写保护。",
             "fsx_v3_input_api_t": "`set_back_mode()` 切换短按 BACK 行为（`0`=退出、`1`=送入按键环）；长按 BACK 和 `KEY_POWER` 始终由平台保留。`set_key_passthrough()` 在退出时自动清零。",
-            "fsx_v3_rtos_api_t": "v3.0.1 提供 4 槽代数句柄信号量与事件标志（`RTOS_SYNC`，需校验 8 个 NORTi ROM 序言）；退出时先唤醒阻塞等待者，再 join 后台任务，最后释放同步对象。",
+            "fsx_v3_rtos_api_t": "最多 4 个后台任务，栈至少 2,048 B 且 8 字节对齐，可使用 B0 静态栈或应用管理的可写内存；平台不要求栈来自 `mem.lease()`，但调用方须保证其生命周期与任务一致。v3.0.1 提供 4 槽代数句柄信号量与事件标志（`RTOS_SYNC`，需校验 8 个 NORTi ROM 序言）；退出时先唤醒阻塞等待者，再 join 后台任务，最后释放同步对象。",
             "fsx_v3_radio_api_t": "`get_state_ex()` 对无可靠实读来源的字段（`filter_hz`、`cw_pitch_hz`、`af_vol`、`sql_level`、`gps_*`、`my_grid`）保持 0/空串，`get_live_state()` 返回带 `valid_mask` 的实时真值结构。`cat_rpc()` 将 ASCII CAT 命令直接转发至 MAIN C4 网关（无平台级指令拦截，可能修改电台设置与 EEPROM，后果由应用自负）。",
             "fsx_v3_audio_api_t": "`set_sample_rate`、`rx_ring_enable`、`rx_read` 与 `stream_info` 属 RX ring 组（`AUDIO_RING`）；legacy `arm_rx`/`disarm_rx`/`rx_status` 属 `AUDIO`。",
             "fsx_v3_tx_api_t": "单次 TX 租约 `max_lease_ms` 在 API 层与 `fsx_tx` 底层均强制钳位至 30,000 ms（传 0 默认 30,000 ms）。BACK 键只停止受控发射/CW/SWR，不关闭 RX 音频环。",
@@ -131,8 +131,8 @@ LOCAL = {
         },
     },
     "en": {
-        "title": "FSX v3.1.0 API Reference (generated from `apps/fsx_v3_api.h`)",
-        "intro": "This page documents each function pointer in `apps/fsx_v3_api.h` (ABI `0x0301`, platform `0x00030100`, compatible with `min_platform >= 0x00030001`). Signatures and parameter names come from the header; return semantics, capability gates, and implementation notes are derived from `impl/fsx_v3_module.c`. Thread safety and timing bounds not established by source are marked unspecified/unmeasured.",
+        "title": "FSX v3.1.2 API Reference (generated from `apps/fsx_v3_api.h`)",
+        "intro": "This page documents each function pointer in `apps/fsx_v3_api.h` (ABI `0x0301`, platform `0x00030102`, compatible with `min_platform >= 0x00030001`). Signatures and parameter names come from the header; return semantics, capability gates, and implementation notes are derived from `impl/fsx_v3_module.c`. Thread safety and timing bounds not established by source are marked unspecified/unmeasured.",
         "group": "API group", "signature": "C signature", "params": "Parameters", "ret": "Return / errors",
         "caller": "Caller context", "blocking": "Blocking", "cap": "Required capability", "since": "Version boundary", "evidence": "Evidence",
         "generic_params": "Names and types are shown in the C signature; units, ranges, and struct semantics are defined by the referenced types.",
@@ -151,7 +151,7 @@ LOCAL = {
         "global_error_evidence": "Evidence: `impl/fsx_v3_format.h:enum fsx_v3_status`; [A].",
         "errors": [
             "`0 FSX_V3_OK` success.",
-            "`-1 INVALID` invalid argument, pointer, path, or protected-path check failure.",
+            "`-1 INVALID` invalid argument, null pointer, path format, or path-length failure.",
             "`-2 UNSUPPORTED` unavailable capability, version, link state, or ROM signature mismatch.",
             "`-3 FULL` no free slot in a resource pool/queue.",
             "`-4 STALE` expired or released handle.",
@@ -163,9 +163,9 @@ LOCAL = {
         ],
         "group_notes": {
             "fsx_v3_dsp_api_t": "The DSP table is an ABI placeholder (`version = 0`) with no callable functions.",
-            "fsx_v3_fs_api_t": "Apps may hold up to 2 concurrent open files; opening a 2nd file lazily suspends `UI/FONT.FXF` while retaining its RAM index and glyph LRU cache, and app exit suspends it and verifies/recovers the font service on desktop return. `stat()` reads the RAM size (`FILE* + 0x2C`) for currently open files and uses `opendir`/`readdir` without consuming a file handle for closed files or directories; `rename()` uses `FAT_RENAME` (leaf filename) within a directory and `FAT_MOVE` (`0x60473914`) across directories; `remove()` rejects open files (`FSX_V3_E_BUSY`) and removes empty directories (via the `fsx_allow_rmdir`-gated hook at `0x6046BF0C`); `mkdir()` returns `FSX_V3_OK` without a deny log when the target already exists as a directory (including `I:\\FTX-1\\APP`). Nonexistent protected dirs, protected files, and traversal paths remain rejected.",
+            "fsx_v3_fs_api_t": "Apps may hold up to 2 concurrent open files; opening a 2nd file lazily suspends `UI/FONT.FXF` while retaining its RAM index and glyph LRU cache, and app exit suspends it and verifies/recovers the font service on desktop return. `stat()` reads the RAM size (`FILE* + 0x2C`) for currently open files and uses `opendir`/`readdir` without consuming a file handle for closed files or directories; `rename()` uses `FAT_RENAME` (leaf filename) within a directory and `FAT_MOVE` (`0x60473914`) across directories; `remove()` rejects open files (`FSX_V3_E_BUSY`) and removes empty directories (via the `fsx_allow_rmdir`-gated hook at `0x6046BF0C`); `mkdir()` returns `FSX_V3_OK` when the target already exists as a directory. Paths are normalized and checked for format/length, without protected-system-path write checks.",
             "fsx_v3_input_api_t": "`set_back_mode()` switches short-press BACK between exit (`0`) and key-ring delivery (`1`); long-press BACK and `KEY_POWER` always remain platform-owned. `set_key_passthrough()` resets on app exit.",
-            "fsx_v3_rtos_api_t": "v3.0.1 adds 4-slot generational semaphores and event flags (`RTOS_SYNC`, gated by 8 verified NORTi ROM prologues). Exit teardown wakes blocked waiters before the task join barrier and releases all app sync objects.",
+            "fsx_v3_rtos_api_t": "Up to 4 background tasks may use caller-managed writable stacks that are at least 2,048 B and 8-byte aligned; B0 static stacks are supported and the platform does not require `mem.lease()`. The caller must keep each stack alive until its task exits. v3.0.1 adds 4-slot generational semaphores and event flags (`RTOS_SYNC`, gated by 8 verified NORTi ROM prologues). Exit teardown wakes blocked waiters before the task join barrier and releases all app sync objects.",
             "fsx_v3_radio_api_t": "`get_state_ex()` keeps unverified fields (`filter_hz`, `cw_pitch_hz`, `af_vol`, `sql_level`, `gps_*`, `my_grid`) at 0/empty; `get_live_state()` exposes `valid_mask` and `last_update_ms`. `cat_rpc()` forwards ASCII CAT commands to the MAIN C4 gateway (`0x0C`/`0x43`) without platform filtering (may alter settings/EEPROM; caller is responsible).",
             "fsx_v3_audio_api_t": "`set_sample_rate`, `rx_ring_enable`, `rx_read`, and `stream_info` belong to the RX-ring group (`AUDIO_RING`); legacy `arm_rx`/`disarm_rx`/`rx_status` use `AUDIO`.",
             "fsx_v3_tx_api_t": "Single TX lease `max_lease_ms` is clamped to 30,000 ms at both the API layer and `fsx_tx` (0 defaults to 30,000 ms). BACK stops controlled TX/CW/SWR without disabling the RX audio ring.",
@@ -301,9 +301,9 @@ def render(header_path: Path, lang: str) -> str:
         ]
     out += [
         "## ABI 说明" if lang == "zh" else "## ABI notes", "",
-        ("头文件声明 ABI `0x0301`、平台版本 `0x00030100`（v3.1.0，兼容 `min_platform` 为 `0x00030001`/`0x00030000` 的包），采用原地修订的子表布局并全部末尾保留 `reserved[]` 槽位（`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`）。旧 `0x0300` 应用须使用 `0x0301` 头文件重新编译。应用入口应核验 `abi_version`、`struct_size`、`platform_version` 与所需能力后再调用。"
+        ("头文件声明 ABI `0x0301`、平台版本 `0x00030102`（v3.1.2，兼容 `min_platform` 不高于 `0x00030102` 且 ABI 为 `0x0301` 的包），采用原地修订的子表布局并全部末尾保留 `reserved[]` 槽位（`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`）。旧 `0x0300` 应用须使用 `0x0301` 头文件重新编译。应用入口应核验 `abi_version`、`struct_size`、`platform_version` 与所需能力后再调用。"
          if lang == "zh" else
-         "The header declares ABI `0x0301` and platform version `0x00030100` (v3.1.0, compatible with `min_platform` `0x00030001`/`0x00030000` packages), using in-place table slots with trailing `reserved[]` arrays (`offsetof(fsx_v3_ctx, sys) == 556`, `offsetof(fsx_v3_ctx, scope) == 784`). Legacy `0x0300` apps must be recompiled against the `0x0301` header. Check `abi_version`, `struct_size`, `platform_version`, and `capabilities` before calling."),
+         "The header declares ABI `0x0301` and platform version `0x00030102` (v3.1.2, compatible with ABI `0x0301` packages whose `min_platform` is at most `0x00030102`), using in-place table slots with trailing `reserved[]` arrays (`offsetof(fsx_v3_ctx, sys) == 556`, `offsetof(fsx_v3_ctx, scope) == 784`). Legacy `0x0300` apps must be recompiled against the `0x0301` header. Check `abi_version`, `struct_size`, `platform_version`, and `capabilities` before calling."),
         "",
         "**Evidence:** `apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_TX_API_VERSION/FSX_V3_PLATFORM_VERSION`, `fsx_v3_ctx`, static ABI assertions; [A].",
         "",

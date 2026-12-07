@@ -60,8 +60,8 @@
       "size": 6045
     },
     "release-inputs/vendor/fxp/firmware/fxp_main.c": {
-      "sha256": "f721ea9548558c288b3b94fc8d749621b4d12ac65bf678b4b53108d56f7ec84c",
-      "size": 20093
+      "sha256": "018fe1d90f8714cbebd2569733efac994bd2716b855f7b9e510a33912cd415db",
+      "size": 19958
     },
     "release-inputs/vendor/fxp/firmware/fxp_main.ld": {
       "sha256": "448084a29985b244da2c31a564bcdae11c4687a276bdf7e161d79efeb1b40f61",

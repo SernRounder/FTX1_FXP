@@ -56,6 +56,7 @@ typedef struct { uint32_t lo; uint32_t hi; } fsx_u64_w_t;
 /* Kept strictly 4-byte aligned so .stub_payload stays anchored at 0x606C2FBC. */
 typedef struct {
     fsx_tx_shared_t s;
+    volatile uint32_t telemetry_valid_mask;
     uint32_t magic;
     uint8_t  link_active_mode;
     uint8_t  mode_report;
@@ -64,7 +65,6 @@ typedef struct {
     uint8_t  tx_started_by_us;
     uint8_t  link_pumping;
     uint8_t  utc_anchored;
-    uint8_t  utc_last_bcd_sec;
     uint8_t  utc_source;
     uint8_t  utc_locked;
     uint8_t  last_tz_idx;
@@ -81,11 +81,11 @@ typedef struct {
     uint32_t uart_busy_since_ms;
     uint32_t last_dimmer_wake_ms;
 
-    uint32_t prev_us;
-    uint32_t us_rem;
     uint32_t ms_now;
 
     uint32_t tx_lease_ms;
+    uint32_t prev_us;
+    uint32_t us_rem;
     uint32_t tx_lease_until_ms;
     uint32_t tx_key_req_ms;
     uint32_t tx_stop_start_ms;
@@ -128,6 +128,8 @@ typedef struct {
 } fsx_tx_rt_t;
 
 typedef char fsx_tx_rt_align_must_be_4[(_Alignof(fsx_tx_rt_t) == 4u) ? 1 : -1];
+typedef char fsx_tx_lease_offset_must_be_172[
+    (__builtin_offsetof(fsx_tx_rt_t, tx_lease_ms) == 172u) ? 1 : -1];
 
 volatile uint32_t fsx_rx_ring_enabled FSX_DATA = 0u;
 volatile uint32_t fsx_scope_enabled FSX_DATA = 0u;
@@ -219,18 +221,29 @@ static FSX_COLD int bcd2bin(uint8_t v)
 static FSX_COLD uint64_t ymd_hms_to_unix_s(int32_t y, int32_t m, int32_t d,
                                   int32_t hh, int32_t mm, int32_t ss)
 {
-    int32_t yr = y - (m <= 2);
-    int32_t era = (yr >= 0 ? yr : yr - 399) / 400;
-    uint32_t yoe = (uint32_t)(yr - era * 400);
-    uint32_t doy = (153u * (uint32_t)(m + (m > 2 ? -3 : 9)) + 2u) / 5u + (uint32_t)d - 1u;
-    uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
-    int32_t days = era * 146097 + (int32_t)doe - 719468;
-    if (days < 0)
-        days = 0;
-    return (uint64_t)(uint32_t)days * 86400ull +
+    static const uint16_t days_before_month[12] =
+        { 0u, 31u, 59u, 90u, 120u, 151u, 181u, 212u, 243u, 273u, 304u, 334u };
+    const uint32_t year = (uint32_t)(y - 2000);
+    uint32_t days = 10957u + year * 365u + (year + 3u) / 4u - (year > 100u);
+    days += days_before_month[(uint32_t)m - 1u] + (uint32_t)d - 1u;
+    if (m > 2 && (year & 3u) == 0u && year != 100u)
+        ++days;
+    return (uint64_t)days * 86400ull +
            (uint64_t)(uint32_t)hh * 3600ull +
            (uint64_t)(uint32_t)mm * 60ull +
            (uint64_t)(uint32_t)ss;
+}
+
+static FSX_COLD void utc_anchor_reset(uint64_t base_us, uint32_t mono_us,
+                                     uint8_t tz_idx)
+{
+    uint32_t s = g_tx_rt.utc_seq + 1u;
+    STORE(&g_tx_rt.utc_seq, s);
+    g_tx_rt.utc_base_w = u64_pack(base_us);
+    g_tx_rt.utc_anchor_mono_us = mono_us;
+    g_tx_rt.last_tz_idx = tz_idx;
+    STORE(&g_tx_rt.utc_anchored, 1u);
+    STORE(&g_tx_rt.utc_seq, s + 1u);
 }
 
 static FSX_COLD void sync_rtc_anchor(int force)
@@ -248,34 +261,42 @@ static FSX_COLD void sync_rtc_anchor(int force)
     int32_t yr = 2000 + bcd2bin(bcd[0]);
     int32_t mo = bcd2bin(bcd[1]);
     int32_t dy = bcd2bin(bcd[2]);
-    if (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31 &&
-        bcd[4] <= 0x23u && bcd[5] <= 0x59u && bcd[6] <= 0x59u) {
-        if (!g_tx_rt.utc_anchored || bcd[6] != g_tx_rt.utc_last_bcd_sec ||
-            tz_idx != g_tx_rt.last_tz_idx) {
-            int64_t unix_s = (int64_t)ymd_hms_to_unix_s(
-                yr, mo, dy, bcd2bin(bcd[4]), bcd2bin(bcd[5]), bcd2bin(bcd[6]));
-            if (tz_idx <= 52u)
-                unix_s -= (int64_t)(((int32_t)tz_idx - 24) * 1800);
-            if (unix_s < 0)
-                unix_s = 0;
-            uint32_t s = g_tx_rt.utc_seq + 1u;
-            STORE(&g_tx_rt.utc_seq, s);
-            g_tx_rt.utc_base_w = u64_pack((uint64_t)unix_s * 1000000ull);
-            g_tx_rt.utc_anchor_mono_us = now_u;
-            g_tx_rt.utc_last_bcd_sec = bcd[6];
-            g_tx_rt.last_tz_idx = tz_idx;
-            STORE(&g_tx_rt.utc_anchored, 1u);
-            STORE(&g_tx_rt.utc_seq, s + 1u);
-        }
-    } else if (!g_tx_rt.utc_anchored) {
-        uint32_t s = g_tx_rt.utc_seq + 1u;
-        STORE(&g_tx_rt.utc_seq, s);
-        g_tx_rt.utc_base_w = u64_pack(ymd_hms_to_unix_s(2026, 12, 4, 12, 0, 0) * 1000000ull);
-        g_tx_rt.utc_anchor_mono_us = now_u;
-        g_tx_rt.last_tz_idx = tz_idx;
-        STORE(&g_tx_rt.utc_anchored, 1u);
-        STORE(&g_tx_rt.utc_seq, s + 1u);
+    const int valid_bcd = (mo >= 1 && mo <= 12 && dy >= 1 && dy <= 31 &&
+                           bcd[4] <= 0x23u && bcd[5] <= 0x59u && bcd[6] <= 0x59u);
+    uint64_t rtc_us = 0ull;
+    if (valid_bcd) {
+        int64_t unix_s = (int64_t)ymd_hms_to_unix_s(
+            yr, mo, dy, bcd2bin(bcd[4]), bcd2bin(bcd[5]), bcd2bin(bcd[6]));
+        if (tz_idx <= 52u)
+            unix_s -= (int64_t)(((int32_t)tz_idx - 24) * 1800);
+        if (unix_s < 0)
+            unix_s = 0;
+        rtc_us = (uint64_t)unix_s * 1000000ull;
     }
+
+    uint32_t cpsr = irq_save();
+    if (valid_bcd) {
+        uint32_t reset = !g_tx_rt.utc_anchored || tz_idx != g_tx_rt.last_tz_idx;
+        if (!reset) {
+            const uint32_t elapsed_u = now_u - g_tx_rt.utc_anchor_mono_us;
+            const uint64_t mono_us = u64_unpack(g_tx_rt.utc_base_w) + (uint64_t)elapsed_u;
+            const int64_t drift = (int64_t)rtc_us - (int64_t)mono_us;
+            reset = (drift > 2000000ll || drift < -2000000ll);
+            if (!reset && elapsed_u >= 1000000000u) {
+                uint32_t s = g_tx_rt.utc_seq + 1u;
+                STORE(&g_tx_rt.utc_seq, s);
+                g_tx_rt.utc_base_w = u64_pack(mono_us);
+                g_tx_rt.utc_anchor_mono_us = now_u;
+                STORE(&g_tx_rt.utc_seq, s + 1u);
+            }
+        }
+        if (reset)
+            utc_anchor_reset(rtc_us, now_u, tz_idx);
+    } else if (!g_tx_rt.utc_anchored) {
+        utc_anchor_reset(ymd_hms_to_unix_s(2026, 12, 4, 12, 0, 0) * 1000000ull,
+                         now_u, tz_idx);
+    }
+    irq_restore(cpsr);
 }
 
 static FSX_COLD int32_t utc_get_sync(fsx_v3_time_sync_t *out)
@@ -287,6 +308,7 @@ static FSX_COLD int32_t utc_get_sync(fsx_v3_time_sync_t *out)
         sync_rtc_anchor(1);
     uint64_t base_us = 0u;
     uint32_t anchor_u = 0u;
+    uint32_t now_u = 0u;
     int64_t off_us = 0;
     uint8_t src = 0u, lck = 0u;
     for (uint32_t tries = 0u; tries < 8u; ++tries) {
@@ -298,11 +320,11 @@ static FSX_COLD int32_t utc_get_sync(fsx_v3_time_sync_t *out)
         off_us   = (int64_t)u64_unpack(g_tx_rt.utc_offset_w);
         src      = g_tx_rt.utc_source;
         lck      = g_tx_rt.utc_locked;
+        now_u    = tx_time_now_us();
         uint32_t s1 = LOAD(&g_tx_rt.utc_seq);
         if (s0 == s1)
             break;
     }
-    uint32_t now_u = tx_time_now_us();
     uint32_t elapsed_us = now_u - anchor_u;
     int64_t u = (int64_t)base_us + (int64_t)elapsed_us + off_us;
     if (u < 0)
@@ -320,6 +342,7 @@ static FSX_COLD int32_t utc_get_sync(fsx_v3_time_sync_t *out)
 static FSX_COLD int32_t utc_adjust_ms(int32_t delta_ms)
 {
     tx_init_once();
+    uint32_t cpsr = irq_save();
     uint32_t s = g_tx_rt.utc_seq + 1u;
     STORE(&g_tx_rt.utc_seq, s);
     int64_t off_us = (int64_t)u64_unpack(g_tx_rt.utc_offset_w) + (int64_t)delta_ms * 1000ll;
@@ -327,6 +350,7 @@ static FSX_COLD int32_t utc_adjust_ms(int32_t delta_ms)
     g_tx_rt.utc_source = 2u; /* FT8_SYNC */
     g_tx_rt.utc_locked = 1u;
     STORE(&g_tx_rt.utc_seq, s + 1u);
+    irq_restore(cpsr);
     return FSX_V3_OK;
 }
 
@@ -379,10 +403,9 @@ static int cat_is_cw_tx_cmd(uint8_t c0, uint8_t c1, uint8_t c2, uint8_t c3)
 
 static void fsx_link_pump(void)
 {
-    /* Only pump stock proto_send from the UI task (when known) so higher-priority
-     * plugin worker tasks never race stock non-reentrant UART TX state (0x60414A1C). */
-    if (g_tx_rt.ui_tid != 0u && REG8(STOCK_NORTI_CURR_TID) != g_tx_rt.ui_tid)
-        return;
+    /* Guard stock proto_send with an atomic mutex so UI and worker tasks never
+     * race stock UART TX state, while allowing worker-thread CAT RPC to pump
+     * when the UI task is blocked. */
     if (__atomic_exchange_n(&g_tx_rt.link_pumping, 1u, __ATOMIC_ACQUIRE))
         return;
     for (;;) {
@@ -536,26 +559,29 @@ static const uint8_t scope_cb_sig[12]      FSX_RODATA = {0x00u,0x10u,0xA0u,0xE1u
 static const uint8_t uart_tx_commit_sig[12]FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x00u,0x50u,0xA0u,0xE1u,0x54u,0x40u,0x9Fu,0xE5u};
 static const uint8_t sta_alm_sig[12]       FSX_RODATA = {0x70u,0x40u,0x2Du,0xE9u,0x00u,0x50u,0xB0u,0xE1u,0x03u,0x00u,0x00u,0x0Au};
 
-static int rom_sig_match(uintptr_t addr, const uint8_t sig[12])
+static int uart_tx_reset_if_valid(void)
+    __attribute__((naked));
+static int uart_tx_reset_if_valid(void)
 {
-    const volatile uint8_t *p = (const volatile uint8_t *)addr;
-    for (uint32_t i = 0u; i < 12u; ++i) {
-        if (p[i] != sig[i])
-            return 0;
-    }
-    return 1;
-}
-
-static void uart_tx_reset_if_valid(void)
-{
-    if (rom_sig_match(STOCK_UART_TX_RESET, uart_tx_reset_sig))
-        CALL(void (*)(void), STOCK_UART_TX_RESET)();
+    /* Keep the signature result in r0 on mismatch; the leaf reset call is
+       deliberately followed by an explicit success value for the caller. */
+    __asm__ volatile(
+        "push {r4, lr}\n"
+        "ldr r4, =0x60415470\n"
+        "ldr r1, =uart_tx_reset_sig\n"
+        "mov r0, r4\n"
+        "bl fsx_rom_sig_equal\n"
+        "cbz r0, 1f\n"
+        "blx r4\n"
+        "movs r0, #1\n"
+        "1: pop {r4, pc}\n"
+    );
 }
 
 uint32_t fsx_tx_link_ready(void)
 {
-    if (!rom_sig_match(0x604C1A1Cu, uart_tx_commit_sig) ||
-        !rom_sig_match(0x6047A748u, sta_alm_sig))
+    if (!fsx_rom_sig_equal(0x604C1A1Cu, uart_tx_commit_sig) ||
+        !fsx_rom_sig_equal(0x6047A748u, sta_alm_sig))
         return 0u;
     return (g_tx_rt.magic == FSX_TX_MAGIC &&
             g_tx_rt.link_active_mode != 0u &&
@@ -586,11 +612,19 @@ static FSX_COLD int32_t audio_rx_ring_enable(uint32_t enabled)
     if (enabled != 0u) {
         if (!fsx_is_ad_safe())
             return FSX_V3_E_BUSY;
-        STORE(&g_tx_rt.s.rx_rd, 0u);
-        STORE(&g_tx_rt.s.rx_wr, 0u);
+        uint32_t cpsr = irq_save();
+        STORE(&g_tx_rt.s.rx_rd, LOAD(&g_tx_rt.s.rx_wr));
+        g_tx_rt.s.rx_slot_off = 0u;
+        g_tx_rt.s.rx_resamp_fp = 0u;
         STORE(&fsx_rx_ring_enabled, 1u);
+        irq_restore(cpsr);
     } else {
+        uint32_t cpsr = irq_save();
         STORE(&fsx_rx_ring_enabled, 0u);
+        STORE(&g_tx_rt.s.rx_rd, LOAD(&g_tx_rt.s.rx_wr));
+        g_tx_rt.s.rx_slot_off = 0u;
+        g_tx_rt.s.rx_resamp_fp = 0u;
+        irq_restore(cpsr);
     }
     return FSX_V3_OK;
 }
@@ -840,13 +874,12 @@ static FSX_NOINL void fsx_tx_service(void)
             }
         }
 
+        uint32_t sec = (g_tx_rt.tx_lease_ms + 999u) / 1000u;
+        if (sec == 0u) sec = 15u;
+        if (sec > FSX_LINK_MAX_LEASE_S) sec = FSX_LINK_MAX_LEASE_S;
         int32_t rem = (int32_t)(g_tx_rt.tx_lease_until_ms - now);
-        int32_t thresh = (int32_t)(g_tx_rt.tx_lease_ms / 2u);
-        if (thresh < 5000) thresh = 5000;
+        int32_t thresh = (int32_t)((sec * 1000u) / 2u);
         if (rem <= thresh) {
-            uint32_t sec = (g_tx_rt.tx_lease_ms + 999u) / 1000u;
-            if (sec == 0u) sec = 15u;
-            if (sec > FSX_LINK_MAX_LEASE_S) sec = FSX_LINK_MAX_LEASE_S;
             g_tx_rt.tx_lease_until_ms = now + sec * 1000u;
             send_link_pkt(FSX_OP_TX_RENEW, 0u, g_tx_rt.s.link_token, (uint8_t)sec);
         }
@@ -883,19 +916,24 @@ static FSX_COLD int32_t scope_rx_enable(uint32_t enabled)
 {
     tx_init_once();
     if (enabled != 0u) {
-        if (!rom_sig_match(0x60461394u, scope_cb_sig)) {
+        if (!fsx_rom_sig_equal(0x60461394u, scope_cb_sig)) {
             STORE(&fsx_scope_enabled, 0u);
             STORE(&g_tx_rt.s.scope_enabled, 0u);
             return FSX_V3_E_UNSUPPORTED;
         }
         if (!fsx_is_ad_safe())
             return FSX_V3_E_BUSY;
+        uint32_t cpsr = irq_save();
         STORE(&g_tx_rt.s.scope_rd, LOAD(&g_tx_rt.s.scope_wr));
         STORE(&g_tx_rt.s.scope_enabled, 1u);
         STORE(&fsx_scope_enabled, 1u);
+        irq_restore(cpsr);
     } else {
+        uint32_t cpsr = irq_save();
         STORE(&fsx_scope_enabled, 0u);
         STORE(&g_tx_rt.s.scope_enabled, 0u);
+        STORE(&g_tx_rt.s.scope_rd, LOAD(&g_tx_rt.s.scope_wr));
+        irq_restore(cpsr);
     }
     return FSX_V3_OK;
 }
@@ -913,58 +951,8 @@ static FSX_COLD int32_t beep_send(uint32_t type)
     return FSX_V3_OK;
 }
 
-static FSX_COLD int parse_dec_u32(const char *s, uint32_t n, uint32_t *out)
-{
-    uint32_t v = 0u;
-    for (uint32_t i = 0u; i < n; ++i) {
-        if (s[i] < '0' || s[i] > '9')
-            return 0;
-        v = v * 10u + (uint32_t)(s[i] - '0');
-    }
-    *out = v;
-    return 1;
-}
-
-static FSX_COLD void cat_update_local_cache(const char *cmd, uint32_t len)
-{
-    const uint8_t c0 = ascii_upper((uint8_t)cmd[0]);
-    const uint8_t c1 = ascii_upper((uint8_t)cmd[1]);
-    uint32_t val = 0u;
-    if (c0 == 'F' && (c1 == 'A' || c1 == 'B') && len == 12u && parse_dec_u32(cmd + 2, 9u, &val)) {
-        if (c1 == 'A') {
-            g_tx_rt.s.vfo_a_hz = val;
-            if (!g_tx_rt.s.split_enabled)
-                g_tx_rt.s.tx_freq_hz = val;
-        } else {
-            g_tx_rt.s.vfo_b_hz = val;
-            if (g_tx_rt.s.split_enabled)
-                g_tx_rt.s.tx_freq_hz = val;
-        }
-    } else if (c0 == 'F' && c1 == 'T' && len == 4u && (cmd[2] == '0' || cmd[2] == '1')) {
-        g_tx_rt.s.split_enabled = (cmd[2] == '1') ? 1u : 0u;
-        g_tx_rt.s.tx_freq_hz = g_tx_rt.s.split_enabled ? g_tx_rt.s.vfo_b_hz : g_tx_rt.s.vfo_a_hz;
-    } else if (c0 == 'K' && c1 == 'S' && len == 6u && parse_dec_u32(cmd + 2, 3u, &val)) {
-        if (val >= 4u && val <= 60u)
-            g_tx_rt.s.cw_wpm = (uint8_t)val;
-    } else if (c0 == 'K' && c1 == 'Y' && len >= 5u) {
-        if (len == 5u && cmd[2] == '0' && cmd[3] == '0') {
-            g_tx_rt.s.cw_tx_queued = 0u;
-        } else {
-            STORE(&g_tx_rt.s.po_meter_valid, 0u);
-            STORE(&g_tx_rt.s.po_meter_raw, 0u);
-            g_tx_rt.s.cw_tx_queued = 1u;
-        }
-    } else if (c0 == 'T' && c1 == 'X' && len == 4u) {
-        g_tx_rt.s.cw_tx_queued = (cmd[2] != '0') ? 1u : 0u;
-    }
-}
-
 static FSX_COLD int32_t cat_rpc(const char *cmd, char *resp, uint32_t resp_cap, uint32_t timeout_ms)
 {
-    if (!cmd)
-        return FSX_V3_E_INVALID;
-    if (resp != NULL && resp_cap == 0u)
-        return FSX_V3_E_INVALID;
     tx_init_once();
     if (!fsx_tx_link_ready())
         return FSX_V3_E_UNSUPPORTED;
@@ -972,27 +960,33 @@ static FSX_COLD int32_t cat_rpc(const char *cmd, char *resp, uint32_t resp_cap, 
     uint32_t len = 0u;
     while (len <= FSX_CAT_MAX_REQ && cmd[len] != '\0')
         ++len;
-    if (len < 3u || len > FSX_CAT_MAX_REQ || cmd[len - 1u] != ';')
-        return FSX_V3_E_INVALID;
-    for (uint32_t i = 0u; i < len - 1u; ++i) {
-        const uint8_t ch = (uint8_t)cmd[i];
-        if (ch < 0x20u || ch >= 0x7Fu || ch == ';')
-            return FSX_V3_E_INVALID;
-    }
 
     const int want_resp = (resp != NULL);
     const uint32_t wait_ms = timeout_ms ? timeout_ms : 250u;
     const uint32_t lock_deadline = tx_time_now_ms() + (want_resp ? wait_ms : 50u);
     while (__atomic_exchange_n(&g_tx_rt.cat_busy, 1u, __ATOMIC_ACQUIRE) != 0u) {
+        if (g_tx_rt.ui_tid == 0u || REG8(STOCK_NORTI_CURR_TID) == g_tx_rt.ui_tid)
+            fsx_tx_poll();
+        else
+            fsx_link_pump();
         if ((int32_t)(tx_time_now_ms() - lock_deadline) >= 0)
             return FSX_V3_E_BUSY;
         CALL(int32_t (*)(int32_t), STOCK_DLY_TSK)(1);
     }
 
-    cat_update_local_cache(cmd, len);
+    const uint8_t u0 = ascii_upper((uint8_t)cmd[0]);
+    const uint8_t u1 = ascii_upper((uint8_t)cmd[1]);
+    const int is_abort_cmd =
+        (len == 5u && u0 == 'K' && u1 == 'Y' && cmd[2] == '0' && cmd[3] == '0' && cmd[4] == ';') ||
+        (len == 4u && u0 == 'T' && u1 == 'X' && cmd[2] == '0' && cmd[3] == ';');
 
-    const uint8_t seq = (uint8_t)((g_tx_rt.cat_next_seq % 30u) + 1u);
-    g_tx_rt.cat_next_seq = seq;
+    uint8_t seq;
+    if (is_abort_cmd) {
+        seq = FSX_CAT_SEQ_ABORT;
+    } else {
+        seq = (uint8_t)((g_tx_rt.cat_next_seq % 30u) + 1u);
+        g_tx_rt.cat_next_seq = seq;
+    }
 
     const int is_cw = cat_is_cw_tx_cmd((uint8_t)cmd[0], (uint8_t)cmd[1],
                                        (uint8_t)cmd[2], (len > 3u) ? (uint8_t)cmd[3] : 0u);
@@ -1026,6 +1020,10 @@ static FSX_COLD int32_t cat_rpc(const char *cmd, char *resp, uint32_t resp_cap, 
         pkt[3] = flags;
         for (uint32_t i = 0u; i < FSX_CAT_CHUNK_BYTES; ++i)
             pkt[4u + i] = (off + i < len) ? (uint8_t)cmd[off + i] : 0u;
+        if (is_abort_cmd && off == 0u) {
+            pkt[4] = u0;
+            pkt[5] = u1;
+        }
         send_link_pkt_raw(pkt);
     }
 
@@ -1036,7 +1034,10 @@ static FSX_COLD int32_t cat_rpc(const char *cmd, char *resp, uint32_t resp_cap, 
 
     const uint32_t deadline = tx_time_now_ms() + wait_ms;
     while (!LOAD(&g_tx_rt.cat_resp_done)) {
-        fsx_tx_poll();
+        if (g_tx_rt.ui_tid == 0u || REG8(STOCK_NORTI_CURR_TID) == g_tx_rt.ui_tid)
+            fsx_tx_poll();
+        else
+            fsx_link_pump();
         if (LOAD(&g_tx_rt.cat_resp_done))
             break;
         if ((int32_t)(tx_time_now_ms() - deadline) >= 0)
@@ -1127,6 +1128,18 @@ void FSX_COLD fsx_tx_enter_mode(void)
 {
     tx_init_once();
     tx_dma_reset();
+    uint32_t cpsr = irq_save();
+    g_tx_rt.link_p0_wr = 0u;
+    g_tx_rt.link_p0_rd = 0u;
+    g_tx_rt.link_p1_wr = 0u;
+    g_tx_rt.link_p1_rd = 0u;
+    g_tx_rt.link_p2_wr = 0u;
+    g_tx_rt.link_p2_rd = 0u;
+    g_tx_rt.s.rx_slot_off = 0u;
+    g_tx_rt.s.rx_resamp_fp = 0u;
+    STORE(&g_tx_rt.rf_status, 0u);
+    g_tx_rt.tx_status_ms = 0u;
+    irq_restore(cpsr);
     STORE(&fsx_rx_ring_enabled, 0u);
     STORE(&fsx_scope_enabled, 0u);
     STORE(&g_tx_rt.s.scope_enabled, 0u);
@@ -1144,7 +1157,7 @@ void FSX_COLD fsx_tx_enter_mode(void)
     g_tx_rt.s.cw_tx_queued = 0u;
     g_tx_rt.s.swr_owned = 0u;
     g_tx_rt.s.my_call[0] = '\0';
-    g_tx_rt.s.telemetry_valid_mask = 0u;
+    g_tx_rt.telemetry_valid_mask = 0u;
     g_tx_rt.ui_tid = REG8(STOCK_NORTI_CURR_TID);
     g_tx_rt.uart_busy_tracking = 0u;
     STORE(&g_tx_rt.dimmer_wake_needed, 0u);
@@ -1161,13 +1174,41 @@ void fsx_tx_leave_mode(void)
         return;
     /* Never leave a permanently wedged stock UART TX state behind when returning to stock UI. */
     if (REG8(0x607C02BDu) != 0u && REG8(0x607C02BFu) >= 3u && REG8(0x607C02C4u) == 0u)
-        uart_tx_reset_if_valid();
+        (void)uart_tx_reset_if_valid();
     fsx_tx_force_stop_all();
     g_tx_rt.link_active_mode = 0u;
     STORE(&g_tx_rt.mode_report, 0u);
     STORE(&g_tx_rt.s.cat_rpc_ready, 0u);
     send_link_pkt(FSX_OP_MODE_CTRL, 0u, 0u, 0u);
-    fsx_link_pump();
+    /* Bounded drain of all pending P0/P1 cleanup frames (TX_STOP, CW_ABORT, SWR, MODE_CTRL(0)). */
+    const uint32_t deadline = tx_time_now_ms() + 500u;
+    for (;;) {
+        if (REG8(0x607C02BDu) != 0u && REG8(0x607C02BFu) >= 3u && REG8(0x607C02C4u) == 0u) {
+            if (uart_tx_reset_if_valid() == 0)
+                break;
+        }
+        fsx_link_pump();
+        uint32_t cpsr = irq_save();
+        const int drained = (g_tx_rt.link_p0_rd == g_tx_rt.link_p0_wr &&
+                             g_tx_rt.link_p1_rd == g_tx_rt.link_p1_wr);
+        irq_restore(cpsr);
+        if (drained)
+            break;
+        if ((int32_t)(tx_time_now_ms() - deadline) >= 0) {
+            if (REG8(0x607C02BDu) != 0u && REG8(0x607C02C4u) == 0u) {
+                if (uart_tx_reset_if_valid() != 0) {
+                    fsx_link_pump();
+                }
+            }
+            break;
+        }
+        CALL(int32_t (*)(int32_t), STOCK_DLY_TSK)(1);
+    }
+    uint32_t cpsr = irq_save();
+    g_tx_rt.link_p0_rd = g_tx_rt.link_p0_wr;
+    g_tx_rt.link_p1_rd = g_tx_rt.link_p1_wr;
+    g_tx_rt.link_p2_rd = g_tx_rt.link_p2_wr;
+    irq_restore(cpsr);
 }
 
 void fsx_tx_emergency_shutdown(void)
@@ -1183,7 +1224,7 @@ void fsx_tx_emergency_shutdown(void)
  * invoke stock's own uart_tx_state_reset (0x60415470) to recover cleanly. */
 static void fsx_uart_tx_health_check(uint32_t now)
 {
-    if (REG8(0x607C02BDu) == 0u) {
+    if (REG8(0x607C02BDu) == 0u || REG8(0x607C02BFu) < 3u) {
         g_tx_rt.uart_busy_tracking = 0u;
         return;
     }
@@ -1223,15 +1264,27 @@ void fsx_tx_poll(void)
     if ((LOAD(&g_tx_rt.dimmer_wake_needed) != 0u ||
          (REG8(STOCK_SNAPSHOT_ADDR) == 0x7Bu && REG8(STOCK_SNAPSHOT_ADDR + 1u) != 0u)) &&
         (uint32_t)(now - g_tx_rt.last_dimmer_wake_ms) >= 500u &&
-        REG8(0x607C02BDu) == 0u && REG32(0x607C02D4u) == 0u) {
-        STORE(&g_tx_rt.dimmer_wake_needed, 0u);
-        g_tx_rt.last_dimmer_wake_ms = now;
-        if (REG8(STOCK_SNAPSHOT_ADDR) == 0x7Bu)
-            REG8(STOCK_SNAPSHOT_ADDR + 1u) = 0u;
-        if (REG8(STOCK_RADIO_INIT_BUF) == 0x7Bu)
-            REG8(STOCK_RADIO_INIT_BUF + 1u) = 0u;
-        uint8_t wake[4] = { 0xE4u, 0u, 0u, 0u };
-        CALL(void (*)(const uint8_t *, uint32_t), STOCK_PROTO_SEND)(wake, 4u);
+        REG8(0x607C02BDu) == 0u && REG8(0x608AE2A1u) == 0u &&
+        REG8(0x607C02BEu) == 0u && REG32(0x607C02D4u) == 0u &&
+        REG8(0x607C07CBu) == 0u && REG8(0x607C07C9u) == 0u &&
+        REG8(0x607C07D1u) == 0u) {
+        if (!__atomic_exchange_n(&g_tx_rt.link_pumping, 1u, __ATOMIC_ACQUIRE)) {
+            uint8_t wake[4] = { 0xE4u, 0u, 0u, 0u };
+            CALL(void (*)(const uint8_t *, uint32_t), STOCK_PROTO_SEND)(wake, 4u);
+            STORE(&g_tx_rt.link_pumping, 0u);
+            if (REG8(0x607C07CBu) == 0u && REG8(0x607C07C9u) == 0u &&
+                REG8(0x607C07D1u) == 0u) {
+                STORE(&g_tx_rt.dimmer_wake_needed, 0u);
+                g_tx_rt.last_dimmer_wake_ms = now;
+                if (REG8(STOCK_SNAPSHOT_ADDR) == 0x7Bu)
+                    REG8(STOCK_SNAPSHOT_ADDR + 1u) = 0u;
+                if (REG8(STOCK_RADIO_INIT_BUF) == 0x7Bu)
+                    REG8(STOCK_RADIO_INIT_BUF + 1u) = 0u;
+                REG8(0x607C07BBu) = 0u;
+                REG8(0x607C01DBu) = 0u;
+                REG8(0x607C07BCu) = 1u;
+            }
+        }
     }
     if (g_tx_rt.s.swr_closing && (int32_t)(now - g_tx_rt.s.swr_closing_until_ms) >= 0)
         g_tx_rt.s.swr_closing = 0u;
@@ -1334,20 +1387,26 @@ void fsx_radio_dma_done(void)
 {
     if (g_tx_rt.magic != FSX_TX_MAGIC)
         return;
+    uint32_t cpsr = irq_save();
     const fsx_tx_frame_t *borrowed = LOAD(&g_tx_rt.tx_borrowed);
-    if (!borrowed)
+    if (!borrowed) {
+        irq_restore(cpsr);
         return;
+    }
     const uint32_t dma_stat = REG32(STOCK_DMA3_STATUS);
     if (dma_stat & STOCK_DMA3_ERROR)
         STORE(&g_tx_rt.s.tx_fault, FSX_V3_TX_FAULT_DMA_OR_KEY_TMOUT);
-    if (dma_stat & STOCK_DMA3_BUSY)
+    if (dma_stat & STOCK_DMA3_BUSY) {
+        irq_restore(cpsr);
         return;
+    }
     const uint32_t rd = LOAD(&g_tx_rt.s.tx_rd);
     if ((LOAD(&g_tx_rt.tx_dma_state) & 2u) && borrowed == &AD->tx_frames[rd % FSX_TX_RING_SLOTS]) {
         STORE(&g_tx_rt.s.tx_rd, rd + 1u);
         __atomic_fetch_and(&g_tx_rt.tx_dma_state, ~2u, __ATOMIC_ACQ_REL);
         STORE(&g_tx_rt.tx_borrowed, NULL);
     }
+    irq_restore(cpsr);
 }
 
 int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
@@ -1392,6 +1451,11 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
     if (!fxp_status_frame(packet[0], length))
         return 0;
 
+    /* Publish all telemetry validity bits together after the status packet is
+     * decoded. This keeps the shared mask atomic while avoiding one exclusive
+     * load/store loop for every field in a single packet. */
+    uint32_t telemetry_valid_add = 0u;
+
     if (packet[0] == 0x60u && length > STOCK_CALL_OFFSET + STOCK_CALL_LEN) {
         uint32_t len = STOCK_CALL_LEN;
         while (len && (packet[STOCK_CALL_OFFSET + len - 1u] == ' ' ||
@@ -1402,7 +1466,7 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
         mem_copy_b(g_tx_rt.s.my_call, packet + STOCK_CALL_OFFSET, len);
         g_tx_rt.s.my_call[len] = '\0';
         if (len != 0u)
-            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_CALL;
+            telemetry_valid_add |= FSX_TX_VALID_CALL;
     }
 
     uint32_t frx = 0u, ftx = 0u, fa = 0u, fb = 0u;
@@ -1413,7 +1477,7 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
     g_tx_rt.s.vfo_a_hz = fa ? bswap32_u(fa) : bswap32_u(frx);
     g_tx_rt.s.tx_freq_hz = bswap32_u(ftx);
     g_tx_rt.s.vfo_b_hz = bswap32_u(fb);
-    g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_TX_FREQ;
+    telemetry_valid_add |= FSX_TX_VALID_TX_FREQ;
     g_tx_rt.s.s_meter_raw = packet[30];
     if (length > STOCK_VFO_FOCUS) {
         g_tx_rt.s.mode_a_raw = packet[STOCK_VFO_MODE] & 0x1Fu;
@@ -1447,18 +1511,20 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
     }
 
     const uint8_t status = packet[FSX_LINK_STATUS_OFFSET];
-    if (!(status & FSX_LINK_STATUS_MASK))
+    if (!(status & FSX_LINK_STATUS_MASK)) {
+        __atomic_fetch_or(&g_tx_rt.telemetry_valid_mask, telemetry_valid_add, __ATOMIC_RELEASE);
         return 0;
+    }
     const uint8_t pwr_or_telem = packet[FSX_LINK_POWER_OFFSET];
     const uint8_t flags = packet[FSX_LINK_MODE_FLAGS_OFFSET];
 
     g_tx_rt.s.spa_present = (flags & FSX_LINK_SPA) ? 1u : 0u;
-    g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_SPA;
+    telemetry_valid_add |= FSX_TX_VALID_SPA;
     if ((pwr_or_telem & FSX_TELEM_EXT_BIT) == 0u) {
         if (pwr_or_telem <= 100u) {
             g_tx_rt.s.tx_power_tenths = (uint16_t)(g_tx_rt.s.spa_present
                                                    ? (pwr_or_telem * 10u) : pwr_or_telem);
-            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_POWER;
+            telemetry_valid_add |= FSX_TX_VALID_POWER;
         } else if (pwr_or_telem >= FSX_TELEM_PO_BASE && pwr_or_telem <= FSX_TELEM_PO_MAX) {
             if (tx_leds != 0u && (!g_tx_rt.po_meter_native ||
                                   (uint32_t)(now - g_tx_rt.po_meter_ms) > TX_METER_HOLD_MS)) {
@@ -1477,36 +1543,25 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
         uint8_t v5 = pwr_or_telem & FSX_TELEM_VAL_MASK;
         if (ch == FSX_TELEM_CH_ALC) {
             g_tx_rt.s.alc_percent = (uint8_t)((v5 * 100u) / 31u);
-            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_ALC;
+            telemetry_valid_add |= FSX_TX_VALID_ALC;
         } else if (ch == FSX_TELEM_CH_SWR) {
             /* Calibrated FTX-1 SWR curve (matches stock meter & FXP v2.2 swr_level_to_x100). */
-            uint32_t raw = (uint32_t)v5 << 3;
-            uint32_t s = (raw <= 4u) ? 0u : ((raw >= 240u) ? 180u : (1u + ((raw - 4u) * 179u) / 236u));
-            uint32_t y = (s * 0xCCCDu) >> 16;
-            static const uint16_t ty[6] = { 0u, 31u, 49u, 72u, 94u, 144u };
-            static const uint16_t tv[6] = { 100u, 150u, 200u, 300u, 500u, 999u };
-            uint16_t swr = 999u;
-            if (y < 144u) {
-                for (uint32_t i = 0u; i < 5u; ++i) {
-                    if (y <= ty[i + 1u]) {
-                        uint32_t dy = y - ty[i];
-                        uint32_t sy = ty[i + 1u] - ty[i];
-                        uint32_t sv = tv[i + 1u] - tv[i];
-                        swr = (uint16_t)(tv[i] + (dy * sv + (sy / 2u)) / sy);
-                        break;
-                    }
-                }
-            }
-            g_tx_rt.s.swr_x100 = swr;
-            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_SWR;
+            static const uint16_t swr_x100_by_v5[32] = {
+                100u, 105u, 113u, 119u, 127u, 135u, 144u, 153u,
+                164u, 178u, 192u, 209u, 230u, 248u, 270u, 291u,
+                336u, 373u, 418u, 464u, 510u, 560u, 600u, 650u,
+                700u, 750u, 799u, 839u, 889u, 939u, 999u, 999u
+            };
+            g_tx_rt.s.swr_x100 = swr_x100_by_v5[v5];
+            telemetry_valid_add |= FSX_TX_VALID_SWR;
         }
         else if (ch == FSX_TELEM_CH_CW_WPM) {
             g_tx_rt.s.cw_wpm = (uint8_t)(v5 * 2u);
-            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_CW_WPM;
+            telemetry_valid_add |= FSX_TX_VALID_CW_WPM;
         }
         else {
             g_tx_rt.s.vdd_deci_volts = (uint8_t)(70u + v5 * 3u);
-            g_tx_rt.s.telemetry_valid_mask |= FSX_TX_VALID_VDD;
+            telemetry_valid_add |= FSX_TX_VALID_VDD;
         }
     }
 
@@ -1529,7 +1584,14 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
         packet[29] = 0u;
     }
     fxp_link_restore_status(packet, length);
+    __atomic_fetch_or(&g_tx_rt.telemetry_valid_mask, telemetry_valid_add, __ATOMIC_RELEASE);
     return 0;
+}
+
+static uint32_t tx_telemetry_valid_mask(void)
+{
+    tx_init_once();
+    return __atomic_load_n(&g_tx_rt.telemetry_valid_mask, __ATOMIC_ACQUIRE);
 }
 
 const fsx_tx_host_ops_t g_fsx_tx_host_ops FSX_RODATA = {
@@ -1558,4 +1620,5 @@ const fsx_tx_host_ops_t g_fsx_tx_host_ops FSX_RODATA = {
     .scope_rx_enable      = scope_rx_enable,
     .cat_rpc              = cat_rpc,
     .beep_send            = beep_send,
+    .telemetry_valid_mask = tx_telemetry_valid_mask,
 };

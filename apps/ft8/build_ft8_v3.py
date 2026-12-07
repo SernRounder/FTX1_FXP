@@ -269,11 +269,21 @@ def verify_fxv3_container(path: Path, expected_caps: int) -> dict[str, object]:
     }
 
 
-def build_arm_app(mode: str, out_app: Path, bdir: Path, zig: Path, ft8_lib: Path) -> dict[str, object]:
+def build_arm_app(
+    mode: str,
+    out_app: Path,
+    bdir: Path,
+    zig: Path,
+    ft8_lib: Path,
+    *,
+    extra_cflags: list[str] | None = None,
+    name_zh_override: str | None = None,
+    name_en_override: str | None = None,
+) -> dict[str, object]:
     spec = MODE_SPECS[mode]
     mode_id = int(spec["mode_id"])
     bdir.mkdir(parents=True, exist_ok=True)
-    elf = bdir / f"{mode.upper()}.elf"
+    elf = bdir / f"{out_app.stem}.elf"
     icon_png = make_mode_icon(mode, bdir / f"{mode}_icon_64.png")
 
     common_arm = [
@@ -294,6 +304,7 @@ def build_arm_app(mode: str, out_app: Path, bdir: Path, zig: Path, ft8_lib: Path
         "-fdata-sections",
         "-DFT8_RADIO",
         f"-DFT8_SINGLE_MODE={mode_id}",
+        *(extra_cflags or []),
         f"-I{APPS_DIR}",
         f"-I{IMPL_DIR}",
         f"-I{FT8_DIR}",
@@ -325,7 +336,7 @@ def build_arm_app(mode: str, out_app: Path, bdir: Path, zig: Path, ft8_lib: Path
         src = FT8_DIR / "js8_codec.c"
         obj = bdir / "js8_codec.o"
         subprocess.run(
-            [*common_arm, "-O2", "-Wall", "-Wextra", "-Werror", "-Wframe-larger-than=4096",
+            [*common_arm, "-O2", "-Wall", "-Wextra", "-Werror", "-Wframe-larger-than=1536",
              "-c", str(src), "-o", str(obj)],
             check=True,
         )
@@ -372,12 +383,12 @@ def build_arm_app(mode: str, out_app: Path, bdir: Path, zig: Path, ft8_lib: Path
     fsx_v3_pack.pack_app(
         elf,
         out_app,
-        name_zh=str(spec["name_zh"]),
-        name_en=str(spec["name_en"]),
+        name_zh=name_zh_override if name_zh_override is not None else str(spec["name_zh"]),
+        name_en=name_en_override if name_en_override is not None else str(spec["name_en"]),
         summary_zh=str(spec["summary_zh"]),
         summary_en=str(spec["summary_en"]),
         capabilities=REQUIRED_CAPS,
-        min_platform=0x00030001,
+        min_platform=fsx_v3_pack.DEFAULT_MIN_PLATFORM,
         icon_path=icon_png,
     )
     return verify_fxv3_container(out_app, REQUIRED_CAPS)
@@ -491,6 +502,10 @@ def main() -> int:
     parser.add_argument("--build-dir", type=Path, default=None, help="Persistent temp build dir")
     parser.add_argument("--install-sd", action="store_true", help="Copy apps & JS8 JSC into en/zh FTX-1/APP under out-dir")
     parser.add_argument("--js8-source", type=Path, default=None, help="Local JS8Call v3.0.3 source checkout")
+    parser.add_argument(
+        "--tx-diag", action="store_true",
+        help="Build diagnostic FT8 app (TXDBG.ftx1app) with -DFT8_TX_DIAG_LOG=1 without overwriting FT8.ftx1app",
+    )
     args = parser.parse_args()
 
     zig = resolve_zig()
@@ -500,6 +515,24 @@ def main() -> int:
 
     def run_all(broot: Path) -> None:
         configure_zig_cache(broot)
+        if args.tx_diag:
+            out_app = out_dir / "TXDBG.ftx1app"
+            results["txdbg"] = build_arm_app(
+                "ft8",
+                out_app,
+                broot / "arm_txdbg",
+                zig,
+                ft8_lib,
+                extra_cflags=["-DFT8_TX_DIAG_LOG=1"],
+                name_zh_override="FT8诊断",
+                name_en_override="FT8-DBG",
+            )
+            if args.install_sd:
+                for lang in ("en", "zh"):
+                    app_dir = out_dir / lang / "FTX-1" / "APP"
+                    if app_dir.is_dir():
+                        shutil.copy2(out_app, app_dir / "TXDBG.ftx1app")
+            return
         for mode in args.modes:
             spec = MODE_SPECS[mode]
             out_app = out_dir / str(spec["filename"])

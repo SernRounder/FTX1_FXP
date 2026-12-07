@@ -23,7 +23,8 @@ APP_LOAD_ADDR = 0x607E8B40
 APP_MAX_BYTES = 0x000C0000
 MODULE_LOAD_ADDR = 0x60904780
 MODULE_SLOT_BYTES = 0x00018000
-PLATFORM_VERSION = 0x00030100
+PLATFORM_VERSION = 0x00030102
+DEFAULT_MIN_PLATFORM = 0x00030001
 ABI_VERSION = 0x0301
 CAPS_STAGE1 = 0xDFF
 CAP_RTOS_TASKS = 1 << 5
@@ -140,7 +141,7 @@ def extract_flat_elf(path: Path, start_name: str, end_name: str,
 
 def pack_app(elf_path: Path, output: Path, *, name_zh: str, name_en: str,
              summary_zh: str, summary_en: str, capabilities: int = CAPS_STAGE1,
-             min_platform: int = PLATFORM_VERSION, icon_path: Path | None = None,
+             min_platform: int = DEFAULT_MIN_PLATFORM, icon_path: Path | None = None,
              font_package: Path | None = None,
              trusted_diagnostic: bool = False) -> dict[str, object]:
     code, load_addr, entry_offset, bss_size, thumb = extract_flat_elf(

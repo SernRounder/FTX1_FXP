@@ -1,6 +1,6 @@
 # FSX v3 Testing and Verification Guide
 
-This document describes the offline test tiers, required dependencies, portable environment variables, pipeline and single-case execution, mutation testing, and how to add new tests in the FSX v3.1.0 repository.
+This document describes the offline test tiers, required dependencies, portable environment variables, pipeline and single-case execution, mutation testing, and how to add new tests in the FSX v3.1.2 repository.
 
 ---
 
@@ -10,7 +10,7 @@ Tests are organized into three tiers (see [`impl/TEST_TIERS.md`](../impl/TEST_TI
 
 | Tier | Entry points | Coverage | Gate |
 |---|---|---|---|
-| **platform** | `impl/run_tests.py platform`, `impl/contract_checks/*.py`, `impl/mutation_checks.py` | Firmware builds, memory margins & ABI layout, 23 patch sites & bidirectional ARM/Thumb decode, first `0x2B40` byte invariance, SWAP/B1/FB2/AD memory isolation, tiered BACK exit & TX stop scope, 2-file quota & unified FAT semantics (`stat`/`rename`/`remove`/`rmdir`/`mkdir`), exit font/icon recovery, protected-path blocks, RTOS sync wakeup & teardown, ROM signature safe degradation, TX FSM & 30 s lease clamp, 48 fault mutations | Required gate whenever firmware, boot, SWAP, isolation, or TX code changes |
+| **platform** | `impl/run_tests.py platform`, `impl/contract_checks/*.py`, `impl/mutation_checks.py` | Firmware builds, memory margins & ABI layout, 23 patch sites & bidirectional ARM/Thumb decode, first `0x2B40` byte invariance, SWAP/B1/FB2/AD memory isolation, tiered BACK exit & TX stop scope, 2-file quota & unified FAT semantics (`stat`/`rename`/`remove`/`rmdir`/`mkdir`), path normalization/format/length and permitted UI writes, exit font/icon recovery, RTOS sync wakeup & teardown, ROM signature safe degradation, TX FSM & 30 s lease clamp, fault mutations | Required gate whenever firmware, boot, SWAP, isolation, or TX code changes |
 | **apps** | `impl/run_tests.py apps`, `apps/test_probe_unicorn.py`, `apps/ft8/test_ft8_v3_host.py` | Built-in apps (DEMO, DEMO3, CUBE3D, FREQHUD, SYSINFO, AUDIOCAP, DMRDIAG, TOUCHCAL, VFPBENCH), `PROBE`, diagnostic/test apps (including `RATEPROBE` CSV/error reporting), and app container/simulator checks | App and UI regressions |
 | **HIL (on radio)** | On-radio flashing and panel/key/RF checks | Real LCD timing, touch calibration, physical audio DMA sample rates, UART E8/F8 baud & handshake, RSPI2 spectrum stream, RF transmit path, and hardware watchdog recovery | Hardware behavior that offline simulation cannot replace |
 
@@ -110,14 +110,16 @@ bash -c 'ulimit -v 16000000; python3 impl/contract_checks/b2a/verify_b2a.py'
 
 `mutation_checks.py` verifies that test assertions actually catch regressions:
 1. **Harness mutations** inject single-point faults in the Unicorn simulator or test harness (e.g. corrupting return registers, leaking `.ftx1app` file handles, drawing into the visible framebuffer).
-2. **Firmware mutations** (`FIRMWARE_MUTATIONS`) copy the tree into `tmp/mutation-checks/<name>`, inject a single-point regression (e.g. disabling protected-path checks, restoring fabricated `cw_pitch=900` / `filter=2400` defaults in `get_state_ex()`, skipping exit `suspend_file()` / `desktop_recover_resources()`, re-blocking `mkdir` on already-existing protected directories, bypassing `release_all_sync_waiters()`, removing the 30 s TX lease clamp), rebuild the firmware, and run the target test.
+2. **Firmware mutations** (`FIRMWARE_MUTATIONS`) copy the tree into `tmp/mutation-checks/<name>`, inject a single-point regression (e.g. restoring fabricated `cw_pitch=900` / `filter=2400` defaults in `get_state_ex()`, skipping exit `suspend_file()` / `desktop_recover_resources()`, breaking idempotent `mkdir` on an existing directory, bypassing `release_all_sync_waiters()`, removing the 30 s TX lease clamp), rebuild the firmware, and run the target test.
 3. A mutation check passes (`caught: true`) only when the fault was injected and the target test fails with the expected assertion message.
 
-Notable tests and mutations added in v3.0.1 / v3.1.0:
-- `test_min_platform_v301_package_accepted_on_v310_platform` (`platform`): verifies that `min_platform=0x00030001` (and `0x00030000`) packages execute cleanly without recompilation on `0x00030100`.
+Notable tests and mutations added in v3.0.1 / v3.1.2:
+- `test_min_platform_v301_package_accepted_on_v312_platform` (`platform`): verifies that `min_platform=0x00030001` (and `0x00030000`) packages execute cleanly without recompilation on `0x00030102`.
 - `test_v31_v31test_files_page_sequence_and_normalization` (`platform`): replays the `V31TEST` Files page sequence, mixed-case/slash normalization, cross-directory move, and empty-directory removal.
 - `test_v31_exit_without_close_recovers_font_and_icons` (`platform`) + `w2d-exit-resource-recovery`: verifies that exiting with leaked open files and uncached glyph reads cleanly suspends and recovers desktop fonts and page icons.
-- `test_w2e_mkdir_existing_protected_dir_succeeds_without_log` (`platform`) + `w2e-mkdir-existing-protected`: verifies that `mkdir` on an existing directory such as `I:\FTX-1\APP` returns `FSX_V3_OK` without logging a denial, while nonexistent protected dirs and protected files remain blocked.
+- `test_contract_A2_path_normalization_and_ui_write` (`platform`): verifies UI-file writes, SWAP reads, and rejection of overlong paths; the platform does not block writes to system paths.
+- `test_w2e_mkdir_existing_dir_is_idempotent` (`platform`) + `w2e-mkdir-existing`: verifies that `mkdir` on an existing directory returns `FSX_V3_OK` without logging a denial.
+- `test_81_w4b_sub_dial_selects_across_pages_and_press_launches` (`platform`): verifies that SUB DIAL selects apps across pages and a press launches the selected entry.
 - `test_rateprobe_writes_csv_and_shows_write_error` (`apps`): verifies `RATEPROBE` writes `DATA\RATEPROBE\RATEPROBE.CSV/.LOG` with real-time references and reports I/O error codes on failure.
 - `w2c-fake-defaults`: catches fabricated `get_state_ex()` defaults via `verify_v31.py`.
 

@@ -229,7 +229,7 @@ class V3RuntimeTests(unittest.TestCase):
         bad_header_mu.mem_write(HEADER_ADDR, bytes(header))
         self.assertEqual(self._run_module(bad_header_mu), 0xFFFFFFFF)  # FSX_V3_E_INVALID
 
-    def test_live_task_timeout_invokes_platform_reboot_fallback(self) -> None:
+    def test_static_b0_task_stack_and_live_timeout_fallback(self) -> None:
         tmp = ROOT / "tmp" / "v3-runtime"
         tmp.mkdir(parents=True, exist_ok=True)
         source = tmp / "task_probe.c"
@@ -238,11 +238,10 @@ class V3RuntimeTests(unittest.TestCase):
         source.write_text(
             '#include "fsx_v3_api.h"\n'
             'static void worker(void *arg) { (void)arg; }\n'
+            'static uint8_t worker_stack[4096] __attribute__((aligned(8)));\n'
             'int app_main(const fsx_v3_ctx *k) {\n'
-            '  fsx_v3_mem_lease_t lease; fsx_v3_task_t task = 0;\n'
-            '  int32_t rc = k->mem.lease(0, 4096, 8, &lease);\n'
-            '  if (rc != FSX_V3_OK) return rc;\n'
-            '  return k->rtos.task_create(worker, 0, lease.base, 4096, 8, "probe", &task);\n'
+            '  fsx_v3_task_t task = 0;\n'
+            '  return k->rtos.task_create(worker, 0, worker_stack, sizeof(worker_stack), 8, "probe", &task);\n'
             '}\n', encoding="ascii")
         subprocess.run([
             "clang", "--target=armv7a-none-eabi", "-mcpu=cortex-a9", "-mthumb",
@@ -434,8 +433,8 @@ class V3RuntimeTests(unittest.TestCase):
             machine.syms["verify_v3_module_file"], out_header, count=1_000_000,
         ), 0)
 
-    def test_min_platform_v301_package_accepted_on_v310_platform(self) -> None:
-        """Packages built with min_platform=0x00030001 run without rebuild on 0x00030100."""
+    def test_min_platform_v301_package_accepted_on_v312_platform(self) -> None:
+        """Packages built with older min_platform values run on the 0x00030102 platform."""
         tmp = ROOT / "tmp" / "v3-runtime"
         tmp.mkdir(parents=True, exist_ok=True)
         source = tmp / "compat_v301.c"
@@ -446,8 +445,8 @@ class V3RuntimeTests(unittest.TestCase):
             '#include "fsx_v3_api.h"\n'
             'int app_main(const fsx_v3_ctx *k) {\n'
             '  if (k->abi_version != 0x0301u) return -1;\n'
-            '  if (k->platform_version != 0x00030100u) return -2;\n'
-            '  if (k->sys.platform_version() != 0x00030100u) return -3;\n'
+            '  if (k->platform_version != 0x00030102u) return -2;\n'
+            '  if (k->sys.platform_version() != 0x00030102u) return -3;\n'
             '  return 31;\n'
             '}\n', encoding="ascii")
         subprocess.run([
@@ -472,7 +471,8 @@ class V3RuntimeTests(unittest.TestCase):
             "__v3_bss_end", "app_main", (".text", ".rodata", ".data"),
         )
         for min_ver, expected_rc in ((0x00030000, 31), (0x00030001, 31),
-                                     (0x00030100, 31), (0x00030101, 0xFFFFFFFF)):
+                                     (0x00030100, 31), (0x00030101, 31),
+                                     (0x00030102, 31), (0x00030103, 0xFFFFFFFF)):
             mu, _state = self._machine(code, bss, entry | int(thumb), with_rom=True)
             hdr = bytearray(mu.mem_read(HEADER_ADDR, pack.APP_HEADER_BYTES))
             struct.pack_into("<I", hdr, 24, min_ver)

@@ -599,6 +599,7 @@ class MockFsxV3Host:
         self.tx_pcm: list[int] = []
         self.tx_start_count = 0
         self.tx_end_time_ms = 0
+        self.last_tx_target_utc_us = 0
 
         # Radio state
         self.radio = FsxRadioStateEx()
@@ -1073,6 +1074,7 @@ class MockFsxV3Host:
             self.radio.po_meter_raw = 140
             self.tx_pcm = []
             self.tx_start_count += 1
+            self.last_tx_target_utc_us = params.contents.target_utc_us if params else 0
             if out_tok:
                 out_tok[0] = self.tx_start_count
             return FSX_V3_OK
@@ -1388,6 +1390,45 @@ def test_3_ft8_loopback_auto_adif(sim_dir: Path, shot_dir: Path) -> None:
             assert app.dll.ft8_sim_split_seen() == 1, "Fake-It Split did not engage at 800 Hz!"
             assert app.dll.ft8_sim_split_active() == 0, "Fake-It Split was not restored after TX!"
 
+            # Regression check (P1 #4): verify GFSK symbol-0 boundary clamp (no tone-0 droop at start of Costas sym0=3)
+            # and BT=2.0 sharpness across sym0(3)->sym1(1) boundary using local quadrature frequency estimation.
+            def est_freq_hz(samples: list[int], start: int, length: int, f_ref: float) -> float:
+                # Complex downmix around f_ref, then mean phase step over window
+                c_prev = None
+                acc_re = 0.0
+                acc_im = 0.0
+                for k in range(length):
+                    x = float(samples[start + k])
+                    ang = -2.0 * math.pi * f_ref * k / 8000.0
+                    re = x * math.cos(ang)
+                    im = x * math.sin(ang)
+                    # Simple 16-sample boxcar I/Q to suppress 2*f_ref image
+                    if k == 0:
+                        buf = []
+                    buf.append((re, im))
+                    if len(buf) >= 16:
+                        sre = sum(p[0] for p in buf[-16:])
+                        sim = sum(p[1] for p in buf[-16:])
+                        if c_prev is not None:
+                            acc_re += sre * c_prev[0] + sim * c_prev[1]
+                            acc_im += sim * c_prev[0] - sre * c_prev[1]
+                        c_prev = (sre, sim)
+                return f_ref + math.atan2(acc_im, acc_re) * 8000.0 / (2.0 * math.pi)
+
+            f_sym0_mid = est_freq_hz(tx_pcm, 160 + 512, 256, 1750.0)
+            f_sym0_beg = est_freq_hz(tx_pcm, 160 + 64, 256, 1750.0)
+            f_sym1_mid = est_freq_hz(tx_pcm, 160 + 1280 + 512, 256, 1750.0)
+            f_sym1_early = est_freq_hz(tx_pcm, 160 + 1280 + 280, 192, 1750.0)
+            assert abs(f_sym0_beg - f_sym0_mid) < 1.5, (
+                f"GFSK sym0 start drooped (clamp bug): beg={f_sym0_beg:.2f}Hz mid={f_sym0_mid:.2f}Hz"
+            )
+            assert abs((f_sym0_mid - f_sym1_mid) - 12.5) < 1.5, (
+                f"Unexpected Costas sym0->sym1 spacing: {f_sym0_mid - f_sym1_mid:.2f}Hz"
+            )
+            assert abs(f_sym1_early - f_sym1_mid) < 1.2, (
+                f"GFSK BT=2.0 transition too slow (halved BT bug?): early={f_sym1_early:.2f}Hz mid={f_sym1_mid:.2f}Hz"
+            )
+
             # Feed TX audio back into RX (with 0.5s lead) -> verify deep decode recovers our CQ!
             rx_pcm = [0] * 4000 + tx_pcm + [0] * 14000
             rows = app.feed_slot_and_decode(rx_pcm, 15000)
@@ -1621,25 +1662,89 @@ def test_6_ui_popups_fault_degradation(sim_dir: Path, shot_dir: Path) -> None:
             assert app.dll.ft8_sim_band_popup() == 0
             assert host.radio.vfo_a_hz == 18_100_000, f"BAND QSY failed: {host.radio.vfo_a_hz}"
 
-            # SETTING page screenshot + toggle DEEP/PERF
+            # SETTING page screenshot + dirty-driven redraw check (no 10 Hz static redraw)
             app.tap(592, 456)  # SETTING
             assert app.dll.ft8_sim_cur_page() == 4
             app.render_shot(shot_dir / "ft8_setting_zh.png", FSX_V3_LANG_ZH)
+            # Advance 200ms within same UTC second on static SETTING page -> 0 redundant presents
+            host.utc_us = (host.utc_us // 1_000_000) * 1_000_000 + 100_000
+            app.step(20)
+            presents_before = host.presents
+            for _ in range(10):
+                app.step(20)
+            assert host.presents == presents_before, (
+                f"Static SETTING page redrew unexpectedly ({host.presents - presents_before} times in 200ms)!"
+            )
 
-            # TX HIGH_SWR fault injection & recovery
+            # Keyboard SoftBar protection: slot 1..4 must not close KB; slot 0 (BACK) closes KB
+            app.tap(100, 96)  # MY CALL -> open KB
+            assert app.dll.ft8_sim_kb_target() != 0
+            app.tap(332, 456)  # SoftBar slot 2 while KB open -> must NOT dismiss KB
+            assert app.dll.ft8_sim_kb_target() != 0, "SoftBar slot 2 accidentally dismissed keyboard!"
+            app.tap(72, 456)   # SoftBar slot 0 (BACK) -> cleanly closes KB
+            assert app.dll.ft8_sim_kb_target() == 0, "SoftBar BACK did not close keyboard!"
+
+            # TX follow (tx_hold == 0) on row select & waterfall RX 3000 / TX 2800 split
             app.press_key(FT8_KEY_BACK)  # back to OPERATE
+            app.tap(82 + int((2900 - 200) * 708 / 2800), 100)  # tap ~2900 Hz
+            assert app.dll.ft8_sim_tx_hz() == 2800, f"TX offset must clamp to 2800 Hz, got {app.dll.ft8_sim_tx_hz()}"
+            app.dll.ft8_sim_inject_rx(b"CQ W1AW FN31", -8, 1234, 0)
+            app.tap(200, 225)  # tap row 1 in col 0 (row 0 is slot separator) -> TX follow syncs to 1234 Hz
+            assert app.dll.ft8_sim_tx_hz() == 1234, f"TX follow failed on row select: tx_hz={app.dll.ft8_sim_tx_hz()}"
+            app.tap(725, 456)  # HALT TX
+
+            # Emergency HALT TX during RX gap with modal open stops Full Auto
+            app.tap(332, 456)  # TX page
+            app.tap(630, 148)  # START FULL AUTO
+            assert app.dll.ft8_sim_full_enabled() == 1
+            app.tap(140, 20)   # open Radio popup while Full Auto active
+            assert app.dll.ft8_sim_popup_id() == 1
+            app.tap(725, 456)  # HALT TX dock slot 5 -> must stop Full Auto even behind popup!
+            assert app.dll.ft8_sim_full_enabled() == 0, "HALT TX behind modal failed to stop Full Auto!"
+            app.press_key(FT8_KEY_BACK)  # close popup
+            app.press_key(FT8_KEY_BACK)  # back to OPERATE
+
+            # TX hardware UTC scheduling + FT8_POPUP_RADIO TX gating + SWR fault recovery
             app.dll.ft8_sim_arm_tx(5)
+            assert app.dll.ft8_sim_tx_phase() != 0, "TX did not arm!"
+
+            # Attempt to change mode/filter via Radio popup while TX armed/active -> must be blocked
+            mode_before = host.radio.mode
+            filt_before = host.radio.filter_hz
+            app.tap(140, 20)  # open Radio popup while TX armed
+            assert app.dll.ft8_sim_popup_id() == 1
+            app.tap(76 + 20 + 3 * 102 + 20, 64 + 64 + 20)   # LSB mode button
+            app.tap(76 + 20 + 20, 64 + 214 + 20)            # 500Hz filter button
+            assert host.radio.mode == mode_before, "Radio popup changed mode during active TX!"
+            assert host.radio.filter_hz == filt_before, "Radio popup changed IF filter during active TX!"
+            app.press_key(FT8_KEY_BACK)  # close Radio popup
+
             # Advance up to 36s (full 30s even/odd FT8 cycle) until TX keys
             for _ in range(1800):
                 app.step(20)
                 if host.tx_state == FSX_V3_TX_KEYED:
                     break
             assert host.tx_state == FSX_V3_TX_KEYED
+            assert host.last_tx_target_utc_us > 0, "TX did not pass scheduled target_utc_us!"
+
             host.inject_tx_fault(FSX_V3_TX_FAULT_HIGH_SWR)
             app.step(20)
             assert app.dll.ft8_sim_tx_phase() == 0, "TX phase did not return to IDLE after fault!"
             assert host.tx_state == FSX_V3_TX_IDLE, "tx.clear_fault() was not called!"
             assert len(app.dll.ft8_sim_toast_msg()) > 0, "Fault toast not displayed!"
+
+            # Also verify external radio TX (is_tx == 1) blocks Radio popup mode/BW changes
+            host.radio.is_tx = 1
+            app.step(20)
+            app.tap(140, 20)
+            assert app.dll.ft8_sim_popup_id() == 1
+            app.tap(76 + 20 + 3 * 102 + 20, 64 + 64 + 20)   # LSB mode button
+            app.tap(76 + 20 + 20, 64 + 214 + 20)            # 500Hz filter button
+            assert host.radio.mode == mode_before, "Radio popup changed mode while radio.is_tx == 1!"
+            assert host.radio.filter_hz == filt_before, "Radio popup changed IF filter while radio.is_tx == 1!"
+            app.press_key(FT8_KEY_BACK)
+            host.radio.is_tx = 0
+            app.step(20)
 
             # BACK hierarchical exit from OPERATE
             app.press_key(FT8_KEY_BACK)

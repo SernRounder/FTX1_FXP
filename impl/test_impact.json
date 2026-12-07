@@ -24,16 +24,8 @@
     "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths",
     "test_batch1_regressions.Batch1RegressionTests.test_contract_V5_fsx_log_format_path_and_rotation",
     "test_batch1_regressions.Batch1RegressionTests.test_contract_V5_reproducible_build_identity",
-    "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v20",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v312",
     "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_hard_hang_reboots",
-    "test_contract_probes.ContractProbeTests.test_contract_A1_rejects_system_pointer",
-    "test_contract_probes.ContractProbeTests.test_contract_A2_rejects_system_pointer",
-    "test_contract_probes.ContractProbeTests.test_contract_A3_rejects_system_pointer",
-    "test_contract_probes.ContractProbeTests.test_contract_A5_rejects_system_pointer",
-    "test_contract_probes.ContractProbeTests.test_contract_A6_rejects_system_pointer",
-    "test_contract_probes.ContractProbeTests.test_contract_A8_rejects_system_pointer",
-    "test_contract_probes.ContractProbeTests.test_contract_A9_rejects_system_pointer",
-    "test_contract_probes.ContractProbeTests.test_contract_A10_rejects_system_pointer",
     "test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat",
     "test_v31_contract.V31ControlledTransmitTests.test_v31_fsm_all_states_faults_and_clear",
     "test_v31_contract.V31ControlledTransmitTests.test_v31_dma_preconditions_and_ring_resampling",
@@ -48,7 +40,8 @@
     "test_fsx_r9.FSXR9FullTests.test_64_u2_page_icon_cache_is_chunked_bounded_and_evictable",
     "test_fsx_r9.FSXR9FullTests.test_65_u2_launches_the_40th_sorted_app_after_paging",
     "test_txtest.TXTestTests.test_txtest_bilingual_package_two_step_lease_and_stop_mutations",
-    "test_txtest.TXTestTests.test_txtest_tx_start_lease_is_capped_and_simulation_is_bounded"
+    "test_txtest.TXTestTests.test_txtest_tx_start_lease_is_capped_and_simulation_is_bounded",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_A2_path_normalization_and_ui_write"
   ],
   "dangerous_path_patterns": [
     "impl/hooks.S",
@@ -1392,21 +1385,7 @@
       "test-code",
       "v3-platform"
     ],
-    "test_v3_runtime.V3RuntimeTests.test_live_task_timeout_invokes_platform_reboot_fallback": [
-      "build-image",
-      "cold-code",
-      "swap",
-      "test-code",
-      "v3-platform"
-    ],
     "test_v3_runtime.V3RuntimeTests.test_loader_rejects_module_file_crc_mismatch": [
-      "build-image",
-      "cold-code",
-      "swap",
-      "test-code",
-      "v3-platform"
-    ],
-    "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v310_platform": [
       "build-image",
       "cold-code",
       "swap",
@@ -2146,6 +2125,26 @@
       "rom-signatures",
       "v3-platform",
       "test-code"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_static_b0_task_stack_and_live_timeout_fallback": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v312_platform": [
+      "build-image",
+      "cold-code",
+      "swap",
+      "test-code",
+      "v3-platform"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_81_w4b_sub_dial_selects_across_pages_and_press_launches": [
+      "desktop-ui",
+      "input",
+      "test-code",
+      "v3-platform"
     ]
   },
   "version": 1

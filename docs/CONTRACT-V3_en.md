@@ -1,11 +1,11 @@
 # FSX v3 Platform Contract (CONTRACT-V3)
 
-- **Platform version:** `FSX_V3_PLATFORM_VERSION = 0x00030100` (FSX v3.1.0, ABI `0x0301`).
-- **Applicable baseline:** FSX v3.1.0 release sources (platform source, application SDK headers, and registered tests).
+- **Platform version:** `FSX_V3_PLATFORM_VERSION = 0x00030102` (FSX v3.1.2, ABI `0x0301`).
+- **Applicable baseline:** FSX v3.1.2 release sources (platform source, application SDK headers, and registered tests).
 - **Evidence levels:** `[A]` is directly established by source, headers, static assertions, or build manifests; `[B]` is corroborated by source and platform simulation tests; `[I]` is an inference from code boundaries or an item not yet confirmed on hardware.
 - **Status meanings:** **Implemented** means the current baseline contains an implementation for the stated guarantee; **Partially implemented** means this document identifies a boundary or execution gap; **Not implemented** means the interface or feature is currently unavailable. A platform simulation test passing does not constitute hardware validation.
 - **General app requirements:** Apps must check compatibility using `abi_version`, `platform_version`, capability bits, and each interface table's `struct_size` / `version`. They must not depend on memory layouts marked as implementation details or pass invalid pointers to platform interfaces.
-- **Test names:** Test names below are from `impl/TEST_TIERS.md` and `impl/run_tests.py`; contract-check scripts are shown as repository-relative paths. Platform tests decorated with `expectedFailure` are probes for known gaps and do not count as passing evidence.
+- **Test names:** Test names below are from `impl/TEST_TIERS.md` and `impl/run_tests.py`; contract-check scripts are shown as repository-relative paths.
 
 ---
 
@@ -48,13 +48,13 @@
 - **Status: Implemented.** Evidence: `FB2_POOL_ADDR` / `FB2_POOL_BYTES` in `impl/fsx.c`; `FSX_AD_BASE` / `FSX_AD_END` and size assertions in `impl/fsx_tx.h`.
 - **Verification:** `test_batch1_regressions.Batch1RegressionTests.test_contract_M5_fb2_excludes_audio_dma_region`; `impl/contract_checks/verify_02_fb2_bounds.py`. [B]
 
-### M6: System memory and pointer bounds
+### M6: System memory and pointer arguments
 
 - Platform regions such as system code, kernel state, the module slot, font workspace, FSX stack, canaries, and audio DMA are not app allocation pools. `mem.regions()` explicitly splits out and excludes regions such as the module slot. [A]
-- Several interfaces use `v3_ptr_valid()` to check whether a parameter is within a coarse RAM range and outside some reserved regions. This is not a complete application-memory allowlist. Apps and the system still share an address space, and the platform does not enable MMU isolation for apps; unaudited native code may still access system addresses directly. [A]
-- **App obligation:** Read or write only its own code/BSS, successfully leased memory, legal drawing targets, and its task stacks. Do not directly access system regions, MMIO, or unallocated addresses.
-- **Status: Partially implemented.** Evidence: `v3_ptr_valid()` / `list_regions_unlocked()` in `impl/fsx_v3_module.c`; pointer validation is limited and there is no MMU isolation. [A]
-- **Verification:** `test_contract_probes.ContractProbeTests.test_contract_A1_rejects_system_pointer`, `test_contract_probes.ContractProbeTests.test_contract_A2_rejects_system_pointer`, and `test_contract_probes.ContractProbeTests.test_contract_A8_rejects_system_pointer` are marked `expectedFailure` and record pointer-isolation gaps; they are not passing results. [B]
+- `v3_ptr_valid()` rejects null pointers and zero lengths only. It does not check address ranges, mappings, access permissions, or reserved regions. String arguments still require a nonempty string with a NUL terminator within the documented limit. Apps and the platform share an address space without MMU isolation. [A]
+- **App obligation:** Supply accessible pointers with sufficient capacity and keep buffers valid for the full operation. Native apps must honor the memory-region and device-use contracts; the platform does not provide pointer isolation. [A]
+- **Status: Implemented as basic argument validation; address isolation is not provided.** Evidence: `v3_ptr_valid()` / `v3_cstr_valid()` in `impl/fsx_v3_module.c`; `list_regions_unlocked()` reports allocation regions but does not gate pointers. [A]
+- **Verification:** Null/zero argument checks are covered by the interface-specific contract tests, including `test_batch1_regressions.Batch1RegressionTests.test_contract_A8_audio_null_and_overflow_are_rejected`. [B]
 
 ### M7: Stack and pool canaries
 
@@ -83,10 +83,10 @@
 
 ### R2: Background tasks
 
-- At most four background tasks may run concurrently. Each task stack must be exclusively leased with `mem.lease()`, be at least 2,048 B, and be 8-byte aligned. Priorities are restricted to 4 through 8. When the app main function returns, the platform requests all tasks to stop and waits up to 5,000 ms; a timeout enters the platform reboot fallback. V3.0.1 adds a three-point NORTi context-switch hook (`0x604BF700`/`0x604BF880`/`0x604BF9B4`) and a 2 KiB resident state table to save and restore full VFPv3-D32/NEON (`d0-d31` + `fpscr`) context for up to six concurrent tasks. [A]
-- Apps should check `task_should_stop()` periodically and stop background work before exit; do not release a stack lease while its task is still running.
+- At most four background tasks may run concurrently. Each task must provide a non-null entry and caller-managed writable stack of at least 2,048 B aligned to 8 bytes; a `mem.lease()` allocation is not required, and B0 static stacks are allowed. The app is responsible for an executable entry, stack lifetime, and non-overlap with other active stacks. Priorities are restricted to 4 through 8. On app return, the platform requests all tasks to stop and waits up to 5,000 ms; a timeout enters the platform reboot fallback. The three-point NORTi context-switch hook (`0x604BF700`/`0x604BF880`/`0x604BF9B4`) saves and restores full VFPv3-D32/NEON (`d0-d31` + `fpscr`) context. [A]
+- Apps should check `task_should_stop()` periodically and stop background work before exit; keep each stack alive until its task exits.
 - **Status: Implemented** (NORTi scheduling on an actual device still requires hardware confirmation `[I]`). Evidence: `V3_MAX_TASKS` / `V3_TASK_JOIN_MS`, `api_task_create()` / `api_task_wait()` in `impl/fsx_v3_module.c`, and VFP context switching in `impl/fsx_v3_task.S` and `impl/hooks.S`.
-- **Verification:** `test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit`; `test_v3_runtime.V3RuntimeTests.test_live_task_timeout_invokes_platform_reboot_fallback`. [B]
+- **Verification:** `test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit`; `test_v3_runtime.V3RuntimeTests.test_static_b0_task_stack_and_live_timeout_fallback`. [B]
 
 ### R3: Resource locks and synchronization
 
@@ -97,7 +97,7 @@
 
 ### R4: Memory leases
 
-- At most 16 leases may be active concurrently. Invalid region or size, insufficient space, lack of lease slots, stale tokens, and attempts to release a lease used as a running task stack return corresponding errors. The platform reclaims the lease table when the app exits. [A]
+- At most 16 leases may be active concurrently. Invalid region or size, insufficient space, lack of lease slots, stale tokens, and releasing a lease that overlaps an active task stack return corresponding errors. The platform reclaims the lease table when the app exits. Task stacks may be caller-managed and do not have to use a lease. [A]
 - **Status: Implemented.** Evidence: `V3_MAX_LEASES`, `api_mem_lease()` / `api_mem_release()` / `lease_find()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_contract_probes.ContractProbeTests.test_contract_R4_lease_release_invalidates_token`; `test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit`. [B]
 
@@ -121,7 +121,7 @@
 
 ### P2: FXV3 header and capability gating
 
-- The header is a 272 B little-endian structure, format version 2, ABI `0x0301`. The fixed-load flag is required, and the minimum platform version must not exceed `0x00030100` (packages targeting earlier floors such as `0x00030001` or `0x00030000` remain compatible). The platform validates header CRC, flags, address, capabilities, language fields, reserved fields, and related offsets; an invalid package does not enter `app_main()`. [A]
+- The header is a 272 B little-endian structure, format version 2, ABI `0x0301`. The fixed-load flag is required, and the minimum platform version must not exceed `0x00030102` (packages targeting earlier floors such as `0x00030001` or `0x00030000` remain compatible). The platform validates header CRC, flags, address, capabilities, language fields, reserved fields, and related offsets; an invalid package does not enter `app_main()`. [A]
 - Header metadata is used first for scanning; the full compatibility check occurs at app load. The current loader first stages code in B0, after which the runtime module rejects invalid packages. Thus, rejection before execution is guaranteed; rejection before copying is not. [A]
 - **Status: Implemented** (execution is gated; preflight before copying to B0 is not guaranteed). Evidence: format constants in `impl/fsx_v3_format.h`; `v3_app_header_valid()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_v3.V3FormatTests.test_bad_magic_and_header_crc_rejected`; `test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`; `test_v3.V3FormatTests.test_fixed_load_flag_is_required`. [B]
@@ -166,7 +166,7 @@
 
 - After `app_main()` returns, the platform requests all background tasks to stop and waits up to **5,000 ms**. A timeout enters the reboot fallback to avoid reclaiming a stack or app code still in use. [A]
 - **Status: Implemented.** Evidence: `V3_TASK_JOIN_MS`, `api_task_wait()`, and `fsx_v3_module_entry()` in `impl/fsx_v3_module.c`.
-- **Verification:** `test_v3_runtime.V3RuntimeTests.test_live_task_timeout_invokes_platform_reboot_fallback`. [B]
+- **Verification:** `test_v3_runtime.V3RuntimeTests.test_static_b0_task_stack_and_live_timeout_fallback`. [B]
 
 ### T5: Time and RTC
 
@@ -185,21 +185,21 @@
 - A desktop page turn must submit the complete new page once; missing icons first use a blank placeholder. A page turn calls present only once. Rapid dial input may be coalesced to the final page. Background icon loading updates only that icon cell; it must not submit a blank full page or an intermediate frame first. [B]
 - Some interfaces do not yet fully validate app range and capacity for `fb`, image-source, or text pointers. Apps remain responsible for valid addresses, strides, buffer capacity, and NUL termination. [A]
 - **Status: Partially implemented.** Evidence: `api_gfx_canvas()` / `api_gfx_present()` in `impl/fsx_v3_module.c`; `render_and_present_launcher()` / `render_and_present_launcher_icon()` in `impl/fsx_shell.c`.
-- **Verification:** Desktop behavior is covered by `test_fsx_r9.FSXR9FullTests.test_75_u4_11_and_40_app_page_flip_presents_one_complete_frame`, `test_fsx_r9.FSXR9FullTests.test_76_u4_fast_func_dial_delta_presents_only_the_last_page`, and `test_fsx_r9.FSXR9FullTests.test_77_u4_background_icon_refill_changes_only_its_grid_cell`. The pointer gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A1_rejects_system_pointer`, marked `expectedFailure`. [B]
+- **Verification:** Desktop behavior is covered by `test_fsx_r9.FSXR9FullTests.test_75_u4_11_and_40_app_page_flip_presents_one_complete_frame`, `test_fsx_r9.FSXR9FullTests.test_76_u4_fast_func_dial_delta_presents_only_the_last_page`, and `test_fsx_r9.FSXR9FullTests.test_77_u4_background_icon_refill_changes_only_its_grid_cell`. [B]
 
 ### A2: `fs` file interface
 
 - The file interface provides open, read/write, seek, tell (`tell`), close, directory iteration, and `mkdir`/`remove`/`rename`/`stat`. All paths are normalized to `I:\...` via `v3_normalize_path_pair()` before calling stock FAT; stale handles, invalid parameters, an unmounted SD card, and exceeding the concurrent-file quota return errors. An app may have at most **two files** (via lazy `FONT.FXF` release) and **four directories** open concurrently; `stat()` reads `FILE* + 0x2C` from RAM for open files and uses directory traversal without consuming a file handle otherwise. [A]
-- `fs.open()` refuses write access to protected platform files; `fs.mkdir()` returns `FSX_V3_OK` without logging a denial if the target already exists as a directory (including `I:\FTX-1\APP`), while still rejecting nonexistent protected directories and protected files; `fs.rename()` extracts the leaf filename for same-directory `FAT_RENAME` and uses `FAT_MOVE` (`0x60473914`) across directories, rejecting protected source/destination paths or open source files; `fs.remove()` refuses currently open files (`FSX_V3_E_BUSY`) and protected paths, and removes empty directories (via the `fsx_allow_rmdir`-gated hook at `0x6046BF0C`) while rejecting non-empty directories. Reads/writes and handle close check SD and lower-level I/O status. The app must still provide accessible nonempty buffers and correct capacities; this group does not have a complete pointer allowlist. [A]
+- Paths are normalized to the `I:` drive and checked for format, root boundary, and length; path traversal and malformed paths are rejected. The plugin API does not apply a protected-system-path write denylist, so apps are responsible for preserving UI resources, SWAP, build metadata, and other system files. `fs.mkdir()` is idempotent for an existing directory; `fs.rename()` uses `FAT_RENAME` within a directory and `FAT_MOVE` (`0x60473914`) across directories, and refuses an open source file; `fs.remove()` refuses an open file (`FSX_V3_E_BUSY`) and removes empty directories through the gated hook at `0x6046BF0C`. Reads/writes and handle close check SD and lower-level I/O status. The app must provide accessible buffers with sufficient capacity. [A]
 - **Status: Partially implemented.** Evidence: `v3_normalize_path_pair()` / `api_fs_open()` / `api_fs_read()` / `api_fs_write()` / `api_fs_readdir()` / `api_fs_mkdir()` / `api_fs_remove()` / `api_fs_rename()` / `api_fs_stat()` / `api_fs_tell()` in `impl/fsx_v3_module.c`, `api_sd_rename()` / `api_sd_rmdir()` in `impl/fsx.c`, and `fsx_fat_remove_dir_hook` in `impl/hooks.S`.
-- **Verification:** Protected-file write rejection is covered by `test_batch1_regressions.Batch1RegressionTests.test_contract_A2_protected_system_files_reject_write` and `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_protected_dir_succeeds_without_log`; SD file services and `stat`/`rename`/`remove`/`rmdir` semantics by `test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir` and `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_v31test_files_page_sequence_and_normalization`. The pointer gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A2_rejects_system_pointer`, marked `expectedFailure`. [B]
+- **Verification:** Path normalization and UI-file writes are covered by `test_batch1_regressions.Batch1RegressionTests.test_contract_A2_path_normalization_and_ui_write`; existing-directory behavior by `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_dir_is_idempotent`; SD file services and `stat`/`rename`/`remove`/`rmdir` semantics by `test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir` and `test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_v31test_files_page_sequence_and_normalization`. [B]
 
 ### A3: `input` interface
 
 - The input group provides touch, key state/events, key events, encoder deltas, encoder claims, BACK state, touch diagnostics, and V3.0.1's `set_back_mode()`, `set_key_passthrough()`, and `beep()`. Invalid encoder indices are handled as safe empty values. `KEY_POWER`, long `KEY_BACK`, and long `KEY_SDX` remain permanently reserved by the platform and cannot be passed through; `back_mode` and `key_passthrough_mask` reset automatically on app entry and exit. [A]
 - Null output pointers are handled per function; non-null invalid addresses are not covered by a unified pointer allowlist. Apps must provide valid writable buffers for all non-null outputs. [A]
 - **Status: Partially implemented.** Evidence: `populate_context()` in `impl/fsx_v3_module.c` and input-service functions in `impl/fsx.c`.
-- **Verification:** Input events are covered by `test_fsx_r9.FSXR9FullTests.test_46_t8_3_key_event_ring_and_pop_key_event`; the output-pointer gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A3_rejects_system_pointer`, marked `expectedFailure`. [B]
+- **Verification:** Input events are covered by `test_fsx_r9.FSXR9FullTests.test_46_t8_3_key_event_ring_and_pop_key_event`. [B]
 
 ### A4: `time` interface
 
@@ -213,19 +213,19 @@
 - The memory group provides region enumeration, leases, release, pool allocation, and available-space queries. Lease alignment must be a power of two no greater than 4,096; alignments below 4 are raised by the implementation. Invalid indices, out-of-range addresses, an active backbuffer, code memory, and stale tokens are rejected. [A]
 - Output pointers to `regions()` / `lease()` do not receive complete address/capacity validation. `pool_alloc()` and `lease()` also lack cross-allocator conflict detection. Apps must check return codes and null pointers and follow M4. [A]
 - **Status: Partially implemented.** Evidence: `api_mem_regions()` / `api_mem_lease()` / `api_mem_release()` in `impl/fsx_v3_module.c`; `api_pool_alloc()` in `impl/fsx.c`.
-- **Verification:** Lease/exhaustion behavior is covered by `test_contract_probes.ContractProbeTests.test_contract_R4_lease_release_invalidates_token` and `test_contract_probes.ContractProbeTests.test_contract_R5_pool_exhaustion_returns_null_and_recovers_on_exit`; the output-pointer gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A5_rejects_system_pointer`, marked `expectedFailure`. [B]
+- **Verification:** Lease/exhaustion behavior is covered by `test_contract_probes.ContractProbeTests.test_contract_R4_lease_release_invalidates_token` and `test_contract_probes.ContractProbeTests.test_contract_R5_pool_exhaustion_returns_null_and_recovers_on_exit`. [B]
 
 ### A6: `rtos` background-task interface
 
-- Task creation validates task count, entry point within the app image, stack from a valid lease, stack size/alignment, priority, and handle. `task_wait()`, stop requests, and stop state use generation-tagged handles. [A]
+- Task creation validates task count, non-null entry/stack/output handle, stack size/alignment and range overflow, priority, and overlap with other active stacks. It does not check that the entry lies within the app image or require the stack to come from a lease; the caller must provide executable code and a valid writable stack. `task_wait()`, stop requests, and stop state use generation-tagged handles. [A]
 - Apps must provide valid memory for `out_task`, name, and other parameters; uniform read/write address validation does not cover all arguments.
 - **Status: Partially implemented.** Evidence: `api_task_create()` / `api_task_wait()` in `impl/fsx_v3_module.c`.
-- **Verification:** Task capacity is covered by `test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit` and `test_v3_runtime.V3RuntimeTests.test_module_rejects_unavailable_task_capability_before_app`; the output-handle-pointer gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A6_rejects_system_pointer`, marked `expectedFailure`. [B]
+- **Verification:** Task capacity and reuse are covered by `test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit` and `test_v3_runtime.V3RuntimeTests.test_module_rejects_unavailable_task_capability_before_app`; B0 static stack use and timeout fallback by `test_v3_runtime.V3RuntimeTests.test_static_b0_task_stack_and_live_timeout_fallback`. [B]
 
 ### A7: `dsp` interface
 
 - The DSP table remains reserved for compatibility, with `version` 0 and null reserved pointers. The platform does not declare `FSX_V3_CAP_DSP`; there are no callable DSP services. [A]
-- Apps may call DSP only when both the capability bit and table version indicate it is available. Do not use reserved slots in v3.1.0.
+- Apps may call DSP only when both the capability bit and table version indicate it is available. Do not use reserved slots in v3.1.2.
 - **Status: Implemented** (the contract goal is to report that DSP is unavailable). Evidence: `fsx_v3_dsp_api_t` in `apps/fsx_v3_api.h`; `populate_context()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`. [B]
 
@@ -234,21 +234,21 @@
 - The audio group supports receive capture, a ring buffer, sample-rate selection, and audio status. The ring supports 8 kHz, 12 kHz, and 16 kHz. DMA data is accessed only in safe states, and frame/buffer boundaries are checked. [A]
 - `arm_rx()` rejects a null target, zero length, and arithmetic overflow, but does not prove that an arbitrary non-null address is app-writable memory. All non-null output buffers must be valid; apps should stop capture before exit or before releasing its buffer. [A]
 - **Status: Partially implemented.** Evidence: `api_audiocap_arm()` / `fsx_audiocap_tap()` in `impl/fsx.c`; `api_audio_rx_read()` / `api_audio_set_sample_rate()` in `impl/fsx_v3_module.c`.
-- **Verification:** Null/overflow handling is covered by `test_batch1_regressions.Batch1RegressionTests.test_contract_A8_audio_null_and_overflow_are_rejected`; the invalid-target gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A8_rejects_system_pointer`, marked `expectedFailure`. [B]
+- **Verification:** Null/overflow handling is covered by `test_batch1_regressions.Batch1RegressionTests.test_contract_A8_audio_null_and_overflow_are_rejected`. [B]
 
 ### A9: `radio` state and controls
 
 - `radio` provides read-only state snapshots, extended state (`get_state_ex`, distinguishing VFO-A/B mode via `active_vfo`, clearing `my_grid` when GPS is invalid, and reporting live TX power `po_meter_raw`/`po_meter_valid`), frequency/mode/filter/power/split controls, and V3.0.1's unified ASCII CAT RPC `cat_rpc()` (requiring `FSX_V3_CAP_CAT_RPC` and a ready MAIN link). [A]
-- Output structures must be in writable caller-provided buffers. Pointer checks cover only coarse RAM bounds and are not a substitute for complete app-range validation. Actual radio behavior requires hardware confirmation. [I]
+- Output structures must be in accessible writable caller-provided buffers. The platform does not validate address ranges or permissions. Actual radio behavior requires hardware confirmation. [I]
 - **Status: Partially implemented.** Evidence: `api_radio_snapshot()` / `api_radio_get_state_ex()` / `api_radio_cat_rpc()` / `api_radio_set_freq_hz()` / `api_radio_set_tx_power_dw()` in `impl/fsx_v3_module.c`.
-- **Verification:** Link/state paths are covered by `test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat`; `test_contract_probes.ContractProbeTests.test_contract_A9_rejects_system_pointer`, marked `expectedFailure`, records the general address-allowlist gap. [B]
+- **Verification:** Link/state paths are covered by `test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat`. [B]
 
 ### A10: `sys` system information and exit interface
 
 - The system group provides language, platform version, exit requests, reboot, VFP, message counts, canaries, memory information, and file-error queries. `memory_info()` permits a null output pointer. Diagnostic access is indicated by a package flag. [A]
-- A non-null `memory_info()` output pointer does not receive a complete writable-address allowlist check. The diagnostic flag is not MMU or runtime security isolation. [A]
+- A non-null `memory_info()` output pointer is checked only for non-nullity; callers must provide accessible writable storage. The diagnostic flag is not MMU or runtime security isolation. [A]
 - **Status: Partially implemented.** Evidence: `api_sys_memory_info()` / `api_sys_exit_reboot()` / `populate_context()` in `impl/fsx_v3_module.c`.
-- **Verification:** System-information calls are covered by `test_fsx_r9.FSXR9FullTests.test_52_abi_v4_rtc_tz_uptime_main_msg_canary_meminfo`; the output-pointer gap is recorded by `test_contract_probes.ContractProbeTests.test_contract_A10_rejects_system_pointer`, marked `expectedFailure`. [B]
+- **Verification:** System-information calls are covered by `test_fsx_r9.FSXR9FullTests.test_52_abi_v4_rtc_tz_uptime_main_msg_canary_meminfo`. [B]
 
 ### A11: `scope` RF spectrum capture interface
 
@@ -330,9 +330,9 @@
 
 ### V1: Platform version
 
-- The platform version is `0x00030100`, FSX v3.1.0. Packages with ABI `0x0301` and `min_platform_version` at or below `0x00030100` (including `0x00030001` and `0x00030000`) are accepted without recompilation; packages with `min_platform_version` above `0x00030100` are incompatible and rejected. [A]
+- The platform version is `0x00030102`, FSX v3.1.2. Packages with ABI `0x0301` and `min_platform_version` at or below `0x00030102` (including `0x00030001` and `0x00030000`) are accepted without recompilation; packages with `min_platform_version` above `0x00030102` are incompatible and rejected. [A]
 - **Status: Implemented.** Evidence: `impl/fsx_v3_format.h`, `FSX_V3_PLATFORM_VERSION` in `apps/fsx_v3_api.h`, and `v3_app_header_valid()` in `impl/fsx_v3_module.c`.
-- **Verification:** `impl/contract_checks/verify_06_version_v20.py` (the script name is retained, and its asserted value is `0x00030100`); `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v310_platform`. [B]
+- **Verification:** `impl/contract_checks/verify_06_version_v20.py` (the script name is retained, and its asserted value is `0x00030102`); `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v312_platform`. [B]
 
 ### V2: ABI and structure layout
 
@@ -343,7 +343,7 @@
 
 ### V3: Contract revision rules
 
-- This contract defines guarantees for FSX v3.1.0. Without an ABI change, revisions must not tighten existing app obligations or revoke existing guarantees. An incompatible change requires an ABI upgrade, and the package-header check must reject incompatible apps. [A/I]
+- This contract defines guarantees for FSX v3.1.2. Without an ABI change, revisions must not tighten existing app obligations or revoke existing guarantees. An incompatible change requires an ABI upgrade, and the package-header check must reject incompatible apps. [A/I]
 - Apps should use platform version, ABI, and capability bits to determine available features; they must not infer compatibility from build date or unpublished memory characteristics.
 - **Status: Implemented** (compatibility gates are implemented; governance is handled in release review). Evidence: `v3_app_header_valid()` / `fsx_v3_module_entry()` in `impl/fsx_v3_module.c`.
 - **Verification:** `test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`; `impl/contract_checks/verify_06_version_v20.py`. [B]
@@ -364,11 +364,11 @@
 
 ---
 
-## 9 | Known limitations in v3.1.0 and follow-up work
+## 9 | Known limitations in v3.1.2 and follow-up work
 
 - **Controlled transmit and CAT RPC interfaces:** capability bits and the `tx` table version are gated by the MAIN E8/F8 handshake. The platform sends a heartbeat every 400 ms and automatically renews according to `max_lease_ms`; generic `tx.start()` defaults 0 to 30,000 ms and clamps nonzero values to the 30,000 ms hard cap. `radio.cat_rpc()` (blocking only `PB`) forwards directly to stock `stock_cat_dispatch()` without filtering configuration/EEPROM-writing commands such as `EX`. BACK sets the pending-exit state; unified stop cleanup runs when the app returns, and an app that does not return within the BACK grace period enters the forced-reboot fallback. On-radio link behavior remains to be verified. See `docs/TX-API_en.md` for calls. [A/I]
 - **No MMU isolation:** the platform does not switch to isolated app page tables. Runtime protection for X2/X3 relies on audits and cannot constrain arbitrary native code. [A]
-- **Incomplete pointer validation:** some interfaces check null pointers, lengths, or coarse ranges, but there is no complete app-memory allowlist across all functions. Drawing targets, input/output pointers, memory-query outputs, and RX audio buffers in particular still require valid arguments from callers. [A]
+- **No pointer isolation:** pointer helpers reject null pointers and zero lengths only; they do not check address ranges, mappings, permissions, or reserved regions. Strings retain their termination/length checks, and callers remain responsible for accessible buffers and the documented memory contracts. [A]
 - **Memory-allocation gaps:** the M2 B0 remainder-enumeration gap and M4 conflict between pool allocation and leases have not been closed. [A]
 - **Limited canary coverage:** current canaries cover the bottom of the FSX main stack and the A-tail pool boundary. Protection for the module slot, staging, font workspace, and all task stacks remains incomplete. [A]
 - **Exit paths:** the BACK soft-hang grace period has been extended to 200 ticks (2.0 s); a v3 app that does not return in time currently causes a reboot fallback. CPU exception-vector capture and recovery on real hardware remain follow-up work and require hardware confirmation. [A/I]

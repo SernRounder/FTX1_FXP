@@ -1,8 +1,9 @@
 /* Standalone C11 CW Skimmer 2.1 decoder engine for FTX-1F DISPLAY.
-   Real-audio only (16 kHz -> 12 kHz, 1024-pt rfft, <= 8 channels), zero heap,
+   Real-audio only (16 kHz -> 12 kHz, 1024-pt rfft, <= 4 channels), zero heap,
    zero libm, zero UI/VFP cross-contamination. */
 
 #include "cw_skimmer.h"
+#include "cw_v3_dsp.h"
 #include <stddef.h>
 
 #define CW_PI 3.14159265358979323846f
@@ -265,7 +266,7 @@ static void matcher_process(struct cw_matcher *m, const float *spec, float noise
     m->f10 = m->fc - m->f14;
 }
 
-/* 38-slot zero-phase aligned envelope & adaptive threshold tracker. */
+/* 38-slot zero-phase aligned envelope & adaptive threshold tracker (O(1) ring). */
 static void envelope_reset(struct cw_envelope *e)
 {
     avg71_reset(&e->avg71);
@@ -282,34 +283,37 @@ static void envelope_reset(struct cw_envelope *e)
         e->final_thr[i] = 0.0f;
         e->active[i] = 0;
     }
+    e->head = 0u;
+    e->pad_env = 0u;
 }
 
 static void envelope_process(struct cw_envelope *e, float amp, float contrast)
 {
-    for (int i = 0; i < CW_SKIMMER_ENV_SLOTS - 1; ++i) {
-        e->amp[i] = e->amp[i + 1];
-        e->raw_contrast[i] = e->raw_contrast[i + 1];
-        e->despiked[i] = e->despiked[i + 1];
-        e->mean71[i] = e->mean71[i + 1];
-        e->base_thr[i] = e->base_thr[i + 1];
-        e->dip_min_thr[i] = e->dip_min_thr[i + 1];
-        e->final_thr[i] = e->final_thr[i + 1];
-        e->active[i] = e->active[i + 1];
-    }
-    const float c_in = contrast < 0.0f ? 0.0f : contrast;
-    e->amp[37] = amp;
-    e->raw_contrast[37] = c_in;
+    e->head = (uint8_t)((e->head + 1u == CW_SKIMMER_ENV_SLOTS) ? 0u : (e->head + 1u));
 
-    const float t1 = e->raw_contrast[35] < e->raw_contrast[36]
-                   ? e->raw_contrast[35] : e->raw_contrast[36];
-    const float t2 = e->raw_contrast[36] < e->raw_contrast[37]
-                   ? e->raw_contrast[36] : e->raw_contrast[37];
+    const int s0  = cw_env_slot(e, 0);
+    const int s1  = cw_env_slot(e, 1);
+    const int s22 = cw_env_slot(e, 22);
+    const int s23 = cw_env_slot(e, 23);
+    const int s24 = cw_env_slot(e, 24);
+    const int s35 = cw_env_slot(e, 35);
+    const int s36 = cw_env_slot(e, 36);
+    const int s37 = cw_env_slot(e, 37);
+
+    const float c_in = contrast < 0.0f ? 0.0f : contrast;
+    e->amp[s37] = amp;
+    e->raw_contrast[s37] = c_in;
+
+    const float t1 = e->raw_contrast[s35] < e->raw_contrast[s36]
+                   ? e->raw_contrast[s35] : e->raw_contrast[s36];
+    const float t2 = e->raw_contrast[s36] < e->raw_contrast[s37]
+                   ? e->raw_contrast[s36] : e->raw_contrast[s37];
     const float desp = t1 > t2 ? t1 : t2;
-    e->despiked[36] = desp;
+    e->despiked[s36] = desp;
 
     const float m71 = avg71_proc(&e->avg71, desp);
-    e->mean71[1] = m71;
-    e->active[1] = (uint8_t)(e->active[0] ? (m71 > 0.4f) : (m71 > 0.5f));
+    e->mean71[s1] = m71;
+    e->active[s1] = (uint8_t)(e->active[s0] ? (m71 > 0.4f) : (m71 > 0.5f));
 
     float sm = avg9_proc(&e->avg9, slide17_max_proc(&e->max17, desp));
     if (sm < 0.0f)
@@ -317,16 +321,16 @@ static void envelope_process(struct cw_envelope *e, float amp, float contrast)
     float excess = sm - 0.8f;
     if (excess < 0.0f)
         excess = 0.0f;
-    e->base_thr[24] = 0.8f + 0.35f * excess;
+    e->base_thr[s24] = 0.8f + 0.35f * excess;
 
-    float nb_max = e->despiked[22];
-    if (e->despiked[24] > nb_max)
-        nb_max = e->despiked[24];
+    float nb_max = e->despiked[s22];
+    if (e->despiked[s24] > nb_max)
+        nb_max = e->despiked[s24];
 
     float cand = 3.0f;
-    if (e->despiked[23] >= nb_max && e->base_thr[23] <= 3.0f &&
-        e->despiked[23] > 0.5f * (3.0f + e->final_thr[0])) {
-        float c23 = e->raw_contrast[23];
+    if (e->despiked[s23] >= nb_max && e->base_thr[s23] <= 3.0f &&
+        e->despiked[s23] > 0.5f * (3.0f + e->final_thr[s0])) {
+        float c23 = e->raw_contrast[s23];
         if (c23 < 0.0f)
             c23 = 0.0f;
         float ex23 = c23 - 0.8f;
@@ -338,8 +342,8 @@ static void envelope_process(struct cw_envelope *e, float amp, float contrast)
     }
 
     const float dm = slide111_min_proc(&e->min111, cand);
-    e->dip_min_thr[1] = dm;
-    e->final_thr[1] = e->base_thr[1] > dm ? e->base_thr[1] : dm;
+    e->dip_min_thr[s1] = dm;
+    e->final_thr[s1] = e->base_thr[s1] > dm ? e->base_thr[s1] : dm;
 }
 
 /* 5D log-normal element timing estimator (168-partition BMA + correlated Kalman). */
@@ -1483,7 +1487,7 @@ static int channel_snr(const struct cw_channel *ch)
 static void channel_update_lifecycle(struct cw_skimmer *sk, struct cw_channel *ch)
 {
     const uint8_t st = ch->state;
-    const uint8_t act = ch->envelope.active[1];
+    const uint8_t act = cw_env_active(&ch->envelope);
     if (st == 0) {
         if (!ch->extractor.stats.first_batch) {
             ch->state = 1;
@@ -1512,7 +1516,7 @@ static void channel_update_lifecycle(struct cw_skimmer *sk, struct cw_channel *c
     } else if (st == 1) {
         if (!ch->has_new_chars) {
             ++ch->timer;
-            if (ch->timer > 9000 && !ch->is_preferred)
+            if (ch->timer > 4200 && !ch->is_preferred)
                 ch->state = 3;
         } else {
             ch->timer = 0;
@@ -1551,25 +1555,28 @@ static void channel_spectrum_arrived(struct cw_skimmer *sk, struct cw_channel *c
     matcher_process(&ch->matcher, spec, eff_noise);
     envelope_process(&ch->envelope, ch->matcher.fc, ch->matcher.f10);
 
-    if (!ch->extractor.flushed || ch->envelope.active[1]) {
-        if (!ch->envelope.active[1]) {
+    const int e1 = cw_env_slot(&ch->envelope, 1);
+    const uint8_t env_act = ch->envelope.active[e1];
+
+    if (!ch->extractor.flushed || env_act) {
+        if (!env_act) {
             ch->p_on = 0.003f;
         } else {
-            const float thr = ch->envelope.final_thr[1];
-            const float rc = ch->envelope.raw_contrast[1] > 0.3f ? ch->envelope.raw_contrast[1] : 0.3f;
-            const float amp = ch->envelope.amp[1] > 0.3f ? ch->envelope.amp[1] : 0.3f;
+            const float thr = ch->envelope.final_thr[e1];
+            const float rc = ch->envelope.raw_contrast[e1] > 0.3f ? ch->envelope.raw_contrast[e1] : 0.3f;
+            const float amp = ch->envelope.amp[e1] > 0.3f ? ch->envelope.amp[e1] : 0.3f;
             ch->p_on = 0.5f * (cw_sigmoid(rc - thr) + cw_sigmoid(amp - thr));
         }
 
         if (ch->p_on > 0.8f) {
-            const float a = ch->envelope.amp[1];
+            const float a = ch->envelope.amp[e1];
             ch->avg_sig_pow = ((float)ch->sig_cnt * ch->avg_sig_pow + a * a) / (float)(ch->sig_cnt + 1);
             if (ch->sig_cnt < 4096)
                 ++ch->sig_cnt;
         }
 
-        ch->extractor.flush_flag = (uint8_t)(!ch->envelope.active[1]);
-        const uint8_t weak_flag = (uint8_t)(ch->envelope.mean71[1] < 2.0f);
+        ch->extractor.flush_flag = (uint8_t)(!env_act);
+        const uint8_t weak_flag = (uint8_t)(ch->envelope.mean71[e1] < 2.0f);
 
         struct cw_elem raw_elems[26];
         struct cw_elem cls_elems[CW_SKIMMER_PENDING_FIRST];
@@ -1642,13 +1649,9 @@ static void rfft1024_power(const struct cw_skimmer *sk, float *spec)
 
     const int n_c = n_half; /* 512 */
 
-    /* Bit-reversal permutation over 512 complex points (9 bits) */
+    /* Bit-reversal permutation over 512 complex points (precomputed table) */
     for (int i = 0; i < n_c; ++i) {
-        int r = 0, v = i;
-        for (int b = 0; b < 9; ++b) {
-            r = (r << 1) | (v & 1);
-            v >>= 1;
-        }
+        const int r = (int)sk->bitrev[i];
         if (i < r) {
             const float tr = buf[2 * i], ti = buf[2 * i + 1];
             buf[2 * i] = buf[2 * r];
@@ -1680,7 +1683,7 @@ static void rfft1024_power(const struct cw_skimmer *sk, float *spec)
         }
     }
 
-    /* Unpack real-FFT bins 0..383 and compute power spectrum */
+    /* Unpack real-FFT bins 0..CW_SKIMMER_N_BINS-1 and compute power spectrum */
     const float dc = buf[0] + buf[1];
     spec[0] = dc * dc;
     for (int k = 1; k < CW_SKIMMER_N_BINS; ++k) {
@@ -1703,7 +1706,7 @@ static void rfft1024_power(const struct cw_skimmer *sk, float *spec)
 static float compute_global_median(const float *spec)
 {
     float s[64];
-    /* Sample 64 bins uniformly across 152..4195 Hz (stride ~5.4 bins) */
+    /* Sample 64 bins uniformly across 152..3000 Hz (CW_SKIMMER_LO_BIN..CW_SKIMMER_HI_BIN) */
     for (int i = 0; i < 64; ++i) {
         const int bin = CW_SKIMMER_LO_BIN + (i * (CW_SKIMMER_HI_BIN - CW_SKIMMER_LO_BIN)) / 63;
         s[i] = spec[bin];
@@ -1809,8 +1812,24 @@ static void manage_channels(struct cw_skimmer *sk)
                     break;
                 }
             }
-            if (slot < 0)
-                slot = CW_SKIMMER_MAX_CH - 1;
+            if (slot < 0) {
+                /* Prefer evicting a non-decoding or silent non-primary slot for preferred pitch */
+                int best_ev = CW_SKIMMER_MAX_CH - 1;
+                int best_pri = -1;
+                for (int i = 0; i < CW_SKIMMER_MAX_CH; ++i) {
+                    const struct cw_channel *c = &sk->ch[i];
+                    if (c->id == sk->primary_id)
+                        continue;
+                    int pri = (c->state != 1 ? 100000 : 0) +
+                              (!cw_env_active(&c->envelope) ? 10000 : 0) +
+                              (c->timer > 0 ? (int)c->timer : 0);
+                    if (pri > best_pri) {
+                        best_pri = pri;
+                        best_ev = i;
+                    }
+                }
+                slot = best_ev;
+            }
             channel_init(&sk->ch[slot], pref_bin, sk->next_id++, 1);
         }
     }
@@ -1826,7 +1845,7 @@ static void manage_channels(struct cw_skimmer *sk)
             sk->detected[b] = 0;
     }
 
-    /* Spawn highest PeakRatio unmasked candidates within the 8-channel cap */
+    /* Spawn highest PeakRatio unmasked candidates within the 4-channel cap */
     for (;;) {
         int best_k = -1;
         float best_pr = 0.0f;
@@ -1854,7 +1873,7 @@ static void manage_channels(struct cw_skimmer *sk)
             }
         }
         if (slot < 0) {
-            /* Pool full: optionally evict weakest non-decoding, non-preferred, non-primary channel */
+            /* Pool full: pass 1 evicts weakest uncalibrated non-preferred, non-primary channel */
             int weak_slot = -1;
             float weak_pr = 1e30f;
             for (int i = 0; i < CW_SKIMMER_MAX_CH; ++i) {
@@ -1867,10 +1886,28 @@ static void manage_channels(struct cw_skimmer *sk)
                     weak_slot = i;
                 }
             }
-            if (weak_slot >= 0 && best_pr > 1.5f * weak_pr)
+            if (weak_slot >= 0 && best_pr > 1.5f * weak_pr) {
                 slot = weak_slot;
-            else
+            } else if (best_pr > 3.5f) {
+                /* Pass 2 (4-ch pool): evict stalest silent (>~12.8s) non-preferred, non-primary channel */
+                int stale_slot = -1;
+                int32_t stale_t = 1200;
+                for (int i = 0; i < CW_SKIMMER_MAX_CH; ++i) {
+                    const struct cw_channel *c = &sk->ch[i];
+                    if (c->is_preferred || c->id == sk->primary_id || c->state != 1)
+                        continue;
+                    if (!cw_env_active(&c->envelope) && c->timer > stale_t) {
+                        stale_t = c->timer;
+                        stale_slot = i;
+                    }
+                }
+                if (stale_slot >= 0)
+                    slot = stale_slot;
+                else
+                    break;
+            } else {
                 break;
+            }
         }
         channel_init(&sk->ch[slot], best_k, sk->next_id++, 0);
     }
@@ -1889,10 +1926,10 @@ static void merge_collisions(struct cw_skimmer *sk)
                 struct cw_channel *a = &sk->ch[i];
                 struct cw_channel *b = &sk->ch[j];
                 const int sa = (a->is_preferred ? 1000000 : 0) +
-                               (a->envelope.active[1] ? 10000 : 0) +
+                               (cw_env_active(&a->envelope) ? 10000 : 0) +
                                (int)a->msg_count * 10 + (a->id == sk->primary_id ? 1 : 0);
                 const int sb = (b->is_preferred ? 1000000 : 0) +
-                               (b->envelope.active[1] ? 10000 : 0) +
+                               (cw_env_active(&b->envelope) ? 10000 : 0) +
                                (int)b->msg_count * 10 + (b->id == sk->primary_id ? 1 : 0);
                 struct cw_channel *win = (sa >= sb) ? a : b;
                 struct cw_channel *lose = (sa >= sb) ? b : a;
@@ -1907,20 +1944,40 @@ static void merge_collisions(struct cw_skimmer *sk)
 static void run_channel(struct cw_skimmer *sk, struct cw_channel *ch,
                         const float *spec, float global_med)
 {
-    if (ch->history_lag > 0) {
-        for (int step = 0; step < 2 && ch->history_lag > 0; ++step) {
-            const int32_t h_frame = sk->frame_cnt - (int32_t)ch->history_lag;
+    if (ch->history_lag >= 2) {
+        /* Feed 2 consecutive historical frames (frame_cnt - lag, frame_cnt - lag + 1)
+           and decrement lag by 1 so the next outer frame (frame_cnt + 1) starts at
+           (frame_cnt + 1) - (lag - 1) == frame_cnt - lag + 2 with zero skipped frames. */
+        const int32_t base = sk->frame_cnt - (int32_t)ch->history_lag;
+        for (int step = 0; step < 2; ++step) {
+            const int32_t h_frame = base + step;
             if (h_frame >= 0) {
                 const float *hspec = sk->spec_hist[h_frame & 15];
-                const float hm = compute_global_median(hspec);
+                const float hm = sk->spec_med[h_frame & 15] > 0.0f
+                               ? sk->spec_med[h_frame & 15]
+                               : compute_global_median(hspec);
                 const float n_in = compute_channel_noise(hspec, ch->matcher.ibin, hm);
                 channel_spectrum_arrived(sk, ch, hspec, n_in, h_frame);
+                if (ch->state == 3)
+                    break;
             }
-            --ch->history_lag;
-            if (ch->history_lag == 0 && step == 0) {
-                const float n_in = compute_channel_noise(spec, ch->matcher.ibin, global_med);
-                channel_spectrum_arrived(sk, ch, spec, n_in, sk->frame_cnt);
-            }
+        }
+        --ch->history_lag;
+    } else if (ch->history_lag == 1) {
+        /* Catch up final historical frame (frame_cnt - 1) and current frame (spec). */
+        const int32_t h_frame = sk->frame_cnt - 1;
+        if (h_frame >= 0) {
+            const float *hspec = sk->spec_hist[h_frame & 15];
+            const float hm = sk->spec_med[h_frame & 15] > 0.0f
+                           ? sk->spec_med[h_frame & 15]
+                           : compute_global_median(hspec);
+            const float n_in = compute_channel_noise(hspec, ch->matcher.ibin, hm);
+            channel_spectrum_arrived(sk, ch, hspec, n_in, h_frame);
+        }
+        ch->history_lag = 0;
+        if (ch->state != 3) {
+            const float n_in = compute_channel_noise(spec, ch->matcher.ibin, global_med);
+            channel_spectrum_arrived(sk, ch, spec, n_in, sk->frame_cnt);
         }
     } else {
         const float n_in = compute_channel_noise(spec, ch->matcher.ibin, global_med);
@@ -2029,14 +2086,15 @@ static void build_other_text(const struct cw_channel *ch, struct cw_display_othe
 static int channel_score(const struct cw_skimmer *sk, const struct cw_channel *c, int is_curr_primary)
 {
     int sc = 0;
-    const int live = (c->envelope.active[1] || (sk->frame_cnt - c->last_char_frame <= 250 && c->msg_count > 0));
+    const uint8_t act = cw_env_active(&c->envelope);
+    const int live = (act || (sk->frame_cnt - c->last_char_frame <= 250 && c->msg_count > 0));
     if (!live && c->msg_count == 0)
         return -100000;
     if (c->msg_count > 0)
         sc += 100000;
-    if (c->envelope.active[1])
+    if (act)
         sc += 50000;
-    if (c->is_preferred && c->envelope.active[1])
+    if (c->is_preferred && act)
         sc += 4000; /* Slight preference when tuned pitch is active */
     const int snr = channel_snr(c);
     sc += snr * 100;
@@ -2068,7 +2126,7 @@ static void build_snapshot(struct cw_skimmer *sk, struct cw_display_snapshot *sn
             continue;
         if (c->msg_count > 0)
             have_decoded = 1;
-        if (c->envelope.active[1] || c->state == 1 || c->msg_count > 0) {
+        if (cw_env_active(&c->envelope) || c->state == 1 || c->msg_count > 0) {
             active_idx[n_act] = i;
             active_sc[n_act] = channel_score(sk, c, c->id == sk->primary_id);
             ++n_act;
@@ -2131,6 +2189,7 @@ static void process_frame_12k(struct cw_skimmer *sk, const int32_t peak)
     manage_channels(sk);
 
     const float global_med = compute_global_median(spec);
+    sk->spec_med[sk->frame_cnt & 15] = global_med;
     for (int i = 0; i < CW_SKIMMER_MAX_CH; ++i) {
         if (sk->ch[i].used && sk->ch[i].state != 3)
             run_channel(sk, &sk->ch[i], spec, global_med);
@@ -2145,6 +2204,22 @@ void cw_skimmer_init_vfp(struct cw_skimmer *sk)
 {
     cw_zero(sk, sizeof(*sk));
     sk->next_id = 1;
+
+    /* Precompute 512-point (9-bit) FFT bit-reversal table */
+    for (int i = 0; i < CW_SKIMMER_FFT_N / 2; ++i) {
+        int r = 0, v = i;
+        for (int b = 0; b < 9; ++b) {
+            r = (r << 1) | (v & 1);
+            v >>= 1;
+        }
+        sk->bitrev[i] = (uint16_t)r;
+    }
+
+    /* Pre-reverse polyphase resampler taps for forward chronological NEON dot products */
+    for (int ph = 0; ph < CW_RESAMP_PHASES; ++ph) {
+        for (int r = 0; r < CW_RESAMP_TAPS; ++r)
+            sk->resamp_coeff_rev[ph][r] = cw_resamp_coeff[ph][CW_RESAMP_TAPS - 1 - r];
+    }
 
     /* 4-term Blackman-Harris * 25 Hz unnormalized Sinc window / sqrt(2*pi*N) */
     const float norm = 1.0f / cw_sqrtf(CW_TWO_PI * (float)CW_SKIMMER_FFT_N);
@@ -2167,6 +2242,7 @@ void cw_skimmer_discontinuity_vfp(struct cw_skimmer *sk)
     cw_zero(sk->ring, sizeof(sk->ring));
     cw_zero(sk->resamp_hist, sizeof(sk->resamp_hist));
     cw_zero(sk->spec_hist, sizeof(sk->spec_hist));
+    cw_zero(sk->spec_med, sizeof(sk->spec_med));
     cw_zero(sk->avg_spec, sizeof(sk->avg_spec));
     cw_zero(sk->peak_ratio, sizeof(sk->peak_ratio));
     cw_zero(sk->birdie_mask, sizeof(sk->birdie_mask));
@@ -2212,38 +2288,50 @@ void cw_skimmer_set_preferred_vfp(struct cw_skimmer *sk, unsigned preferred_hz)
 void cw_skimmer_feed_vfp(struct cw_skimmer *sk, const int16_t *pcm, unsigned count,
                          struct cw_display_snapshot *out_snap)
 {
-    float rh[CW_RESAMP_TAPS];
-    for (int r = 0; r < CW_RESAMP_TAPS; ++r)
-        rh[r] = sk->resamp_hist[r];
+    /* Block-windowed chronological sliding buffer + NEON FIR dot product (zero per-sample shifts) */
+    enum { RESAMP_BLK = 64 };
+    float win[CW_RESAMP_TAPS - 1 + RESAMP_BLK];
+    for (int r = 0; r < CW_RESAMP_TAPS - 1; ++r)
+        win[r] = sk->resamp_hist[(CW_RESAMP_TAPS - 2) - r];
 
     int32_t peak = 0;
-    for (unsigned n = 0; n < count; ++n) {
-        const int32_t s = pcm[n];
-        const int32_t as = s < 0 ? -s : s;
-        if (as > peak)
-            peak = as;
+    unsigned off = 0u;
+    while (off < count) {
+        unsigned blk = count - off;
+        if (blk > (unsigned)RESAMP_BLK)
+            blk = (unsigned)RESAMP_BLK;
 
-        for (int r = CW_RESAMP_TAPS - 1; r > 0; --r)
-            rh[r] = rh[r - 1];
-        rh[0] = (float)s * (1.0f / 64.0f);
+        for (unsigned k = 0u; k < blk; ++k) {
+            const int32_t s = pcm[off + k];
+            const int32_t as = s < 0 ? -s : s;
+            if (as > peak)
+                peak = as;
+            win[(CW_RESAMP_TAPS - 1) + (int)k] = (float)s * (1.0f / 64.0f);
+        }
 
-        const uint32_t ph = sk->resamp_phase;
-        sk->resamp_phase = (ph + 1u) & 3u;
-        if (ph < CW_RESAMP_PHASES) {
-            const float *c = cw_resamp_coeff[ph];
-            float y = 0.0f;
-            for (int r = 0; r < CW_RESAMP_TAPS; ++r)
-                y += c[r] * rh[r];
-            sk->ring[sk->ring_pos] = y;
-            sk->ring_pos = (sk->ring_pos + 1u) & (CW_SKIMMER_FFT_N - 1u);
-            if (++sk->hop_fill == CW_SKIMMER_HOP) {
-                sk->hop_fill = 0;
-                process_frame_12k(sk, peak);
+        for (unsigned k = 0u; k < blk; ++k) {
+            const uint32_t ph = sk->resamp_phase;
+            sk->resamp_phase = (ph + 1u) & 3u;
+            if (ph < CW_RESAMP_PHASES) {
+                float y = 0.0f;
+                cw_dsp_fir_f32(&win[k], sk->resamp_coeff_rev[ph], &y, 1u, CW_RESAMP_TAPS);
+                sk->ring[sk->ring_pos] = y;
+                sk->ring_pos = (sk->ring_pos + 1u) & (CW_SKIMMER_FFT_N - 1u);
+                if (++sk->hop_fill == CW_SKIMMER_HOP) {
+                    sk->hop_fill = 0;
+                    process_frame_12k(sk, peak);
+                }
             }
         }
+
+        for (int r = 0; r < CW_RESAMP_TAPS - 1; ++r)
+            win[r] = win[blk + (unsigned)r];
+        off += blk;
     }
-    for (int r = 0; r < CW_RESAMP_TAPS; ++r)
-        sk->resamp_hist[r] = rh[r];
+
+    for (int r = 0; r < CW_RESAMP_TAPS - 1; ++r)
+        sk->resamp_hist[r] = win[(CW_RESAMP_TAPS - 2) - r];
+    sk->resamp_hist[CW_RESAMP_TAPS - 1] = 0.0f;
     if (out_snap)
         build_snapshot(sk, out_snap);
 }

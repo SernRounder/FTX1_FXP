@@ -19,11 +19,11 @@ from test_v3_runtime import HEADER_ADDR, V3RuntimeTests  # noqa: E402
 def main() -> None:
     fmt = (ROOT / "impl" / "fsx_v3_format.h").read_text(encoding="utf-8")
     api = (ROOT / "apps" / "fsx_v3_api.h").read_text(encoding="utf-8")
-    assert "0x00030100u" in fmt and "0x00140000u" not in fmt and "0x000E0001u" not in fmt
-    assert "0x00030100u" in api and "0x00140000u" not in api and "0x000E0001u" not in api
+    assert "0x00030102u" in fmt and "0x00140000u" not in fmt and "0x000E0001u" not in fmt
+    assert "0x00030102u" in api and "0x00140000u" not in api and "0x000E0001u" not in api
 
     import fsx_v3_pack as pack
-    assert pack.PLATFORM_VERSION == 0x00030100, f"Unexpected pack.PLATFORM_VERSION: {pack.PLATFORM_VERSION:#x}"
+    assert pack.PLATFORM_VERSION == 0x00030102, f"Unexpected pack.PLATFORM_VERSION: {pack.PLATFORM_VERSION:#x}"
 
     for lang_file in ("about_zh.txt", "about_en.txt"):
         txt = (ROOT / "apps" / "about" / lang_file).read_text(encoding="utf-8")
@@ -48,11 +48,11 @@ def main() -> None:
     # Check compiled About screen & ELF/module strings
     elf_bytes = (ROOT / "out" / "fsx-r9.elf").read_bytes()
     mod_bytes = (ROOT / "out" / "SD" / "FTX-1" / "APP" / "UI" / "FSX.ftx1sys").read_bytes()
-    assert b"FSX v3.1.0\x00" in mod_bytes
+    assert b"FSX v3.1.2\x00" in mod_bytes
     for stale in (b"FSX v2.0", b"v2.0\x00", b"FSX R13c", b"R13c\x00"):
         assert stale not in elf_bytes and stale not in mod_bytes, f"Stale version bytes {stale!r} present"
 
-    # Check v3 runtime sys.platform_version() & ctx.platform_version == 0x00030100
+    # Check v3 runtime sys.platform_version() & ctx.platform_version == 0x00030102
     t = V3RuntimeTests()
     t.setUpClass()
     import subprocess
@@ -64,8 +64,8 @@ def main() -> None:
     src.write_text(
         '#include "fsx_v3_api.h"\n'
         'int app_main(const fsx_v3_ctx *k) {\n'
-        '  if (k->platform_version != 0x00030100u) return -1;\n'
-        '  if (k->sys.platform_version() != 0x00030100u) return -2;\n'
+        '  if (k->platform_version != 0x00030102u) return -1;\n'
+        '  if (k->sys.platform_version() != 0x00030102u) return -2;\n'
         '  return 30;\n'
         '}\n',
         encoding="ascii",
@@ -90,7 +90,7 @@ def main() -> None:
 
     # 3.0.x apps (including v3.0.1 min_platform 0x00030001) remain loadable; future versions reject.
     for min_ver, expected_rc in ((0x00020000, 30), (0x00030000, 30), (0x00030001, 30),
-                                 (0x00030100, 30), (0x00030101, 0xFFFFFFFF),
+                                 (0x00030102, 30), (0x00030103, 0xFFFFFFFF),
                                  (0x000E0001, 0xFFFFFFFF), (0x00140000, 0xFFFFFFFF)):
         mu_v, _ = t._machine(code, bss, entry | int(thumb), with_rom=True)
         hdr = bytearray(mu_v.mem_read(HEADER_ADDR, pack.APP_HEADER_BYTES))
@@ -101,7 +101,7 @@ def main() -> None:
         rc_v = t._run_module(mu_v)
         assert rc_v == expected_rc, f"min_platform_version={min_ver:#x} returned {rc_v:#x}, expected {expected_rc:#x}"
 
-    print("PASS verify_06_version_v20: FSX v3.1.0 / 0x00030100 verified; v3.0 and v3.0.1 minimums remain accepted")
+    print("PASS verify_06_version_v20: FSX v3.1.2 / 0x00030102 verified; v3.0 and v3.0.1 minimums remain accepted")
 
 
 if __name__ == "__main__":

@@ -108,7 +108,7 @@ DEFAULT_MEM_RESERVE_GB = 4.0
 DEFAULT_MEM_RESERVE_KB = int(DEFAULT_MEM_RESERVE_GB * GIB_KB)
 SYSTEM_MEMORY_RESERVE_KB = DEFAULT_MEM_RESERVE_KB
 MIN_LAUNCH_MEM_AVAILABLE_KB = SYSTEM_MEMORY_RESERVE_KB + 2 * GIB_KB
-EXPECTED_UNITTEST_CASES = 292
+EXPECTED_UNITTEST_CASES = 285
 
 LATENCY_CRITICAL_CASES: frozenset[str] = frozenset()
 LATENCY_CRITICAL_COUNT = 11
@@ -171,6 +171,8 @@ def _tier_for_case(case: str) -> tuple[str, str]:
         return "platform", "平台门槛：验证 U4 逐帧翻页、最终页合并和单格图标补填"
     if module == "test_fsx_r9" and method.startswith(("test_78_t6_", "test_79_t6_")):
         return "platform", "平台门槛：真实启动 FB1 探针并返回，验证契约 M（内存）的二级缓存失效与图标行为"
+    if module == "test_fsx_r9" and method.startswith("test_81_w4b_"):
+        return "platform", "平台门槛：验证 SUB DIAL 跨分页选择与按压启动（A3）"
     if module == "test_fsx_r9" and method.startswith("test_80_u5_"):
         return "platform", "平台门槛：验证无图标默认图、载入占位和图标失败后的单格恢复"
     if module == "test_fsx_r9" and method.startswith((

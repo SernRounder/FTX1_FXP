@@ -424,8 +424,9 @@ def compile_v3_runtime_module(output: Path) -> dict[str, object]:
         "-Wall", "-Wextra", "-Werror", "-ffunction-sections", "-fdata-sections",
         "-fno-builtin", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
     ]
-    run(*common_flags, "-mfloat-abi=softfp", "-mfpu=vfpv3-d16", "-Os",
+    run(*common_flags, "-mfloat-abi=soft", "-Oz",
         "-I", PLUGIN_DIR, "-c", HERE / "fsx_v3_module.c", "-o", c_obj)
+    verify_soft_float_elf(c_obj)
     run(*common_flags, "-mfloat-abi=softfp", "-mfpu=vfpv3-d16", "-Os",
         "-I", HERE, "-c", HERE / "fsx_v3_font.c", "-o", font_obj)
     run(*common_flags, "-mfloat-abi=soft", "-Oz",
@@ -543,6 +544,7 @@ def compile_fsx_r9(v3_module_crc: int, font_service_offset: int,
     common_c_flags = [
         "clang", "--target=armv7a-none-eabi", "-mcpu=cortex-a9", "-mthumb",
         "-mfloat-abi=soft", "-Oz", "-Wall", "-Wextra", "-Werror",
+        "-fomit-frame-pointer", "-mllvm", "-enable-machine-outliner=always",
         "-Wno-unused-function", "-Wno-unused-const-variable",
         "-ffunction-sections", "-fdata-sections", "-fno-builtin",
         "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
@@ -557,7 +559,7 @@ def compile_fsx_r9(v3_module_crc: int, font_service_offset: int,
     run(*common_c_flags, "-I", HERE, "-c", HERE / "fsx_tx.c", "-o", tx_o)
     verify_soft_float_elf(tx_o)
     verify_soft_float_elf(fsx_o)
-    run("ld.lld", "-T", HERE / "linker.ld", "--gc-sections",
+    run("ld.lld", "-T", HERE / "linker.ld", "--gc-sections", "--icf=all",
         "-u", "verify_v3_module_file",
         "--no-undefined", f"-Map={TMP / 'fsx-r9.map'}",
         hooks, vfp, fsx_o, tx_o, "-o", elf_path)
@@ -1093,7 +1095,7 @@ def main() -> None:
         "exact_diff_vs_v2_dev": diff_ranges,
         "font_atlas": fxf_meta,
         "v3": {
-            "platform_version": "0x00030100",
+            "platform_version": "0x00030102",
             "abi_version": "0x0301",
             "runtime_module": runtime_meta,
             "demo_app": demo3_meta,

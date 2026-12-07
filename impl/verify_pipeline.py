@@ -355,7 +355,7 @@ def run_pipeline(state_file: Path, jobs: int, retry_state: Path | None = None,
             log_path = scratch / "logs" / f"{name}.log"
             log_path.parent.mkdir(parents=True, exist_ok=True)
             env = os.environ.copy()
-            env["TMPDIR"] = str(Path(spec["cwd"]) / "tmp")
+            env["TMPDIR"] = os.environ.get("FSX_TASK_TMPDIR", str(Path(spec["cwd"]) / "tmp"))
             env["FSX_TMP_BUILD_ROOT"] = str(Path(spec["cwd"]) / "tmp")
             env.setdefault("FSX_PATCH_DATA_ROOT", str(ROOT / "release-inputs/vendor/recipes"))
             env.setdefault("FSX_FXP_ROOT", str(ROOT / "release-inputs/vendor/fxp"))

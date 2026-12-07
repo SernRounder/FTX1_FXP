@@ -1,8 +1,8 @@
-# FSX v3.1.0 Architecture
+# FSX v3.1.2 Architecture
 
 ## Version and evidence levels
 
-This document describes the DISPLAY-side platform architecture and third-party application interface for FSX v3.1.0 (`FSX_V3_PLATFORM_VERSION = 0x00030100`). Both the application ABI and runtime-module ABI are `0x0301`, using in-place sub-tables with trailing `reserved[]` slots (`offsetof(fsx_v3_ctx, sys) == 556`, `offsetof(fsx_v3_ctx, scope) == 784`). [Evidence: `apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_PLATFORM_VERSION`, `fsx_v3_ctx`, static ABI assertions; A]
+This document describes the DISPLAY-side platform architecture and third-party application interface for FSX v3.1.2 (`FSX_V3_PLATFORM_VERSION = 0x00030102`). Both the application ABI and runtime-module ABI are `0x0301`, using in-place sub-tables with trailing `reserved[]` slots (`offsetof(fsx_v3_ctx, sys) == 556`, `offsetof(fsx_v3_ctx, scope) == 784`). [Evidence: `apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_PLATFORM_VERSION`, `fsx_v3_ctx`, static ABI assertions; A]
 
 `[A]` indicates facts directly established from source files, headers, or build manifests; `[B]` indicates offline simulation results; `[I]` indicates inferences or items requiring on-radio validation. Simulation results are never presented as hardware measurements. [Evidence: `impl/TEST_TIERS.md`; B]
 
@@ -52,7 +52,7 @@ The DISPLAY manifest registers **23 patch sites** covering FSX root entry/sleep 
 
 ## Memory layout
 
-Static layout for v3.1.0; apps must query `mem.regions()` and `mem.lease()` at runtime instead of hardcoding free ranges. [Evidence: `impl/fsx.c:api_mem_regions`; `impl/fsx_v3_module.c:api_mem_lease`; A]
+Static layout for v3.1.2; apps must query `mem.regions()` and `mem.lease()` at runtime instead of hardcoding free ranges. [Evidence: `impl/fsx.c:api_mem_regions`; `impl/fsx_v3_module.c:api_mem_lease`; A]
 
 | Region | Address / size | Purpose and bounds |
 |---|---|---|
@@ -67,11 +67,11 @@ Static layout for v3.1.0; apps must query `mem.regions()` and `mem.lease()` at r
 
 ## Tasks, clock, and sync primitives
 
-`app_main()` runs on the foreground task (NORTi priority 6); up to 4 background tasks may be created at priorities 4–8 with leased stacks. System ticks run at 100 Hz (10 ms/tick). Four semaphore slots (`cre_sem`/`del_sem` on demand) and four lazily-reused event-flag slots (`kernel_flg_ids[4]`) are gated behind `FSX_V3_CAP_RTOS_SYNC` and 8 verified NORTi ROM prologues. [Evidence: `impl/fsx_v3_module.c:fsx_v3_module_entry`, `api_task_create`, `check_sync_rom_signatures`; `impl/fsx_shell_abi.h:PMCCNTR_TICK_HZ`; `impl/fsx_v3_rom_signatures.json`; A]
+`app_main()` runs on the foreground task (NORTi priority 6); up to 4 background tasks may be created at priorities 4–8 with caller-managed writable stacks (B0 static stacks are allowed; `mem.lease()` is optional). Apps must provide executable entries and keep non-overlapping stacks alive until each task exits. System ticks run at 100 Hz (10 ms/tick). Four semaphore slots (`cre_sem`/`del_sem` on demand) and four lazily-reused event-flag slots (`kernel_flg_ids[4]`) are gated behind `FSX_V3_CAP_RTOS_SYNC` and 8 verified NORTi ROM prologues. [Evidence: `impl/fsx_v3_module.c:fsx_v3_module_entry`, `api_task_create`, `check_sync_rom_signatures`; `impl/fsx_shell_abi.h:PMCCNTR_TICK_HZ`; `impl/fsx_v3_rom_signatures.json`; A]
 
 ## SD layout and 2-file quota
 
-Apps live in `I:\FTX-1\APP`, logs in `I:\FTX-1\APP\FSX.LOG`, UI files in `I:\FTX-1\APP\UI`, and SWAP in `I:\FTX-1\APP\SWAP.BIN`. All FS APIs normalize paths via `v3_normalize_path_pair()`, rejecting `..`, non-`I:` drives, and mutations to protected system files; `mkdir` on an already-existing directory returns `FSX_V3_OK` without logging a denial; `stat` reads `FILE* + 0x2C` from RAM for open files; `rename` handles same-directory (`FAT_RENAME`) and cross-directory (`FAT_MOVE @ 0x60473914`); and `remove` rejects open files and supports empty-directory deletion via the gated hook at `0x6046BF0C`. Because stock MiSPO NORTi FAT allows at most 2 open handles, opening a 2nd app file lazily closes `UI/FONT.FXF` (retaining RAM index and glyph LRU cache) and reopens it when concurrent open handles drop below 2; app exit suspends `FONT.FXF` and `recover_system()` verifies it before returning to the desktop. [Evidence: `impl/fsx_v3_module.c:v3_normalize_path_pair/v3_is_protected_mutation_path/api_fs_open/api_fs_stat/api_fs_remove`; `impl/fsx.c:api_sd_rename/api_sd_rmdir`; `impl/fsx_v3_font.c`; A]
+Apps live in `I:\FTX-1\APP`, logs in `I:\FTX-1\APP\FSX.LOG`, UI files in `I:\FTX-1\APP\UI`, and SWAP in `I:\FTX-1\APP\SWAP.BIN`. All FS APIs normalize paths via `v3_normalize_path_pair()`, rejecting traversal, non-`I:` drives, malformed paths, and overlong paths; the plugin API does not block writes to system paths, so apps must preserve system resources. `mkdir` on an existing directory returns `FSX_V3_OK`; `stat` reads `FILE* + 0x2C` from RAM for open files; `rename` handles same-directory (`FAT_RENAME`) and cross-directory (`FAT_MOVE @ 0x60473914`); and `remove` rejects open files and supports empty-directory deletion via the gated hook at `0x6046BF0C`. Because stock MiSPO NORTi FAT allows at most 2 open handles, opening a 2nd app file lazily closes `UI/FONT.FXF` (retaining RAM index and glyph LRU cache) and reopens it when concurrent open handles drop below 2; app exit suspends `FONT.FXF` and `recover_system()` verifies it before returning to the desktop. [Evidence: `impl/fsx_v3_module.c:v3_normalize_path_pair/api_fs_open/api_fs_stat/api_fs_remove`; `impl/fsx.c:api_sd_rename/api_sd_rmdir`; `impl/fsx_v3_font.c`; A]
 
 ## Hardware boundaries
 

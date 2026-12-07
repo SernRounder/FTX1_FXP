@@ -15,7 +15,6 @@
 #define FILE_B "I:\\FTX-1\\APP\\V31T\\B.TXT"
 #define FILE_C "I:\\FTX-1\\APP\\V31T\\C.TXT"
 #define FILE_RENAMED "I:\\FTX-1\\APP\\V31T\\RENAMED.TXT"
-#define PROTECTED_FONT "I:\\FTX-1\\APP\\UI\\FONT.FXF"
 
 enum {
     C_BG = 0x0841, C_PANEL = 0x10A2, C_WHITE = 0xFFFF, C_MUTED = 0xBDF7,
@@ -350,11 +349,6 @@ static void run_file_tests(v31test_state_t *s)
     p = text_add(s->line, sizeof(s->line), p, " B=");
     p = add_s32(s->line, sizeof(s->line), p, rm_b);
     record_file(s, "remove files", rm_a == FSX_V3_OK && rm_b == FSX_V3_OK, s->line);
-
-    rc = s->k->fs.remove(PROTECTED_FONT);
-    s->line[0] = '\0'; p = text_add(s->line, sizeof(s->line), 0u, "FONT.FXF rc=");
-    p = add_s32(s->line, sizeof(s->line), p, rc);
-    record_file(s, "protected FONT.FXF", rc == FSX_V3_E_INVALID, s->line);
 
     rc = s->k->fs.remove(TEST_DIR);
     s->line[0] = '\0'; p = text_add(s->line, sizeof(s->line), 0u, "rmdir rc=");
@@ -976,7 +970,7 @@ int app_main(const fsx_v3_ctx *k)
     for (uint32_t i = 0u; i < 3u; ++i) g_app.beep_rc[i] = FSX_V3_OK;
     if (!g_app.fb) return FSX_V3_E_INVALID;
     (void)k->input.set_back_mode(FSX_V3_BACK_MODE_KEY);
-    log_message(&g_app, "start platform=0x00030100 abi=0x0301");
+    log_message(&g_app, "start platform=0x00030102 abi=0x0301");
 
     while (!k->sys.exit_requested()) {
         int32_t x = 0, y = 0;

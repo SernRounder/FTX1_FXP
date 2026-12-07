@@ -13,14 +13,28 @@ float ft8_dsp_fabsf(float x)
 
 float ft8_dsp_sqrtf(float x)
 {
-    if (x <= 0.0f)
+    if (!(x > 0.0f))
         return 0.0f;
+#if defined(__ARM_FP)
+    float out;
+    __asm__("vsqrt.f32 %0, %1" : "=t"(out) : "t"(x));
+    return out;
+#else
     union { float f; uint32_t u; } v = { x };
+    if ((v.u & 0x7F800000u) == 0x7F800000u)
+        return x; /* +Inf */
+    float scale = 1.0f;
+    if (x < 1.17549435e-38f) {
+        x *= 16777216.0f; /* 2^24 */
+        scale = 0.000244140625f; /* 2^-12 */
+        v.f = x;
+    }
     v.u = (v.u >> 1) + 0x1FC00000u;
     float y = v.f;
     for (int i = 0; i < 4; ++i)
         y = 0.5f * (y + x / y);
-    return y;
+    return y * scale;
+#endif
 }
 
 float ft8_dsp_floorf(float x)
@@ -46,13 +60,19 @@ float ft8_dsp_roundf(float x)
     return (x >= 0.0f) ? ft8_dsp_floorf(x + 0.5f) : ft8_dsp_ceilf(x - 0.5f);
 }
 
-/* Minimax/Cody-Waite range-reduced sinf (~2e-7 accuracy, zero libm deps) */
+/* Minimax / 3-part Cody-Waite range-reduced sinf (~2e-7 accuracy, zero libm deps) */
 float ft8_dsp_fast_sinf(float x)
 {
+    if (!(x >= -1.0e7f && x <= 1.0e7f))
+        return 0.0f;
     const float inv_2pi = 0.15915494309189535f;
+    const float two_pi_1 = 6.28125f;               /* exact 8-bit mantissa */
+    const float two_pi_2 = 1.9352436065673828e-3f; /* exact 12-bit mantissa */
+    const float two_pi_3 = 6.35730190941e-8f;      /* tail */
     float k = x * inv_2pi;
-    int ki = (int)(k >= 0.0f ? (k + 0.5f) : (k - 0.5f));
-    x -= (float)ki * FT8_DSP_TWO_PI;
+    int32_t ki = (int32_t)(k >= 0.0f ? (k + 0.5f) : (k - 0.5f));
+    float kf = (float)ki;
+    x = ((x - kf * two_pi_1) - kf * two_pi_2) - kf * two_pi_3;
 
     int sign = 1;
     if (x > FT8_DSP_HALF_PI) {

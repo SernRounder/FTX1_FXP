@@ -14,6 +14,7 @@ BUILD_PY = ROOT / "impl" / "build_r9.py"
 OUT1 = ROOT / "tmp" / "verify-b1" / "repro-1"
 OUT2 = ROOT / "tmp" / "verify-b1" / "repro-2"
 OUT3 = ROOT / "tmp" / "verify-b1" / "repro-epoch"
+TASK_TMP = Path(os.environ.get("FSX_TASK_TMPDIR", ROOT.parent / "tmp")).resolve()
 
 
 def sha256(p: Path) -> str:
@@ -22,9 +23,10 @@ def sha256(p: Path) -> str:
 
 def run_build(out_dir: Path, epoch: str | None = None) -> dict:
     env = dict(os.environ)
-    (ROOT / "tmp").mkdir(parents=True, exist_ok=True)
-    env["TMPDIR"] = str(ROOT / "tmp")
-    env["FSX_TMP_BUILD_ROOT"] = str(ROOT / "tmp")
+    TASK_TMP.mkdir(parents=True, exist_ok=True)
+    env["TMPDIR"] = str(TASK_TMP)
+    env["FSX_TASK_TMPDIR"] = str(TASK_TMP)
+    env["FSX_TMP_BUILD_ROOT"] = str(TASK_TMP)
     if epoch is None:
         env.pop("SOURCE_DATE_EPOCH", None)
     else:

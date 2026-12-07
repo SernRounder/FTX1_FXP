@@ -1,16 +1,23 @@
-# 发布说明：FSX v3.1.0
+# 发布说明：FSX v3.1.2
 
-本版本基于 **BD8DIN v3.0.1** 构建，合并了 FSX 平台修复并公开了完整离线测试体系：平台版本提升至 `FSX_V3_PLATFORM_VERSION = 0x00030100`（`FSX v3.1.0`），应用与模块 **ABI 保持 `0x0301` 不变**，因此最低平台版本为 `0x00030001` 的已有应用与插件（如 CW、FT8、FT4、JS8 等）**无需重新编译**即可直接运行。
+v3.1.2 将 FSX v3.1.0 与 **BD8DIN v3.0.2** 合并，吸收上游固件、RTOS、UART、SUB DIAL 桌面、FT8/FT4/JS8 与 CW Skimmer 更新。平台版本为 `FSX_V3_PLATFORM_VERSION = 0x00030102`（`FSX v3.1.2`），应用与模块 **ABI 保持 `0x0301` 不变**，默认最低兼容平台仍为 `0x00030001`；DISPLAY 前 `0x2B40` 字节不变，保留 23 个补丁点。
 
-## 一、合并亮点与平台修复摘要
+## v3.1.2 合并内容与用户决定
+
+- **合入 BD8DIN v3.0.2**：桌面支持 SUB DIAL 跨页选择和按压启动；同步 RTOS waiters、12 kHz 重采样、截图与 UART 修复及 NORTi 栈对齐；采用新版 FT8 深解码和 CW Skimmer 双帧渲染。MAIN 的 `PB` CAT 拦截已移除。
+- **按用户决定移除插件层护栏**：不再按系统路径拒绝插件文件写入，也不再检查非空指针的地址范围、映射、权限或保留区；字符串终止/长度、路径盘符/根边界/格式/长度、空指针和零长度等参数检查继续有效。调用方负责提供可访问缓冲并保护 UI、SWAP 与其他系统资源。任务创建允许调用方管理的 B0 静态栈，不要求从 `mem.lease()` 分配，入口范围不由平台验证。
+- **保留 v3.1.0 实机修复**：BACK 分级与只停发射、30 s TX 租约上限、`get_live_state()` / `valid_mask`、退出同步等待者唤醒、字库/图标恢复、`stat`/`rename`/`move`/`rmdir`/`mkdir` 幂等语义、ROM 签名安全降级及 ABI 偏移。
+- **验证与交付**：公开回归清单移除了只证明已撤销护栏的断言，其他文件系统与内存/引导断言保留；`release/` 不含测试应用，HIL 树单独附带测试应用及 BD8DIN 插件。四份 SFL 的哈希锁定在 `tools/build_release.py`，发布文件校验和见 `release/SHA256SUMS.txt`；被删除的护栏断言逐条列在 v3.1.2 合并提交说明中。
+
+## 历史：v3.1.0 平台修复摘要
 
 - **基于 BD8DIN v3.0.1 上游功能**：集成 `scope` 800-bin RSPI2 频谱采集环、经 MAIN C4 网关的统一 ASCII CAT RPC、2 并发文件配额（`FONT.FXF` 惰性让出）、2.0 s BACK 宽限与 `set_back_mode`、按键透传与 `beep`、NORTi 三点 VFPv3-D32/NEON 上下文切换、4 槽代数句柄同步原语、UTC 时区偏移修正及 UART/编码器实机稳定性修复。
 - **文件系统实机修复**：路径统一规范化为 `I:\...`；`fs.stat()` 对打开中的文件读取 RAM `FILE* + 0x2C` 长度；`fs.rename()` 同目录调用 `FAT_RENAME`（单级文件名）、跨目录调用 `FAT_MOVE`（`0x60473914`）；`fs.remove()` 拒删打开中文件并支持删除空目录（补丁点 `0x6046BF0C`）；`fs.mkdir()` 对已存在的受保护目录（含 `I:\FTX-1\APP`）幂等返回 `FSX_V3_OK` 且不写误报日志。
 - **退出资源恢复**：在模块退出与壳层清理双重挂起 `UI/FONT.FXF`（`suspend_file()`），并在回桌面之前通过 `desktop_recover_resources()` 校验/恢复系统字库与当前页主缓存图标。
-- **保护路径、BACK 分级与发射安全**：5 项变更类文件接口统一覆盖受保护路径校验；BACK 按键只停止受控发射/CW/SWR 而不关闭 RX 音频环；长按 BACK 保持健康应用回桌面、硬卡死重启、孤立长按不重启的分级处理；`tx.start()` 租约在 API 层与 `fsx_tx` 底层强制设上限 30 s；移除 `get_state_ex()` 伪造默认值并新增 `radio.get_live_state()`；应用退出先唤醒同步等待者再 join 任务；新增 ROM 序言签名校验（不匹配时安全降级）。
+- **历史 v3.1.0 文件系统保护行为（v3.1.2 已按用户决定移除路径写保护）**：BACK 按键只停止受控发射/CW/SWR 而不关闭 RX 音频环；长按 BACK 保持健康应用回桌面、硬卡死重启、孤立长按不重启的分级处理；`tx.start()` 租约在 API 层与 `fsx_tx` 底层强制设上限 30 s；移除 `get_state_ex()` 伪造默认值并新增 `radio.get_live_state()`；应用退出先唤醒同步等待者再 join 任务；新增 ROM 序言签名校验（不匹配时安全降级）。
 - **测试体系已公开**：仓库公开离线仿真测试、契约探针、48 项故障变异检查及可移植构建验证流水线（`impl/verify_pipeline.py`、`impl/mutation_checks.py`、`docs/TESTING.md`）。
 
-## 二、BD8DIN v3.0.1 原作工作（继承至 v3.1.0）
+## 历史：BD8DIN v3.0.1 原作工作（最初合入 v3.1.0）
 
 - **RF 频谱流接口（`ctx->scope`，`FSX_V3_CAP_SCOPE` bit 17）**：挂钩 DISPLAY RSPI2 频谱路径（`0x6044500C`），在 `AD` 保留区提供 4 槽 800-bin 频谱采集环（`rx_enable`/`rx_read`/`stream_info`），未开启时零开销直通原厂，应用退出或急停时自动关闭。
 - **统一 ASCII CAT RPC 与电台状态修复（`ctx->radio.cat_rpc`，`FSX_V3_CAP_CAT_RPC` bit 18）**：
@@ -36,7 +43,7 @@
   - **CW 译码器（`CW.ftx1app`）**：基于 FSX v3.0.1 重构双语界面，支持双瀑布图 RF+AF 频谱、多通道解码与硬件 CW/音频 TX。
   - **FT8 / FT4 / JS8（`FT8.ftx1app`、`FT4.ftx1app`、`JS8.ftx1app`）**：迁移至 ABI `0x0301`，支持双语界面、CAT RPC 与 TX/RX 环安全控制；JS8 Normal 词典由 `apps/ft8/build_js8_dictionary.py` 生成 256 个分页文件（`FTX-1/APP/DATA/js8/JSC/00.BIN..FF.BIN`）。
 
-## 三、合入与平台集成细节
+## 历史：v3.1.0 合入与平台集成细节
 
 - **FXP MAIN C4 段协同重定位**：将 FXP MAIN 增量 C4 段定位在 `0xFFF7C880..0xFFF7D4E4`（实际写入 `0xFFF7C880–0xFFF7CD6F`，1,264 B），严格排在 `mic-func-cjk` 迁移区间（`0xFFF7C600..0xFFF7C869`）之后互不重叠，保留中文 MAIN 全套配方并通过中文/英文双语构建锁哈希校验。
 - **中英文平台基线与 10 个内置应用重建**：同步中英文 `FSX.ftx1sys`、10 个平台应用包及可复现 `tools/build_release.py`（锁定 FSX v3.1.0 四份发布 SFL 哈希）。

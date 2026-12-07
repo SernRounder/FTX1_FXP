@@ -15,7 +15,9 @@
 #define ICON_PREFETCH_CHUNK_BYTES 512u
 #define ICON_INDEX_INVALID 0xFFFFFFFFu
 #define ICON_PREFETCH_FULL_REDRAW 0xFFFFFFFFu
-#define ICON_SLOT_DIRTY_HEIGHT 76u
+#define ICON_SLOT_DIRTY_TOP_PAD 8u
+#define ICON_SLOT_DIRTY_HEIGHT 82u
+#define KEY_SUB_DIAL 0x0320u
 #define ICON_SECONDARY_CACHE_ADDR FB1_ADDR
 #define ICON_SECONDARY_ICON_BYTES 12288u
 #define ICON_SECONDARY_CACHE_BYTES (MAX_PLUGINS * ICON_SECONDARY_ICON_BYTES)
@@ -58,8 +60,12 @@ static icon_prefetch_t icon_prefetch;
 static uint32_t icon_prefetch_chunk_limit = ICON_PREFETCH_CHUNK_BYTES;
 static uint32_t icon_background_delay;
 static uint32_t icon_secondary_warmup;
+static uint32_t g_selected_idx = ICON_INDEX_INVALID;
+static uint8_t  g_sub_dial_held;
+static uint32_t g_last_beep_ticks;
 static const fsx_shell_host_t *g_shost = 0;
 static void icon_prefetch_cancel(void);
+static void launcher_sync_selection(uint32_t keep_page);
 
 static const char app_dir_path[] = "I:\\FTX-1\\APP";
 static const char app_dir_prefix[] = "I:\\FTX-1\\APP\\";
@@ -509,11 +515,13 @@ static void draw_text_aa_ellipsis(uint32_t fb, int32_t cx, int32_t y,
     uint32_t limit = (max_w > (int32_t)ell_w) ? (uint32_t)(max_w - (int32_t)ell_w) : 0u;
     uint32_t cur_w = 0u, out_n = 0u;
     const uint8_t *p = (const uint8_t *)utf8;
-    while (*p != 0u && out_n + 4u < sizeof(buf)) {
+    while (*p != 0u) {
         const uint8_t *prev = p;
         uint32_t cp = decode_utf8_cp(&p);
         uint32_t step_len = (uint32_t)(p - prev);
-        char tmp[4];
+        if (step_len == 0u || step_len > 4u || out_n + step_len + 4u > sizeof(buf))
+            break;
+        char tmp[5];
         for (uint32_t k = 0u; k < step_len; ++k) tmp[k] = (char)prev[k];
         tmp[step_len] = '\0';
         uint32_t cw = sh_measure_text_aa(tmp, size_id);
@@ -661,10 +669,12 @@ static void set_reject_reason_ex(const char *fname, const char *reason, uint32_t
                 trunc = 1u;
         }
     }
-    while (cut > 0u && ((uint8_t)buf[cut - 1u] & 0xC0u) == 0x80u)
-        --cut;
-    if (cut > 0u && ((uint8_t)buf[cut - 1u] & 0x80u) != 0u && (trunc != 0u || n > 62u))
-        --cut;
+    if (trunc != 0u || n > 62u) {
+        while (cut > 0u && ((uint8_t)buf[cut - 1u] & 0xC0u) == 0x80u)
+            --cut;
+        if (cut > 0u && ((uint8_t)buf[cut - 1u] & 0x80u) != 0u)
+            --cut;
+    }
     char saved = buf[cut];
     buf[cut] = '\0';
     sh_copy_cstr((char *)g_shost->fsx->reject_msg, buf, sizeof(g_shost->fsx->reject_msg));
@@ -738,26 +748,85 @@ static uint32_t sh_file_size_and_rewind(void *fp, uint32_t *size_out)
     return 1u;
 }
 
+static uint32_t sh_text_valid(const char *text, uint32_t capacity)
+{
+    if (!text || capacity == 0u || text[0] == '\0')
+        return 0u;
+    for (uint32_t i = 1u; i < capacity; ++i) {
+        if (text[i] == '\0')
+            return 1u;
+    }
+    return 0u;
+}
+
 static uint32_t validate_v3_app_header(const fsx_v3_app_header_t *h,
                                        uint32_t actual_file_size,
                                        const char **reason_out)
 {
     if (!h || !reason_out) return 0u;
+    *reason_out = "v3 app header";
+    if (h->magic[0] != 'F' || h->magic[1] != 'X' ||
+        h->magic[2] != 'V' || h->magic[3] != '3' ||
+        h->format_version != FSX_V3_APP_FORMAT ||
+        h->header_size != FSX_V3_APP_HEADER_BYTES ||
+        h->abi_version != FSX_V3_ABI_VERSION)
+        return 0u;
+    {
+        fsx_v3_app_header_t check;
+        sh_copy_bytes((uint8_t *)&check, (const volatile uint8_t *)h, sizeof(check));
+        uint32_t header_crc = check.header_crc32;
+        check.header_crc32 = 0u;
+        if (g_shost->crc32_ieee((const uint8_t *)&check, sizeof(check)) != header_crc) {
+            *reason_out = "v3 header CRC";
+            return 0u;
+        }
+    }
+    if ((h->flags & ~FSX_V3_APP_FLAGS_SUPPORTED) != 0u ||
+        (h->flags & FSX_V3_APP_FLAG_FIXED_LOAD) == 0u ||
+        h->load_addr != FSX_V3_APP_LOAD_ADDR ||
+        h->min_platform_version > FSX_V3_PLATFORM_VERSION ||
+        (h->required_capabilities & ~((uint64_t)FSX_V3_CAPS_SUPPORTED)) != 0u) {
+        *reason_out = "v3 flags/caps";
+        return 0u;
+    }
     *reason_out = "v3 image size";
     if (h->file_size != actual_file_size || h->file_size < FSX_V3_APP_HEADER_BYTES ||
         h->code_size == 0u || h->code_size > FSX_V3_APP_MAX_BYTES ||
         h->bss_size > FSX_V3_APP_MAX_BYTES - h->code_size ||
         h->entry_offset >= h->code_size || h->code_offset < FSX_V3_APP_HEADER_BYTES ||
         h->code_offset > h->file_size || h->code_size > h->file_size - h->code_offset ||
-        h->font_flags != 0u ||
-        (h->font_size == 0u && (h->font_offset != 0u || h->font_crc32 != 0u)) ||
-        (h->font_size != 0u &&
-         (h->font_offset < FSX_V3_APP_HEADER_BYTES || h->font_offset > h->file_size ||
-          h->font_size > h->file_size - h->font_offset ||
-          (h->font_offset < h->code_offset + h->code_size &&
-           h->code_offset < h->font_offset + h->font_size) ||
-          (h->icon_size != 0u && h->font_offset < h->icon_offset + h->icon_size &&
-           h->icon_offset < h->font_offset + h->font_size)))) {
+        h->language_bitmap != FSX_V3_LANG_BOTH ||
+        !sh_text_valid(h->name_zh, sizeof(h->name_zh)) ||
+        !sh_text_valid(h->name_en, sizeof(h->name_en)) ||
+        !sh_text_valid(h->summary_zh, sizeof(h->summary_zh)) ||
+        !sh_text_valid(h->summary_en, sizeof(h->summary_en)) ||
+        h->font_flags != 0u)
+        return 0u;
+    for (uint32_t i = 0u; i < sizeof(h->reserved); ++i) {
+        if (h->reserved[i] != 0u)
+            return 0u;
+    }
+    if (h->icon_size == 0u) {
+        if (h->icon_offset != 0u)
+            return 0u;
+    } else if (h->icon_size != 12304u || h->icon_offset < FSX_V3_APP_HEADER_BYTES ||
+               h->icon_offset > h->file_size || h->icon_size > h->file_size - h->icon_offset ||
+               (h->icon_offset < h->code_offset + h->code_size &&
+                h->code_offset < h->icon_offset + h->icon_size)) {
+        *reason_out = "v3 icon range";
+        return 0u;
+    }
+    if (h->font_size == 0u) {
+        if (h->font_offset != 0u || h->font_crc32 != 0u)
+            return 0u;
+    } else if (h->font_offset < FSX_V3_APP_HEADER_BYTES ||
+               h->font_offset > h->file_size || h->font_size > h->file_size - h->font_offset ||
+               h->font_size > FSX_FONT_SUPPLEMENT_MAX_BYTES ||
+               (h->font_offset < h->code_offset + h->code_size &&
+                h->code_offset < h->font_offset + h->font_size) ||
+               (h->icon_size != 0u && h->font_offset < h->icon_offset + h->icon_size &&
+                h->icon_offset < h->font_offset + h->font_size)) {
+        *reason_out = "v3 font range";
         return 0u;
     }
     return 1u;
@@ -872,6 +941,7 @@ void scan_sd_plugins(void)
         g_shost->fsx->sd_status_code = 1u;
         g_shost->fsx->num_pages = 1u;
         g_shost->fsx->cur_page = 0u;
+        g_selected_idx = ICON_INDEX_INVALID;
         set_status(ui_text(FSX_UI_ERR_SD_UNMOUNTED));
         return;
     }
@@ -881,6 +951,7 @@ void scan_sd_plugins(void)
         g_shost->fsx->sd_status_code = 2u;
         g_shost->fsx->num_pages = 1u;
         g_shost->fsx->cur_page = 0u;
+        g_selected_idx = ICON_INDEX_INVALID;
         set_status(ui_text(FSX_UI_SD_BUSY));
         return;
     }
@@ -944,6 +1015,7 @@ void scan_sd_plugins(void)
                     1u + ((count - FIRST_PAGE_APPS + ICONS_PER_PAGE - 1u) / ICONS_PER_PAGE);
     if (g_shost->fsx->cur_page >= g_shost->fsx->num_pages)
         g_shost->fsx->cur_page = g_shost->fsx->num_pages - 1u;
+    launcher_sync_selection(0u);
 
     if (ignored > 0u) {
         char status[48];
@@ -978,6 +1050,72 @@ static int32_t page_app_index(uint32_t page, uint32_t slot)
     uint32_t idx = (page == 0u) ? slot - 1u :
                    FIRST_PAGE_APPS + (page - 1u) * ICONS_PER_PAGE + slot;
     return (idx < g_shost->fsx->plugin_count) ? (int32_t)idx : -1;
+}
+
+static uint32_t page_for_app_index(uint32_t idx)
+{
+    if (idx < FIRST_PAGE_APPS)
+        return 0u;
+    return 1u + sh_u32_div(idx - FIRST_PAGE_APPS, ICONS_PER_PAGE);
+}
+
+static uint32_t first_app_index_on_page(uint32_t page)
+{
+    if (page == 0u)
+        return 0u;
+    return FIRST_PAGE_APPS + (page - 1u) * ICONS_PER_PAGE;
+}
+
+static void launcher_sync_selection(uint32_t keep_page)
+{
+    uint32_t count = g_shost->fsx->plugin_count;
+    if (count == 0u) {
+        g_selected_idx = ICON_INDEX_INVALID;
+        return;
+    }
+    if (g_selected_idx == ICON_INDEX_INVALID)
+        g_selected_idx = first_app_index_on_page(g_shost->fsx->cur_page);
+    if (g_selected_idx >= count)
+        g_selected_idx = count - 1u;
+    if (keep_page != 0u) {
+        if (page_for_app_index(g_selected_idx) != g_shost->fsx->cur_page) {
+            uint32_t first = first_app_index_on_page(g_shost->fsx->cur_page);
+            g_selected_idx = (first < count) ? first : (count - 1u);
+        }
+    } else {
+        uint32_t page = page_for_app_index(g_selected_idx);
+        uint32_t num_pages = g_shost->fsx->num_pages ? g_shost->fsx->num_pages : 1u;
+        if (page >= num_pages)
+            page = num_pages - 1u;
+        g_shost->fsx->cur_page = page;
+    }
+}
+
+static void launcher_beep(uint32_t type, uint32_t force)
+{
+    if (!g_shost || !g_shost->tx_ops || !g_shost->tx_ops->beep_send)
+        return;
+    if (g_shost->tx_ops->struct_size <
+        offsetof(fsx_tx_host_ops_t, beep_send) + sizeof(g_shost->tx_ops->beep_send))
+        return;
+    uint32_t now_ticks = g_shost->fsx->uptime_ticks;
+    if (force == 0u && (uint32_t)(now_ticks - g_last_beep_ticks) < 6u)
+        return;
+    g_last_beep_ticks = now_ticks;
+    (void)g_shost->tx_ops->beep_send(type);
+}
+
+static void launcher_enter_desktop_input(void)
+{
+    (void)g_shost->poll_encoder(FSX_ENC_SUB_DIAL);
+    (void)g_shost->poll_encoder(FSX_ENC_FUNC);
+    if (g_shost->legacy_api && g_shost->legacy_api->pop_key_event) {
+        uint16_t kcode = 0u;
+        uint8_t ksub = 0u;
+        while (g_shost->legacy_api->pop_key_event(&kcode, &ksub) != 0u) {
+        }
+    }
+    g_sub_dial_held = 0u;
 }
 
 static uint32_t app_is_on_current_page(uint32_t idx)
@@ -1061,6 +1199,9 @@ static void finish_plugin_exit_recover(void)
     *g_shost->capture_pending = 0u;
     *g_shost->capture_deferred_shown = 0u;
     *g_shost->capture_toast_ticks = 0u;
+    *g_shost->capture_toast_saved = 0u;
+    *g_shost->capture_toast_fb = 0u;
+    (void)icon_secondary_invalidate();
     g_shost->fsx->active_plugin_footprint = 0u;
     g_shost->fsx->in_plugin = 0u;
     g_shost->fsx->in_anim = 0u;
@@ -1168,10 +1309,14 @@ static uint32_t icon_prefetch_begin(uint32_t idx, uint32_t secondary_target)
 __attribute__((noinline, used))
 uint32_t icon_prefetch_step(void)
 {
+    if (!g_shost->sd_is_mounted()) {
+        if (icon_prefetch.fp)
+            icon_prefetch_cancel();
+        return 0u;
+    }
     if (icon_prefetch.fp) {
         uint32_t visible = app_is_on_current_page(icon_prefetch.app_index);
-        if (!g_shost->sd_is_mounted() ||
-            (icon_prefetch.secondary_target == 0u && !visible) ||
+        if ((icon_prefetch.secondary_target == 0u && !visible) ||
             (icon_prefetch.secondary_target != 0u &&
              (visible || !icon_secondary_area_is_desktop())))
             icon_prefetch_cancel();
@@ -1486,6 +1631,10 @@ static void launch_v3_plugin_with_anim(uint32_t idx, void *fp)
     }
     if (g_shost->struct_size >= offsetof(fsx_shell_host_t, sd_rmdir) + sizeof(g_shost->sd_rmdir))
         host.sd_rmdir = g_shost->sd_rmdir;
+    if (g_shost->struct_size >= offsetof(fsx_shell_host_t, heartbeat_tick) + sizeof(g_shost->heartbeat_tick))
+        host.heartbeat_tick = g_shost->heartbeat_tick;
+    if (g_shost->struct_size >= offsetof(fsx_shell_host_t, sd_move) + sizeof(g_shost->sd_move))
+        host.sd_move = g_shost->sd_move;
     uint32_t app_entry_addr = FSX_V3_APP_LOAD_ADDR + header.entry_offset;
     if ((header.flags & FSX_V3_APP_FLAG_THUMB_ENTRY) != 0u)
         app_entry_addr |= 1u;
@@ -1618,7 +1767,7 @@ static void icon_rect_for_slot(uint32_t slot, int32_t *ox, int32_t *oy)
 
 static void icon_rect_for(uint32_t idx, int32_t *ox, int32_t *oy)
 {
-    uint32_t slot = (idx < FIRST_PAGE_APPS) ? idx + 1u : idx - FIRST_PAGE_APPS;
+    uint32_t slot = (idx < FIRST_PAGE_APPS) ? idx + 1u : (idx - FIRST_PAGE_APPS) % ICONS_PER_PAGE;
     icon_rect_for_slot(slot, ox, oy);
 }
 
@@ -1632,17 +1781,38 @@ int32_t launcher_slot_item(uint32_t page, uint32_t slot)
     return (idx < g_shost->fsx->plugin_count) ? (int32_t)idx : -1;
 }
 
+static void fill_desktop_bg_rect(uint32_t fb, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    if (x < 0) { w += x; x = 0; }
+    if (y < 0) { h += y; y = 0; }
+    if (x + w > (int32_t)DISPLAY_W) w = (int32_t)DISPLAY_W - x;
+    if (y + h > (int32_t)DISPLAY_H) h = (int32_t)DISPLAY_H - y;
+    if (w <= 0 || h <= 0)
+        return;
+    uint16_t top_c = desktop_background_color_at((uint32_t)y);
+    uint16_t bot_c = desktop_background_color_at((uint32_t)(y + h - 1));
+    sh_fill_grad_v(fb, (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h, top_c, bot_c);
+}
+
 static void render_launcher_app_icon(uint32_t target, uint32_t slot, uint32_t idx)
 {
     int32_t ix = 0, iy = 0;
     icon_rect_for_slot(slot, &ix, &iy);
     int32_t is_pressed = (g_shost->fsx->pressed_slot == (int32_t)slot) ? 1 : 0;
-    int32_t sz = is_pressed ? 56 : 64;
-    int32_t dx = is_pressed ? ix + 4 : ix;
-    int32_t dy = is_pressed ? iy + 4 : iy;
+    int32_t is_selected = (g_shost->fsx->plugin_count > 0u && g_selected_idx == idx) ? 1 : 0;
+    int32_t sz = is_selected ? (is_pressed ? 48 : 52) : (is_pressed ? 56 : 64);
+    int32_t dx = ix + (64 - sz) / 2;
+    int32_t dy = iy + (64 - sz) / 2;
     uint16_t bright = is_pressed ? 210u : 256u;
 
-    sh_fill_rrect_aa(target, dx + 2, dy + 6, sz, sz, 18, 0x0841u, 95u);
+    if (is_selected != 0) {
+        uint16_t ring_col = is_pressed ? COLOR_WHITE : COLOR_CYAN;
+        sh_fill_rrect_aa(target, ix, iy, 64, 64, 18, ring_col, 255u);
+    } else {
+        sh_fill_rrect_aa(target, dx + 2, dy + 6, sz, sz, 18, 0x0841u, 95u);
+    }
     if (plugins[idx].has_icon != 0u) {
         if (icon_cache_is_ready(idx)) {
             blit_icon_scaled_safe(target, dx, dy, sz, sz,
@@ -1780,10 +1950,14 @@ static void render_launcher(uint32_t target)
                                   ui_text(FSX_UI_ABOUT_LABEL),
                                   is_pressed ? COLOR_CYAN : COLOR_WHITE, FXF_SIZE_SMALL);
         } else {
+            int32_t is_selected = (g_shost->fsx->plugin_count > 0u && g_selected_idx == idx) ? 1 : 0;
             render_launcher_app_icon(target, slot, idx);
             draw_text_aa_ellipsis(target, ix + 32, iy + 76, 132,
                                   plugins[idx].display_name,
-                                  is_pressed ? COLOR_CYAN : COLOR_WHITE, FXF_SIZE_SMALL);
+                                  (is_pressed || is_selected) ? COLOR_CYAN : COLOR_WHITE, FXF_SIZE_SMALL);
+            if (is_selected != 0)
+                sh_fill_rrect_aa(target, ix + 16, iy + 96, 32, 3, 1,
+                                 is_pressed ? COLOR_WHITE : COLOR_CYAN, 255u);
         }
     }
 
@@ -1830,9 +2004,11 @@ static void render_and_present_launcher_icon(uint32_t idx)
             continue;
         int32_t ix = 0, iy = 0;
         icon_rect_for_slot(slot, &ix, &iy);
-        (void)ix;
+        fill_desktop_bg_rect(OFFSCREEN_B0_ADDR, ix - ICON_SLOT_DIRTY_TOP_PAD,
+                             iy - ICON_SLOT_DIRTY_TOP_PAD, 80, ICON_SLOT_DIRTY_HEIGHT);
         render_launcher_app_icon(OFFSCREEN_B0_ADDR, slot, idx);
-        g_shost->present_buffer_ex(OFFSCREEN_B0_ADDR, (uint32_t)iy,
+        g_shost->present_buffer_ex(OFFSCREEN_B0_ADDR,
+                                   (uint32_t)(iy - ICON_SLOT_DIRTY_TOP_PAD),
                                    ICON_SLOT_DIRTY_HEIGHT, 1u);
         uint32_t dt = g_shost->pmccntr_read() - t0;
         if (dt > 0u) {
@@ -1867,8 +2043,20 @@ static void draw_about_line(uint32_t fb, const char *text, uint32_t *y, uint16_t
     while (*p != 0u && *p != '\n') {
         uint32_t bytes = (*p < 0x80u) ? 1u : ((*p & 0xE0u) == 0xC0u) ? 2u :
                          ((*p & 0xF0u) == 0xE0u) ? 3u : ((*p & 0xF8u) == 0xF0u) ? 4u : 1u;
-        if (n + bytes >= sizeof(row))
-            bytes = 1u;
+        uint32_t avail = 1u;
+        while (avail < bytes && p[avail] != 0u && p[avail] != '\n')
+            ++avail;
+        bytes = avail;
+        if (n + bytes >= sizeof(row)) {
+            if (n != 0u) {
+                row[n] = '\0';
+                sh_draw_text_aa(fb, 36, (int32_t)*y, row, color, FXF_SIZE_SMALL);
+                *y += 21u;
+                n = 0u;
+            }
+            if (bytes >= sizeof(row))
+                bytes = 1u;
+        }
         for (uint32_t i = 0u; i < bytes; ++i)
             row[n + i] = (char)p[i];
         row[n + bytes] = '\0';
@@ -1931,7 +2119,7 @@ void draw_about_screen(uint32_t page)
                 uint32_t used = n;
                 if (line_no == 1u) {
                     append_char(line, &used, ' ');
-                    append_text(line, &used, "FSX v3.1.0");
+                    append_text(line, &used, "FSX v3.1.2");
                 } else if (line_no == 2u) {
                     append_char(line, &used, ' ');
                     append_text(line, &used, FSX_BUILD_DATE);
@@ -1990,13 +2178,23 @@ static void run_about_application(void)
     int32_t touch_start_y = 0, touch_last_y = 0;
     uint32_t touch_active = 0u;
     *g_shost->back_pending = 0u;
+    launcher_enter_desktop_input();
     draw_about_screen(page);
     for (;;) {
         if (*g_shost->back_pending != 0u) {
             *g_shost->back_pending = 0u;
             return;
         }
-        int32_t delta = g_shost->poll_encoder(FSX_ENC_FUNC);
+        if (g_shost->legacy_api && g_shost->legacy_api->pop_key_event) {
+            uint16_t kcode = 0u;
+            uint8_t ksub = 0u;
+            while (g_shost->legacy_api->pop_key_event(&kcode, &ksub) != 0u) {
+                if (kcode == KEY_SUB_DIAL && ksub == FSX_KEY_PRESS)
+                    return;
+            }
+        }
+        int32_t delta = g_shost->poll_encoder(FSX_ENC_FUNC) +
+                        g_shost->poll_encoder(FSX_ENC_SUB_DIAL);
         if (delta != 0) {
             int32_t next = (int32_t)page + delta;
             if (next < 0) next = 0;
@@ -2066,10 +2264,12 @@ static void finish_launcher_release(int32_t rx, int32_t ry)
     } else if (g_shost->fsx->down_btn == 0u && g_shost->fsx->down_slot >= 0 &&
                hit_test_grid(rx, ry) == g_shost->fsx->down_slot) {
         int32_t item = launcher_slot_item(g_shost->fsx->cur_page, (uint32_t)g_shost->fsx->down_slot);
-        if (item == -2)
+        if (item == -2) {
             g_shost->fsx->launch_idx = FSX_LAUNCH_ABOUT;
-        else if (item >= 0)
+        } else if (item >= 0) {
+            g_selected_idx = (uint32_t)item;
             g_shost->fsx->launch_idx = (uint32_t)item + 1u;
+        }
     }
     g_shost->fsx->pressed_slot = -1;
     g_shost->fsx->down_slot = -1;
@@ -2089,8 +2289,9 @@ static uint32_t handle_launcher_touch(void)
             redraw = 1u;
     } else if (raw == 3u) {
         if (g_shost->fsx->touch_down == 0u) {
+            int32_t prev_p = g_shost->fsx->pressed_slot;
             start_launcher_press(tx, ty);
-            if (g_shost->fsx->pressed_slot >= 0)
+            if (g_shost->fsx->pressed_slot >= 0 || prev_p >= 0)
                 redraw = 1u;
         } else {
             g_shost->fsx->last_x = tx;
@@ -2236,12 +2437,13 @@ static uint32_t ensure_capture_dir(void)
 
 static void composite_row_rgb888(
     const volatile uint16_t *gr0, const volatile uint16_t *gr1, const volatile uint16_t *gr2,
-    uint32_t y, uint8_t *out, uint32_t bgr_order)
+    uint32_t y, uint32_t x_start, uint32_t pixel_count,
+    uint8_t *out, uint32_t bgr_order)
 {
     uint32_t base = y * DISPLAY_W;
     uint32_t single = *g_shost->single_layer;
-    for (uint32_t x = 0u; x < DISPLAY_W; ++x) {
-        uint32_t idx = base + x;
+    for (uint32_t x = 0u; x < pixel_count; ++x) {
+        uint32_t idx = base + x_start + x;
         uint16_t px;
         if (single != 0u) {
             px = gr2[idx];
@@ -2274,7 +2476,6 @@ static uint32_t write_bmp_capture(
     void *fp, const volatile uint16_t *gr0, const volatile uint16_t *gr1, const volatile uint16_t *gr2)
 {
     uint8_t hdr[54];
-    uint8_t row[DISPLAY_W * 3u];
     for (uint32_t i = 0u; i < 54u; ++i)
         hdr[i] = 0u;
     hdr[0] = 'B';
@@ -2290,11 +2491,19 @@ static uint32_t write_bmp_capture(
     if (CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
             hdr, 1u, 54u, fp) != 54u)
         return 0u;
+    uint8_t row_chunk[800];
+    const uint32_t chunk_pixels = (uint32_t)sizeof(row_chunk) / 3u;
     for (int32_t y = (int32_t)DISPLAY_H - 1; y >= 0; --y) {
-        composite_row_rgb888(gr0, gr1, gr2, (uint32_t)y, row, 1u);
-        if (CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
-                row, 1u, DISPLAY_W * 3u, fp) != DISPLAY_W * 3u)
-            return 0u;
+        for (uint32_t x = 0u; x < DISPLAY_W; x += chunk_pixels) {
+            uint32_t pixels = DISPLAY_W - x;
+            if (pixels > chunk_pixels)
+                pixels = chunk_pixels;
+            uint32_t bytes = pixels * 3u;
+            composite_row_rgb888(gr0, gr1, gr2, (uint32_t)y, x, pixels, row_chunk, 1u);
+            if (CALL(uint32_t (*)(const void *, uint32_t, uint32_t, void *), FAT_FWRITE)(
+                    row_chunk, 1u, bytes, fp) != bytes)
+                return 0u;
+        }
     }
     return 1u;
 }
@@ -2318,9 +2527,19 @@ void handle_pending_capture(void)
         show_capture_toast(ui_text(FSX_UI_CAPTURE_SD_MISSING), COLOR_RED);
         return;
     }
-    if (ensure_capture_dir() == 0u) {
-        show_capture_toast(ui_text(FSX_UI_CAPTURE_DIRECTORY), COLOR_RED);
+    if (fsx_v3_font_lock() != 0)
         return;
+    /* Suspend FONT.FXF so BMP capture can open a FAT FD even when an app holds 1 file. */
+    if (fsx_v3_font_file_is_open_locked() != 0u)
+        (void)fsx_v3_font_suspend_file_locked();
+
+    const char *toast_msg = 0;
+    uint16_t toast_bg = COLOR_RED;
+    char toast_ok[32];
+
+    if (ensure_capture_dir() == 0u) {
+        toast_msg = ui_text(FSX_UI_CAPTURE_DIRECTORY);
+        goto done_unlock;
     }
 
     {
@@ -2341,8 +2560,8 @@ void handle_pending_capture(void)
     if (*g_shost->capture_next_id == 0u) {
         void *dp = CALL(void *(*)(const char *), FAT_OPENDIR)(cap_dir_path);
         if (!dp) {
-            show_capture_toast(ui_text(FSX_UI_CAPTURE_SCAN), COLOR_RED);
-            return;
+            toast_msg = ui_text(FSX_UI_CAPTURE_SCAN);
+            goto done_unlock;
         }
         uint32_t max_id = 0u;
         for (;;) {
@@ -2364,8 +2583,15 @@ void handle_pending_capture(void)
         *g_shost->capture_next_id = max_id + 1u;
     }
     if (*g_shost->capture_next_id > 99999u) {
-        show_capture_toast(ui_text(FSX_UI_CAPTURE_FULL), COLOR_RED);
-        return;
+        toast_msg = ui_text(FSX_UI_CAPTURE_FULL);
+        goto done_unlock;
+    }
+
+    /* Restore any active toast overlay before reading the framebuffer so consecutive
+     * screenshots never bake the previous capture toast into the new BMP. */
+    if (*g_shost->capture_toast_saved != 0u) {
+        clear_capture_toast();
+        *g_shost->capture_toast_ticks = 0u;
     }
 
     const volatile uint16_t *gr0 = (const volatile uint16_t *)(uintptr_t)FB2_ADDR;
@@ -2397,32 +2623,41 @@ void handle_pending_capture(void)
 
     void *fp = CALL(void *(*)(const char *, const char *), FAT_FOPEN)(full_path, fopen_wb);
     if (!fp) {
-        show_capture_toast(ui_text(FSX_UI_CAPTURE_OPEN), COLOR_RED);
-        return;
+        toast_msg = ui_text(FSX_UI_CAPTURE_OPEN);
+        goto done_unlock;
     }
     uint32_t ok = write_bmp_capture(fp, gr0, gr1, gr2);
     int32_t crc_close = CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
     if (ok == 0u || crc_close != 0) {
-        show_capture_toast(ui_text(FSX_UI_CAPTURE_WRITE), COLOR_RED);
-        return;
+        toast_msg = ui_text(FSX_UI_CAPTURE_WRITE);
+        goto done_unlock;
     }
 
     *g_shost->capture_next_id = id + 1u;
     ++g_shost->fsx->capture_count;
-    char toast[32];
-    uint32_t tn = 0u;
-    const char *pfx = ui_text(FSX_UI_CAPTURED_PREFIX);
-    for (uint32_t i = 0u; pfx[i] != '\0'; ++i)
-        toast[tn++] = pfx[i];
-    for (uint32_t i = 0u; i < 8u; ++i)
-        toast[tn++] = fname[i];
-    toast[tn] = '\0';
-    show_capture_toast(toast, 0x04E9u);
+    {
+        uint32_t tn = 0u;
+        const char *pfx = ui_text(FSX_UI_CAPTURED_PREFIX);
+        for (uint32_t i = 0u; pfx[i] != '\0' && tn + 9u < sizeof(toast_ok); ++i)
+            toast_ok[tn++] = pfx[i];
+        for (uint32_t i = 0u; i < 8u && tn + 1u < sizeof(toast_ok); ++i)
+            toast_ok[tn++] = fname[i];
+        toast_ok[tn] = '\0';
+        toast_msg = toast_ok;
+        toast_bg = 0x04E9u;
+    }
+
+done_unlock:
+    fsx_v3_font_unlock();
+    if (toast_msg)
+        show_capture_toast(toast_msg, toast_bg);
 }
 
 static void fsx_desktop_loop(void) __attribute__((noreturn));
 static void fsx_desktop_loop(void)
 {
+    launcher_sync_selection(0u);
+    launcher_enter_desktop_input();
     g_shost->fsx->last_radio_sig = radio_state_sig();
     g_shost->fsx->last_powon_sig =
         ((uint32_t)(*(const volatile uint8_t *)(uintptr_t)POWON_STATE) << 16) ^ *g_shost->pwr_events;
@@ -2449,6 +2684,31 @@ static void fsx_desktop_loop(void)
 
         uint16_t key_dummy = 0u;
         (void)g_shost->poll_keys(&key_dummy);
+
+        int32_t sub_delta = g_shost->poll_encoder(FSX_ENC_SUB_DIAL);
+        uint32_t pcount = g_shost->fsx->plugin_count;
+        if (sub_delta != 0 && pcount > 0u) {
+            uint32_t prev_idx = (g_selected_idx < pcount) ? g_selected_idx : 0u;
+            uint32_t prev_page = g_shost->fsx->cur_page;
+            uint32_t mag = (sub_delta < 0) ? (uint32_t)(0u - (uint32_t)sub_delta) : (uint32_t)sub_delta;
+            uint32_t q = sh_u32_div(mag, pcount);
+            uint32_t rem = mag - q * pcount;
+            uint32_t next_idx;
+            if (sub_delta < 0) {
+                next_idx = (prev_idx >= rem) ? (prev_idx - rem) : (prev_idx + pcount - rem);
+            } else {
+                uint32_t sum = prev_idx + rem;
+                next_idx = (sum >= pcount) ? (sum - pcount) : sum;
+            }
+            uint32_t next_page = page_for_app_index(next_idx);
+            if (next_idx != g_selected_idx || next_page != prev_page) {
+                g_selected_idx = next_idx;
+                g_shost->fsx->cur_page = next_page;
+                launcher_beep(FSX_V3_BEEP_CLICK, 0u);
+                redraw = 1u;
+            }
+        }
+
         int32_t page_delta = g_shost->poll_encoder(FSX_ENC_FUNC);
         if (page_delta != 0 && g_shost->fsx->num_pages > 1u) {
             int32_t next_page = (int32_t)g_shost->fsx->cur_page + page_delta;
@@ -2458,9 +2718,31 @@ static void fsx_desktop_loop(void)
                 next_page = (int32_t)g_shost->fsx->num_pages - 1;
             if ((uint32_t)next_page != g_shost->fsx->cur_page) {
                 g_shost->fsx->cur_page = (uint32_t)next_page;
+                launcher_sync_selection(1u);
                 redraw = 1u;
             }
         }
+
+        if (g_shost->legacy_api && g_shost->legacy_api->pop_key_event) {
+            uint16_t kcode = 0u;
+            uint8_t ksub = 0u;
+            while (g_shost->legacy_api->pop_key_event(&kcode, &ksub) != 0u) {
+                if (kcode == KEY_SUB_DIAL) {
+                    if (ksub == FSX_KEY_PRESS && g_sub_dial_held == 0u) {
+                        g_sub_dial_held = 1u;
+                        if (g_shost->fsx->launch_idx == 0u &&
+                            g_selected_idx < g_shost->fsx->plugin_count &&
+                            plugins[g_selected_idx].valid != 0u) {
+                            launcher_beep(FSX_V3_BEEP_CONFIRM, 1u);
+                            g_shost->fsx->launch_idx = g_selected_idx + 1u;
+                        }
+                    } else if (ksub == FSX_KEY_RELEASE) {
+                        g_sub_dial_held = 0u;
+                    }
+                }
+            }
+        }
+
         if (handle_launcher_touch() != 0u)
             redraw = 1u;
 
@@ -2477,12 +2759,14 @@ static void fsx_desktop_loop(void)
         if (g_shost->fsx->return_radio_requested != 0u) {
             g_shost->fsx->return_radio_requested = 0u;
             if (g_shost->fsx->swap_ready != 0u) {
+                *g_shost->enc_claim_mask = 0u;
                 icon_prefetch_cancel();
                 g_shost->swap_restore_and_return_to_root(0u);
             }
         }
 
         if (g_shost->fsx->exit_requested != 0u) {
+            *g_shost->enc_claim_mask = 0u;
             icon_prefetch_cancel();
             g_shost->render_exit_and_shutdown();
         }
@@ -2502,10 +2786,12 @@ static void fsx_desktop_loop(void)
             if (launch == FSX_LAUNCH_ABOUT) {
                 run_about_application();
             } else {
+                *g_shost->enc_claim_mask = 0u;
                 launch_plugin_with_anim(launch - 1u);
             }
             g_shost->fsx->gr1_synced = 0u;
             g_shost->drain_initial_touch();
+            launcher_enter_desktop_input();
             redraw = 1u;
         }
 
@@ -2569,7 +2855,11 @@ static void desktop_reenter_on_b1_stack(void *unused)
         g_shost->tx_ops->force_stop_all();
     finish_plugin_exit_recover();
     g_shost->fsx->gr1_synced = 0u;
-    animate_launch_zoom(g_shost->fsx->last_launch_idx, 1u);
+    if (g_shost->fsx->last_launch_idx < g_shost->fsx->plugin_count) {
+        g_selected_idx = g_shost->fsx->last_launch_idx;
+        launcher_sync_selection(0u);
+        animate_launch_zoom(g_shost->fsx->last_launch_idx, 1u);
+    }
     set_status(ui_text(FSX_UI_PLUGIN_RETURNED));
     g_shost->drain_initial_touch();
     fsx_desktop_loop();
@@ -2590,6 +2880,7 @@ static fsx_shell_service_t g_shell_service = {
     .draw_utf8 = sh_draw_utf8,
     .draw_text_aa = sh_draw_text_aa,
     .measure_text_aa = sh_measure_text_aa,
+    .cancel_io = icon_prefetch_cancel,
 };
 
 __attribute__((section(".text.shell_service_get")))

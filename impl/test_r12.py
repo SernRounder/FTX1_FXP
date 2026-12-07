@@ -18,7 +18,7 @@ from test_fsx_r9 import (  # noqa: E402
     B0_SIZE, B0_START, B1_SIZE, B1_START,
     ENC_E1_BUILD, ENC_SEND_SITE, FAT_MOUNT_FLAGS,
     FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR, FB_BYTES,
-    FSX_STACK_TOP, GR1_SHADOW_PTR, GR2_SHADOW_PTR,
+    FSX_ELF, FSX_STACK_TOP, GR1_SHADOW_PTR, GR2_SHADOW_PTR, Elf32,
     PNG_DIR, ROOT_SITE, SD_APP, SENTINEL_RET, SNAPSHOT, STOCK_RTC_GET, cached_file_bytes,
     R9Machine, save_rgb565_png,
 )
@@ -145,17 +145,23 @@ class FsxR12Tests(unittest.TestCase):
         gc.collect()
 
     def _call_div(self, m: R9Machine, sym: str, a: int, b: int) -> tuple[int, int]:
+        sym_addr = m.syms.get(sym, m.mod_syms.get(sym))
+        if sym_addr is None:
+            raise KeyError(sym)
         m.mu.reg_write(UC_ARM_REG_CPSR, 0x3F)
         m.mu.reg_write(UC_ARM_REG_SP, FSX_STACK_TOP)
         m.mu.reg_write(UC_ARM_REG_LR, SENTINEL_RET | 1)
         m.mu.reg_write(UC_ARM_REG_R0, a & 0xFFFFFFFF)
         m.mu.reg_write(UC_ARM_REG_R1, b & 0xFFFFFFFF)
-        m.mu.emu_start(m.syms[sym], SENTINEL_RET, count=100_000)
+        m.mu.emu_start(sym_addr, SENTINEL_RET, count=100_000)
         self.assertEqual(m.mu.reg_read(UC_ARM_REG_PC), SENTINEL_RET)
         return m.mu.reg_read(UC_ARM_REG_R0), m.mu.reg_read(UC_ARM_REG_R1)
 
     def test_01_r12_thumb_aeabi_div_shims_edge_cases(self) -> None:
         m = R9Machine()
+        module = Elf32(FSX_ELF.with_name("fsx_v3_module.elf"))
+        module_addr, module_image = module.section(".v3_image")
+        m.mu.mem_write(module_addr, module_image)
         for a, b, q_exp, r_exp in (
             (0, 10, 0, 0),
             (100, 0, 0, 0),
