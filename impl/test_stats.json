@@ -1,24 +1,25 @@
 {
+  "version": 1,
   "cases": {
     "audit_r9.py": {
-      "peak_rss_kb": 597644,
-      "test_s": 18.892303853994235
+      "peak_rss_kb": 598104,
+      "test_s": 9.446806091000326
     },
     "test_3d_apps.Test3DApps.test_01_build_headers_vfp_and_security_scan": {
       "peak_rss_kb": 61956,
       "test_s": 0.007250800001202151
     },
     "test_3d_apps.Test3DApps.test_01_cube3d_v3_package_integrity": {
-      "peak_rss_kb": 57640,
-      "test_s": 0.0002583059249445796
+      "test_s": 0.00027066096663475037,
+      "peak_rss_kb": 58560
     },
     "test_3d_apps.Test3DApps.test_02_cube3d_render_modes_encoder_soak_exit_and_fb_write_guard": {
-      "peak_rss_kb": 102092,
-      "test_s": 112.81451690092217
+      "test_s": 130.80387494596653,
+      "peak_rss_kb": 103164
     },
     "test_3d_apps.Test3DApps.test_03_cube3d_launch_animation_has_no_glyph_boxes": {
-      "peak_rss_kb": 103004,
-      "test_s": 93.13833876699209
+      "test_s": 95.81011427997146,
+      "peak_rss_kb": 104072
     },
     "test_3d_apps.Test3DApps.test_03_cube3d_launch_animation_loads_glyphs_without_hex_boxes": {
       "peak_rss_kb": 99912,
@@ -29,8 +30,8 @@
       "test_s": 9.086600039154291e-05
     },
     "test_3d_apps.Test3DApps.test_04_cube3d_warm_frames_have_zero_font_io_and_match_r13b_budget": {
-      "peak_rss_kb": 108512,
-      "test_s": 489.94268760608975
+      "test_s": 594.181044884026,
+      "peak_rss_kb": 113500
     },
     "test_3d_apps.Test3DApps.test_04_globe3d_invalid_rtc_fallback_and_qth_sd_rw": {
       "peak_rss_kb": 62096,
@@ -41,112 +42,116 @@
       "test_s": 372.35190252997563
     },
     "test_3d_apps.Test3DApps.test_05_demo3_presents_within_one_framebuffer": {
-      "peak_rss_kb": 101168,
-      "test_s": 106.26109740906395
+      "test_s": 123.07415074005257,
+      "peak_rss_kb": 102312
     },
     "test_3d_apps.Test3DApps.test_05_globe3d_missing_qth_entry_stage_trace_and_rtc_bypass": {
       "peak_rss_kb": 61972,
       "test_s": 0.00012867499026469886
     },
     "test_3d_apps.Test3DApps.test_05_probe_presents_within_one_framebuffer": {
-      "peak_rss_kb": 101316,
-      "test_s": 99.72568932501599
+      "test_s": 116.44489366502967,
+      "peak_rss_kb": 102260
     },
     "test_audiocap.TestAudiocap.test_01_fxa_package_footprint_and_vfp": {
-      "peak_rss_kb": 62380,
-      "test_s": 0.0037307600723579526
+      "test_s": 0.006699385936371982,
+      "peak_rss_kb": 63448
     },
     "test_audiocap.TestAudiocap.test_02_production_package_uses_fxv3_runtime": {
-      "peak_rss_kb": 123152,
-      "test_s": 192.3379023600137
+      "test_s": 199.8507988260826,
+      "peak_rss_kb": 120032
     },
     "test_audiocap.TestAudiocap.test_02_r9_full_integration_capture_wav_render_and_disarm": {
       "peak_rss_kb": 94524,
       "test_s": 64.63743478799006
     },
     "test_audiocap.TestAudiocap.test_03_standalone_abi_v4_auto_stop_5s_and_wav_save": {
-      "peak_rss_kb": 75460,
-      "test_s": 4.485714480979368
+      "test_s": 4.9393072499660775,
+      "peak_rss_kb": 74808
     },
     "test_audiocap.TestAudiocap.test_04_fm_and_data_fm_mode_tagged_wav_txt": {
-      "peak_rss_kb": 75484,
-      "test_s": 1.0879583209753036
+      "test_s": 1.1619609979679808,
+      "peak_rss_kb": 75428
     },
     "test_audiocap.TestAudiocap.test_05_exit_reboot_while_armed_and_gr2_fallback_and_unmounted_sd": {
-      "peak_rss_kb": 74080,
-      "test_s": 0.37321198696736246
+      "test_s": 0.2928654219722375,
+      "peak_rss_kb": 74696
     },
     "test_audiocap.TestAudiocap.test_06_signature_policy_negative_scan": {
-      "peak_rss_kb": 62272,
-      "test_s": 3.614341792068444
+      "test_s": 3.4290823690826073,
+      "peak_rss_kb": 63316
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_A2_path_normalization_and_ui_write": {
-      "peak_rss_kb": 92624,
-      "test_s": 77.69121270393953
+      "test_s": 82.44514035491738,
+      "peak_rss_kb": 97484
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_A8_audio_null_and_overflow_are_rejected": {
-      "peak_rss_kb": 110744,
-      "test_s": 98.82676083303522
+      "test_s": 104.02587870403659,
+      "peak_rss_kb": 111948
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_F5_sd_pull_io_errors": {
-      "peak_rss_kb": 113376,
-      "test_s": 118.0352488970384
+      "test_s": 153.07063409499824,
+      "peak_rss_kb": 111864
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_M5_fb2_excludes_audio_dma_region": {
-      "peak_rss_kb": 94016,
-      "test_s": 29.034480086993426
+      "test_s": 27.46154199098237,
+      "peak_rss_kb": 95256
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_M7_restore_stack_guard_zone": {
-      "peak_rss_kb": 105224,
-      "test_s": 54.72592274204362
+      "test_s": 52.33377061202191,
+      "peak_rss_kb": 106432
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_P1_launch_magic_rejection_is_logged": {
-      "peak_rss_kb": 144476,
-      "test_s": 101.67862918693572
+      "test_s": 113.05287790391594,
+      "peak_rss_kb": 140420
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths": {
-      "peak_rss_kb": 142884,
-      "test_s": 260.4363412800012
+      "test_s": 301.5988568139728,
+      "peak_rss_kb": 145080
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_hard_hang_reboots": {
-      "peak_rss_kb": 134076,
-      "test_s": 105.8774648560211
+      "test_s": 151.2661514079664,
+      "peak_rss_kb": 135336
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v312": {
-      "peak_rss_kb": 88612,
-      "test_s": 0.37029554205946624
+      "peak_rss_kb": 86424,
+      "test_s": 0.853537663933821
+    },
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v314": {
+      "test_s": 0.43796005100011826,
+      "peak_rss_kb": 89364
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_V5_fsx_log_format_path_and_rotation": {
-      "peak_rss_kb": 94320,
-      "test_s": 75.73892111994792
+      "test_s": 74.5318670370616,
+      "peak_rss_kb": 99484
     },
     "test_batch1_regressions.Batch1RegressionTests.test_contract_V5_reproducible_build_identity": {
-      "peak_rss_kb": 30352,
-      "test_s": 104.17812352499459
+      "test_s": 106.20072817103937,
+      "peak_rss_kb": 31208
     },
     "test_contract_probes.ContractProbeTests.test_contract_F1_sd_removed_during_app_returns_to_desktop": {
-      "peak_rss_kb": 96196,
-      "test_s": 74.39403584704269
+      "test_s": 76.93727906607091,
+      "peak_rss_kb": 97280
     },
     "test_contract_probes.ContractProbeTests.test_contract_R2_four_task_capacity_and_reuse_after_exit": {
-      "peak_rss_kb": 96244,
-      "test_s": 63.84976185299456
+      "test_s": 78.57487740099896,
+      "peak_rss_kb": 97308
     },
     "test_contract_probes.ContractProbeTests.test_contract_R3_pool_exhaustion_returns_null_and_recovers_on_exit": {
       "peak_rss_kb": 87460,
       "test_s": 66.25366051401943
     },
     "test_contract_probes.ContractProbeTests.test_contract_R4_lease_release_invalidates_token": {
-      "peak_rss_kb": 92556,
-      "test_s": 73.68155697698239
+      "test_s": 76.18271840596572,
+      "peak_rss_kb": 97400
     },
     "test_contract_probes.ContractProbeTests.test_contract_R5_pool_exhaustion_returns_null_and_recovers_on_exit": {
-      "peak_rss_kb": 113152,
-      "test_s": 145.51862907793839
+      "test_s": 155.6635372560704,
+      "peak_rss_kb": 111680
     },
     "test_dmrdiag.DMRDiagTests.test_01_dmrdiag_v3_metadata_and_payload_checks": {
-      "peak_rss_kb": 59472,
-      "test_s": 0.0002766429679468274
+      "test_s": 0.002161056036129594,
+      "peak_rss_kb": 60684
     },
     "test_dmrdiag.DMRDiagTests.test_01_fxa_metadata_footprint_and_security_scans": {
       "peak_rss_kb": 90204,
@@ -157,28 +162,28 @@
       "test_s": 98.27433340699645
     },
     "test_dmrdiag.DMRDiagTests.test_02_desktop_launch_render_back_and_nor_safety": {
-      "peak_rss_kb": 104548,
-      "test_s": 85.88117027992848
+      "test_s": 45.654491575900465,
+      "peak_rss_kb": 112456
     },
     "test_dmrdiag.DMRDiagTests.test_03_v16_equivalence_three_measured_logs_and_structural_negatives": {
       "peak_rss_kb": 172348,
       "test_s": 167.16069244398386
     },
     "test_dmrdiag.DMRDiagTests.test_03_v16_sample_equivalence_and_structural_negative_logs": {
-      "peak_rss_kb": 103192,
-      "test_s": 132.8190122549422
+      "test_s": 136.61984515702352,
+      "peak_rss_kb": 104216
     },
     "test_dmrdiag.DMRDiagTests.test_04_samples_e2e_single_all_positive_and_dup_blocking": {
       "peak_rss_kb": 121732,
       "test_s": 110.29983750800602
     },
     "test_dmrdiag.DMRDiagTests.test_04_single_and_positive_batch_samples_write_verified_outputs": {
-      "peak_rss_kb": 103184,
-      "test_s": 123.75403194501996
+      "test_s": 137.70366810599808,
+      "peak_rss_kb": 104256
     },
     "test_dmrdiag.DMRDiagTests.test_05_pagination_encoder_and_func_navigation_remain_live": {
-      "peak_rss_kb": 103032,
-      "test_s": 89.967218704056
+      "test_s": 110.82563039800152,
+      "peak_rss_kb": 104020
     },
     "test_dmrdiag.DMRDiagTests.test_05_pagination_encoder_navigation_and_func_key": {
       "peak_rss_kb": 88800,
@@ -189,80 +194,80 @@
       "test_s": 77.56512344998191
     },
     "test_dmrdiag.DMRDiagTests.test_06_missing_sd_and_corrupt_request_fail_safely": {
-      "peak_rss_kb": 122104,
-      "test_s": 181.81840983603615
+      "test_s": 182.75081281003077,
+      "peak_rss_kb": 122340
     },
     "test_dmrdiag.DMRDiagTests.test_07_fault_mid_batch_sd_pull_and_safe_retry": {
       "peak_rss_kb": 89112,
       "test_s": 90.09533342800569
     },
     "test_dmrdiag.DMRDiagTests.test_07_mid_batch_sd_removal_and_retry_keeps_desktop_live": {
-      "peak_rss_kb": 108968,
-      "test_s": 122.512649188051
+      "test_s": 180.9496246780036,
+      "peak_rss_kb": 104364
     },
     "test_dmrdiag.DMRDiagTests.test_08_fault_io_short_write_fopen_fclose_and_readback_mismatch": {
       "peak_rss_kb": 174688,
       "test_s": 301.50308694000705
     },
     "test_dmrdiag.DMRDiagTests.test_08_write_open_close_and_readback_faults_release_handles": {
-      "peak_rss_kb": 103068,
-      "test_s": 139.93721946899313
+      "test_s": 140.7354251119541,
+      "peak_rss_kb": 104216
     },
     "test_dmrdiag.DMRDiagTests.test_09_mid_batch_user_cancel_hold_safety_and_retry": {
       "peak_rss_kb": 88756,
       "test_s": 67.5766517300217
     },
     "test_dmrdiag.DMRDiagTests.test_09_user_cancel_during_batch_is_safe_and_retryable": {
-      "peak_rss_kb": 103164,
-      "test_s": 126.78141940198839
+      "test_s": 150.32955303695053,
+      "peak_rss_kb": 104332
     },
     "test_dmrdiag.DMRDiagTests.test_10_expected_error_codes_and_v1_code_compatibility": {
-      "peak_rss_kb": 103100,
-      "test_s": 118.17329213605262
+      "test_s": 142.13178716995753,
+      "peak_rss_kb": 104356
     },
     "test_dmrdiag.DMRDiagTests.test_10_expected_error_r10_range_and_code1_compatibility": {
       "peak_rss_kb": 108496,
       "test_s": 74.5547173639934
     },
     "test_dmrdiag.DMRDiagTests.test_11_device_fixture_and_fixed_sample_are_consumed_by_v3_app": {
-      "peak_rss_kb": 103192,
-      "test_s": 124.0904926660005
+      "test_s": 141.39600952493493,
+      "peak_rss_kb": 104292
     },
     "test_dmrdiag.DMRDiagTests.test_11_real_device_fixture_reproduces_legacy_and_accepts_fixed": {
       "peak_rss_kb": 125244,
       "test_s": 93.53772169401054
     },
     "test_font_runtime.FontFormatTests.test_about_source_character_without_any_cmap_glyph_fails_build": {
-      "peak_rss_kb": 96876,
-      "test_s": 0.2892746599391103
+      "test_s": 0.3336798850214109,
+      "peak_rss_kb": 97968
     },
     "test_font_runtime.FontFormatTests.test_default_charset_has_gb2312_and_technical_symbols": {
-      "peak_rss_kb": 55056,
-      "test_s": 0.014439655002206564
+      "test_s": 0.0287256829906255,
+      "peak_rss_kb": 56760
     },
     "test_font_runtime.FontFormatTests.test_default_letters_and_technical_symbols_render_real_cmap_glyphs": {
-      "peak_rss_kb": 100360,
-      "test_s": 0.8983341950224712
+      "test_s": 0.8862527000019327,
+      "peak_rss_kb": 101984
     },
     "test_font_runtime.FontFormatTests.test_gbk_gb18030_and_character_file_modes": {
-      "peak_rss_kb": 62036,
-      "test_s": 0.19469853001646698
+      "test_s": 0.1649869130924344,
+      "peak_rss_kb": 63148
     },
     "test_font_runtime.FontFormatTests.test_header_crc_truncation_and_index_bounds_are_rejected": {
-      "peak_rss_kb": 54948,
-      "test_s": 0.00909789593424648
+      "test_s": 0.009523891028948128,
+      "peak_rss_kb": 56040
     },
     "test_font_runtime.FontRuntimeTests.test_app_supplement_mount_lookup_and_unmount": {
-      "peak_rss_kb": 128920,
-      "test_s": 27.15370485302992
+      "test_s": 30.313955037039705,
+      "peak_rss_kb": 130140
     },
     "test_font_runtime.FontRuntimeTests.test_cache_hit_eviction_and_io_gate": {
-      "peak_rss_kb": 98836,
-      "test_s": 65.88960484601557
+      "test_s": 65.86307064897846,
+      "peak_rss_kb": 100172
     },
     "test_font_runtime.FontRuntimeTests.test_every_platform_and_plugin_codepoint_has_runtime_glyphs": {
-      "peak_rss_kb": 107080,
-      "test_s": 264.1821199039696
+      "test_s": 255.79385907493997,
+      "peak_rss_kb": 110436
     },
     "test_font_runtime.FontRuntimeTests.test_every_platform_and_plugin_string_renders_at_both_sizes": {
       "peak_rss_kb": 107692,
@@ -273,572 +278,600 @@
       "test_s": 11.206837869991432
     },
     "test_font_runtime.FontRuntimeTests.test_missing_or_invalid_system_font_skips_unknown_and_real_missing_glyph_gets_box": {
-      "peak_rss_kb": 148372,
-      "test_s": 41.26247440604493
+      "test_s": 47.01381640799809,
+      "peak_rss_kb": 150908
     },
     "test_font_runtime.FontRuntimeTests.test_platform_strings_render_group_0_at_both_sizes": {
-      "peak_rss_kb": 108400,
-      "test_s": 306.7470090610441
+      "test_s": 321.9235258749686,
+      "peak_rss_kb": 111912
     },
     "test_font_runtime.FontRuntimeTests.test_platform_strings_render_group_1_at_both_sizes": {
-      "peak_rss_kb": 108160,
-      "test_s": 304.3880610249471
+      "test_s": 293.33062068303116,
+      "peak_rss_kb": 111656
     },
     "test_font_runtime.FontRuntimeTests.test_platform_strings_render_group_2_at_both_sizes": {
-      "peak_rss_kb": 107916,
-      "test_s": 278.13958793494385
+      "test_s": 316.3926052741008,
+      "peak_rss_kb": 111544
     },
     "test_font_runtime.FontRuntimeTests.test_platform_strings_render_group_3_at_both_sizes": {
-      "peak_rss_kb": 107868,
-      "test_s": 287.0543897730531
+      "test_s": 293.58377714199014,
+      "peak_rss_kb": 111680
     },
     "test_font_runtime.FontRuntimeTests.test_supplement_font_oversize_rejected_without_crash": {
-      "peak_rss_kb": 96928,
-      "test_s": 28.260614310973324
+      "test_s": 29.33009858697187,
+      "peak_rss_kb": 97912
     },
     "test_fsx_r9.FSXR9FullTests.test_01_r13_single_layer_desktop_disables_gr0_gr1_and_flips_gr2": {
-      "peak_rss_kb": 94124,
-      "test_s": 22.606059556012042
+      "test_s": 12.493917592917569,
+      "peak_rss_kb": 100324
     },
     "test_fsx_r9.FSXR9FullTests.test_02_r13_single_layer_selects_gr2_flm2_when_shadow_zero": {
-      "peak_rss_kb": 94092,
-      "test_s": 28.644415004062466
+      "test_s": 29.880908814026043,
+      "peak_rss_kb": 95196
     },
     "test_fsx_r9.FSXR9FullTests.test_03_r13_unidentified_gr2_uses_fb0_fallback_without_gr1_drawing": {
-      "peak_rss_kb": 94156,
-      "test_s": 28.76655367494095
+      "test_s": 30.58286799408961,
+      "peak_rss_kb": 95188
     },
     "test_fsx_r9.FSXR9FullTests.test_04_r4_stack_canary_and_high_water": {
-      "peak_rss_kb": 94164,
-      "test_s": 28.49802638706751
+      "test_s": 31.368846424040385,
+      "peak_rss_kb": 95236
     },
     "test_fsx_r9.FSXR9FullTests.test_05_r4_exit_button_calls_stock_shutdown_and_back_key_r12": {
-      "peak_rss_kb": 94076,
-      "test_s": 57.032571237999946
+      "test_s": 24.53710802597925,
+      "peak_rss_kb": 100132
     },
     "test_fsx_r9.FSXR9FullTests.test_06_r4_no_p12_0x604c9d00_stock_s4_and_exact_diff_vs_v2dev": {
-      "peak_rss_kb": 82696,
-      "test_s": 4.66442438296508
+      "test_s": 4.373854176956229,
+      "peak_rss_kb": 83832
     },
     "test_fsx_r9.FSXR9FullTests.test_07_r4_key_chain_wup_tsk_call_state": {
-      "peak_rss_kb": 72388,
-      "test_s": 1.2544812730047852
+      "test_s": 1.0544765889644623,
+      "peak_rss_kb": 71200
     },
     "test_fsx_r9.FSXR9FullTests.test_08_r4_sender_short_press_interleave_and_page_50": {
-      "peak_rss_kb": 81448,
-      "test_s": 1.4692058028886095
+      "test_s": 1.6079280539415777,
+      "peak_rss_kb": 82504
     },
     "test_fsx_r9.FSXR9FullTests.test_09_r4_active_sender_swallows_non_power_keys": {
-      "peak_rss_kb": 94128,
-      "test_s": 30.51949523400981
+      "test_s": 31.195105315069668,
+      "peak_rss_kb": 95384
     },
     "test_fsx_r9.FSXR9FullTests.test_10_r4_non_func_sender_exhaustively_equivalent_35x3x2": {
-      "peak_rss_kb": 100824,
-      "test_s": 2.461584675940685
+      "test_s": 2.6183904750505462,
+      "peak_rss_kb": 103228
     },
     "test_fsx_r9.FSXR9FullTests.test_11_r4_queue_overflow_flushes_and_returns_idle": {
-      "peak_rss_kb": 72448,
-      "test_s": 1.5736340449657291
+      "test_s": 1.3437412810744718,
+      "peak_rss_kb": 71268
     },
     "test_fsx_r9.FSXR9FullTests.test_12_r4_touch_gate_byte_equivalent_and_legacy_ee_ef_filter": {
-      "peak_rss_kb": 72384,
-      "test_s": 1.6021327379858121
+      "test_s": 1.7843250340083614,
+      "peak_rss_kb": 71160
     },
     "test_fsx_r9.FSXR9FullTests.test_13_r4_root_hook_without_request_preserves_original_call": {
-      "peak_rss_kb": 70132,
-      "test_s": 1.605140812927857
+      "test_s": 1.6830098769860342,
+      "peak_rss_kb": 71256
     },
     "test_fsx_r9.FSXR9FullTests.test_14_r4_root_sleep_return_replays_original_ldr_and_preserves_regs": {
-      "peak_rss_kb": 70100,
-      "test_s": 1.5861724859569222
+      "test_s": 0.3603230499429628,
+      "peak_rss_kb": 80008
     },
     "test_fsx_r9.FSXR9FullTests.test_15_r5_256_label_equivalence_vs_v17": {
-      "peak_rss_kb": 78380,
-      "test_s": 2.8222324709640816
+      "test_s": 3.1443969110259786,
+      "peak_rss_kb": 79576
     },
     "test_fsx_r9.FSXR9FullTests.test_16_r5_app_softkey_main_screen_intercept_and_non_main_passthrough": {
-      "peak_rss_kb": 71764,
-      "test_s": 1.479719705064781
+      "test_s": 1.7030315820593387,
+      "peak_rss_kb": 71288
     },
     "test_fsx_r9.FSXR9FullTests.test_17_r5_v1_demo_fxa_unmodified_compat_and_return": {
       "peak_rss_kb": 85804,
       "test_s": 68.11367468599929
     },
     "test_fsx_r9.FSXR9FullTests.test_17_v3_demo_launch_present_and_return": {
-      "peak_rss_kb": 95496,
-      "test_s": 122.0108209400205
+      "test_s": 61.07840666396078,
+      "peak_rss_kb": 100856
     },
     "test_fsx_r9.FSXR9FullTests.test_18_r5_sd_busy_and_bad_fxa_crc_rejection": {
       "peak_rss_kb": 92560,
       "test_s": 27.748705766978674
     },
     "test_fsx_r9.FSXR9FullTests.test_18_r5_sd_busy_and_bad_v3_crc_rejection": {
-      "peak_rss_kb": 99620,
-      "test_s": 77.74441844900139
+      "test_s": 103.37655318400357,
+      "peak_rss_kb": 106732
     },
     "test_fsx_r9.FSXR9FullTests.test_19_r5_radio_state_15_opcode_gate_blocks_0x43": {
-      "peak_rss_kb": 72384,
-      "test_s": 0.7378432489931583
+      "test_s": 1.8200127920135856,
+      "peak_rss_kb": 71248
     },
     "test_fsx_r9.FSXR9FullTests.test_20_r5_pool_alloc_excludes_stack_font_atlas_b2_and_fb2": {
-      "peak_rss_kb": 73224,
-      "test_s": 2.4717055150540546
+      "test_s": 2.4942269439343363,
+      "peak_rss_kb": 74324
     },
     "test_fsx_r9.FSXR9FullTests.test_21_r5_vfp_cpacr_stuck_zero_graceful_fallback": {
-      "peak_rss_kb": 94224,
-      "test_s": 83.65374448697548
+      "test_s": 85.71364615403581,
+      "peak_rss_kb": 95472
     },
     "test_fsx_r9.FSXR9FullTests.test_22_r5_fxa_pack_roundtrip_and_corrupt_icon_detect": {
       "peak_rss_kb": 597144,
       "test_s": 4.963294418004807
     },
     "test_fsx_r9.FSXR9FullTests.test_22_r5_fxv3_packages_and_data_animation_artifacts": {
-      "peak_rss_kb": 589780,
-      "test_s": 8.009292462025769
+      "test_s": 8.119226793991402,
+      "peak_rss_kb": 599936
     },
     "test_fsx_r9.FSXR9FullTests.test_23_r6_data_animation_playback_keyframes_and_gif": {
-      "peak_rss_kb": 101636,
-      "test_s": 111.7368218760239
+      "test_s": 62.48860502906609,
+      "peak_rss_kb": 102620
     },
     "test_fsx_r9.FSXR9FullTests.test_23_r6_splash_fxs_playback_keyframes_and_gif": {
       "peak_rss_kb": 79976,
       "test_s": 33.43070726300357
     },
     "test_fsx_r9.FSXR9FullTests.test_24_r6_splash_touch_does_not_skip_full_animation": {
-      "peak_rss_kb": 94480,
-      "test_s": 121.81698917900212
+      "test_s": 118.35448259301484,
+      "peak_rss_kb": 95664
     },
     "test_fsx_r9.FSXR9FullTests.test_25_r13_missing_fxs_skips_splash_and_optional_alt_fxs_runs": {
       "peak_rss_kb": 97124,
       "test_s": 59.518745398003375
     },
     "test_fsx_r9.FSXR9FullTests.test_25_r13_missing_or_corrupt_animation_skips_and_sample_runs": {
-      "peak_rss_kb": 129792,
-      "test_s": 172.34918493393343
+      "test_s": 83.67530758108478,
+      "peak_rss_kb": 131012
     },
     "test_fsx_r9.FSXR9FullTests.test_26_r13_two_page_desktop_uses_func_dial_not_touch_arrows": {
-      "peak_rss_kb": 95128,
-      "test_s": 31.726841525058262
+      "test_s": 31.7761361959856,
+      "peak_rss_kb": 96208
     },
     "test_fsx_r9.FSXR9FullTests.test_27_r6_icon_press_zoom_freqhud_and_return_anim": {
-      "peak_rss_kb": 95216,
-      "test_s": 151.09290896903258
+      "test_s": 194.6293416429544,
+      "peak_rss_kb": 96200
     },
     "test_fsx_r9.FSXR9FullTests.test_28_r6_vfpbench_execution_and_return": {
-      "peak_rss_kb": 125836,
-      "test_s": 93.12145657499786
+      "test_s": 110.90060628403444,
+      "peak_rss_kb": 126564
     },
     "test_fsx_r9.FSXR9FullTests.test_29_r6_reject_corrupt_icon_bad_header_and_oversize": {
-      "peak_rss_kb": 125652,
-      "test_s": 30.024499787017703
+      "test_s": 31.830121892038733,
+      "peak_rss_kb": 126884
     },
     "test_fsx_r9.FSXR9FullTests.test_30_r6_empty_sd_state_and_rescan": {
-      "peak_rss_kb": 95348,
-      "test_s": 41.774446477065794
+      "test_s": 42.31598256598227,
+      "peak_rss_kb": 96044
     },
     "test_fsx_r9.FSXR9FullTests.test_31_r7_p0_1_real_touch_up_ev1_zero_zero_clicks_not_drags": {
-      "peak_rss_kb": 125140,
-      "test_s": 102.58288244507276
+      "test_s": 102.46206202195026,
+      "peak_rss_kb": 126352
     },
     "test_fsx_r9.FSXR9FullTests.test_32_r7_p0_2_leftover_app_tap_does_not_shorten_splash": {
-      "peak_rss_kb": 94560,
-      "test_s": 114.14930914703291
+      "test_s": 122.6226972170407,
+      "peak_rss_kb": 95688
     },
     "test_fsx_r9.FSXR9FullTests.test_33_r7_p0_3_physical_power_key_0x031f_passes_through_while_active": {
-      "peak_rss_kb": 124832,
-      "test_s": 29.701778349932283
+      "test_s": 30.93856971198693,
+      "peak_rss_kb": 125984
     },
     "test_fsx_r9.FSXR9FullTests.test_34_r7_p1_idle_10s_zero_redraws": {
-      "peak_rss_kb": 94236,
-      "test_s": 31.09241452207789
+      "test_s": 32.837485886062495,
+      "peak_rss_kb": 95216
     },
     "test_fsx_r9.FSXR9FullTests.test_35_r7_p1_font_atlas_fxf1_load_and_corrupt_fallback": {
       "peak_rss_kb": 84552,
       "test_s": 20.87216930699651
     },
     "test_fsx_r9.FSXR9FullTests.test_35_r7_p1_paged_font_load_and_corrupt_fallback": {
-      "peak_rss_kb": 112036,
-      "test_s": 50.73237598093692
+      "test_s": 46.650578835979104,
+      "peak_rss_kb": 113660
     },
     "test_fsx_r9.FSXR9FullTests.test_36_r8_splash_to_desktop_dual_buffer_identical_and_no_flicker": {
-      "peak_rss_kb": 94632,
-      "test_s": 125.32568559609354
+      "test_s": 124.77975856605917,
+      "peak_rss_kb": 95824
     },
     "test_fsx_r9.FSXR9FullTests.test_37_r8_power_long_press_main_silence_calls_0x60414468": {
-      "peak_rss_kb": 110308,
-      "test_s": 18.41696911107283
+      "test_s": 6.774902058998123,
+      "peak_rss_kb": 119432
     },
     "test_fsx_r9.FSXR9FullTests.test_38_r8_power_short_press_or_active_main_does_not_poweroff": {
-      "peak_rss_kb": 158908,
-      "test_s": 40.84437185199931
+      "test_s": 46.302986024995334,
+      "peak_rss_kb": 160240
     },
     "test_fsx_r9.FSXR9FullTests.test_39_t7_3_poll_touch_raw_calls_0x60404c60_and_saves_diag": {
-      "peak_rss_kb": 70180,
-      "test_s": 0.9915205589495599
+      "test_s": 1.5625387150794268,
+      "peak_rss_kb": 71380
     },
     "test_fsx_r9.FSXR9FullTests.test_40_t7_3_raw5_atomic_tap_raw6_release_and_raw4_repress": {
-      "peak_rss_kb": 190496,
-      "test_s": 210.61215099995025
+      "test_s": 265.7708450050559,
+      "peak_rss_kb": 191620
     },
     "test_fsx_r9.FSXR9FullTests.test_41_t7_3_drag_does_not_flip_page_func_dial_does": {
-      "peak_rss_kb": 94292,
-      "test_s": 27.59241334896069
+      "test_s": 35.86434037599247,
+      "peak_rss_kb": 95580
     },
     "test_fsx_r9.FSXR9FullTests.test_42_t7_3_full_cell_hitboxes_for_each_page_and_wide_buttons": {
-      "peak_rss_kb": 124944,
-      "test_s": 27.62011402391363
+      "test_s": 30.425380075001158,
+      "peak_rss_kb": 126096
     },
     "test_fsx_r9.FSXR9FullTests.test_43_r13_touch_dev_page_removed_from_platform": {
-      "peak_rss_kb": 94208,
-      "test_s": 27.708804216003045
+      "test_s": 26.299002808053046,
+      "peak_rss_kb": 95296
     },
     "test_fsx_r9.FSXR9FullTests.test_43a_r13_touchcal_plugin_launches_and_returns": {
       "peak_rss_kb": 84220,
       "test_s": 40.52187435698579
     },
     "test_fsx_r9.FSXR9FullTests.test_43a_touchcal_is_packaged_as_v3_for_runtime_lifecycle_suite": {
-      "peak_rss_kb": 94284,
-      "test_s": 71.85352216893807
+      "test_s": 42.01510173501447,
+      "peak_rss_kb": 100284
     },
     "test_fsx_r9.FSXR9FullTests.test_44_t8_3_encoder_hook_inactive_byte_equivalent_5types_pos_neg": {
-      "peak_rss_kb": 92760,
-      "test_s": 1.9175898570101708
+      "test_s": 0.7166847300250083,
+      "peak_rss_kb": 97980
     },
     "test_fsx_r9.FSXR9FullTests.test_45_t8_3_encoder_hook_active_forwards_dials_and_enc_claim": {
-      "peak_rss_kb": 69956,
-      "test_s": 1.5372065070550889
+      "test_s": 0.358993100002408,
+      "peak_rss_kb": 80120
     },
     "test_fsx_r9.FSXR9FullTests.test_46_t8_3_key_event_ring_and_pop_key_event": {
-      "peak_rss_kb": 124840,
-      "test_s": 27.94941760704387
+      "test_s": 29.465016557951458,
+      "peak_rss_kb": 126036
     },
     "test_fsx_r9.FSXR9FullTests.test_47_t8_4b_audiocap_passthrough_when_disarmed": {
-      "peak_rss_kb": 70124,
-      "test_s": 1.6477478160522878
+      "test_s": 1.3420281109865755,
+      "peak_rss_kb": 73444
     },
     "test_fsx_r9.FSXR9FullTests.test_48_t8_4b_audiocap_armed_copies_samples_and_counts_overflow": {
-      "peak_rss_kb": 125052,
-      "test_s": 26.494693126995116
+      "test_s": 27.649265869054943,
+      "peak_rss_kb": 126084
     },
     "test_fsx_r9.FSXR9FullTests.test_49_t7_2_power_wait_until_released_and_telemetry": {
-      "peak_rss_kb": 111072,
-      "test_s": 13.278427100973204
+      "test_s": 18.94506699591875,
+      "peak_rss_kb": 112052
     },
     "test_fsx_r9.FSXR9FullTests.test_50_t7_2_power_wait_8s_timeout_still_calls_0x60414468": {
-      "peak_rss_kb": 110192,
-      "test_s": 14.26784620305989
+      "test_s": 20.25539322302211,
+      "peak_rss_kb": 111308
     },
     "test_fsx_r9.FSXR9FullTests.test_51_abi_v6_host_table_remains_private_to_v3_bridge": {
-      "peak_rss_kb": 124948,
-      "test_s": 32.36135239794385
+      "test_s": 29.123663817998022,
+      "peak_rss_kb": 126084
     },
     "test_fsx_r9.FSXR9FullTests.test_51_abi_v6_offsets_and_legacy_plugins_unchanged": {
       "peak_rss_kb": 103504,
       "test_s": 85.9086024290009
     },
     "test_fsx_r9.FSXR9FullTests.test_52_abi_v4_rtc_tz_uptime_main_msg_canary_meminfo": {
-      "peak_rss_kb": 124784,
-      "test_s": 28.59186140296515
+      "test_s": 31.450493611046113,
+      "peak_rss_kb": 126096
     },
     "test_fsx_r9.FSXR9FullTests.test_53_abi_v4_sd_fat_wrappers_read_write_seek_dir": {
-      "peak_rss_kb": 70160,
-      "test_s": 1.5843283450230956
+      "test_s": 1.6823672240134329,
+      "peak_rss_kb": 73420
     },
     "test_fsx_r9.FSXR9FullTests.test_54_root_and_restore_ram_write_watch": {
-      "peak_rss_kb": 115288,
-      "test_s": 203.66445091809146
+      "test_s": 224.2530675160233,
+      "peak_rss_kb": 117772
     },
     "test_fsx_r9.FSXR9FullTests.test_54_t7_1_write_watch_audit_covers_all_fsx_ram_writes": {
       "peak_rss_kb": 115480,
       "test_s": 374.92654228399624
     },
     "test_fsx_r9.FSXR9FullTests.test_55_t7_1_swap_roundtrip_entry0_0x60443ae8": {
-      "peak_rss_kb": 112068,
-      "test_s": 292.09927020501345
+      "test_s": 245.2974950450007,
+      "peak_rss_kb": 116992
     },
     "test_fsx_r9.FSXR9FullTests.test_56_t7_1_swap_roundtrip_entry1_0x60443b14": {
-      "peak_rss_kb": 96712,
-      "test_s": 95.77051741990726
+      "test_s": 50.97558275097981,
+      "peak_rss_kb": 102800
     },
     "test_fsx_r9.FSXR9FullTests.test_57_t7_1_swap_fault_fallbacks": {
-      "peak_rss_kb": 101412,
-      "test_s": 121.58565190492664
+      "test_s": 268.1288158339448,
+      "peak_rss_kb": 106468
     },
     "test_fsx_r9.FSXR9FullTests.test_58_r13_optional_exit_data_file_and_missing_fallback_skips": {
-      "peak_rss_kb": 116528,
-      "test_s": 141.13727428298444
+      "test_s": 70.59611219505314,
+      "peak_rss_kb": 118592
     },
     "test_fsx_r9.FSXR9FullTests.test_58_r13_optional_exit_fxs_and_missing_fallback_skips": {
       "peak_rss_kb": 96312,
       "test_s": 51.70123731599597
     },
     "test_fsx_r9.FSXR9FullTests.test_59_t7_2_power_long_press_root_fix_and_wup_suppress": {
-      "peak_rss_kb": 118220,
-      "test_s": 245.75766468397342
+      "test_s": 246.3753432709491,
+      "peak_rss_kb": 124480
     },
     "test_fsx_r9.FSXR9FullTests.test_60_launcher_displays_only_first_10_plugins": {
-      "peak_rss_kb": 94580,
-      "test_s": 33.60751783300657
+      "test_s": 33.040434510912746,
+      "peak_rss_kb": 95836
     },
     "test_fsx_r9.FSXR9FullTests.test_61_t8_4b_audiocap_real_d1_header_768_0x01f4_and_1998_1999_boundary": {
-      "peak_rss_kb": 124816,
-      "test_s": 23.30091818596702
+      "test_s": 29.83208093198482,
+      "peak_rss_kb": 126252
     },
     "test_fsx_r9.FSXR9FullTests.test_62_mem_regions_excludes_active_b0_offscreen_canvas": {
-      "peak_rss_kb": 69772,
-      "test_s": 1.299638307071291
+      "test_s": 1.496444284915924,
+      "peak_rss_kb": 72820
     },
     "test_fsx_r9.FSXR9FullTests.test_62_touch_during_swap_animations_preserves_all_regions": {
-      "peak_rss_kb": 97556,
-      "test_s": 198.17921915708575
+      "test_s": 202.2351617938839,
+      "peak_rss_kb": 98576
     },
     "test_fsx_r9.FSXR9FullTests.test_63_r13c_bilingual_sfl_keeps_cold_image_region_and_binds_swap_payload": {
-      "peak_rss_kb": 80008,
-      "test_s": 4.605578440008685
+      "test_s": 4.650075731915422,
+      "peak_rss_kb": 81144
     },
     "test_fsx_r9.FSXR9FullTests.test_63_u2_scan_limits_sorting_and_header_only_reads": {
-      "peak_rss_kb": 94088,
-      "test_s": 30.574044574983418
+      "test_s": 28.429297582013533,
+      "peak_rss_kb": 95176
     },
     "test_fsx_r9.FSXR9FullTests.test_64_r13c_swap_io_uses_delay_budget_and_prepaints_animation_frames": {
-      "peak_rss_kb": 101220,
-      "test_s": 194.73361975199077
+      "test_s": 181.00150864000898,
+      "peak_rss_kb": 102964
     },
     "test_fsx_r9.FSXR9FullTests.test_64_u2_page_icon_cache_is_chunked_bounded_and_evictable": {
-      "peak_rss_kb": 94184,
-      "test_s": 29.334367720992304
+      "test_s": 32.79244461294729,
+      "peak_rss_kb": 95188
     },
     "test_fsx_r9.FSXR9FullTests.test_65_r13c_bad_cold_code_crc_fails_closed_as_missing_swap": {
-      "peak_rss_kb": 87708,
-      "test_s": 1.6977036310127005
+      "test_s": 23.466499660047702,
+      "peak_rss_kb": 88492
     },
     "test_fsx_r9.FSXR9FullTests.test_65_u2_launches_the_40th_sorted_app_after_paging": {
-      "peak_rss_kb": 94260,
-      "test_s": 54.57567089400254
+      "test_s": 55.76779922901187,
+      "peak_rss_kb": 95280
     },
     "test_fsx_r9.FSXR9FullTests.test_66_r13c_cross_language_swap_fails_closed_and_shows_mismatch": {
-      "peak_rss_kb": 103080,
-      "test_s": 2.6724491560598835
+      "test_s": 46.83536073600408,
+      "peak_rss_kb": 107116
     },
     "test_fsx_r9.FSXR9FullTests.test_66_u2_mixed_case_sort_and_truncation_boundary": {
-      "peak_rss_kb": 94116,
-      "test_s": 31.227541900938377
+      "test_s": 27.905183886992745,
+      "peak_rss_kb": 95300
     },
     "test_fsx_r9.FSXR9FullTests.test_67_data_animation_rejects_bad_crc_oversize_and_zero_frames": {
-      "peak_rss_kb": 95400,
-      "test_s": 70.6475402819924
+      "test_s": 36.51212550990749,
+      "peak_rss_kb": 100216
     },
     "test_fsx_r9.FSXR9FullTests.test_68_v3_module_reservation_is_excluded_from_b1_pool_and_mem_regions": {
-      "peak_rss_kb": 72364,
-      "test_s": 1.541565845021978
+      "test_s": 1.770150532014668,
+      "peak_rss_kb": 71268
     },
     "test_fsx_r9.FSXR9FullTests.test_69_r14_slow_sd_block_cost_above_frame_budget_still_progresses": {
-      "peak_rss_kb": 102036,
-      "test_s": 596.1098818359897
+      "test_s": 676.7251651209081,
+      "peak_rss_kb": 106272
     },
     "test_fsx_r9.FSXR9FullTests.test_70_fast_display_timeline": {
-      "peak_rss_kb": 101416,
-      "test_s": 184.7649807530688
+      "test_s": 183.9227066260064,
+      "peak_rss_kb": 97308
     },
     "test_fsx_r9.FSXR9FullTests.test_70_large_plugin_power_notice_never_writes_b0_canvas": {
-      "peak_rss_kb": 72496,
-      "test_s": 1.4943993029883131
+      "test_s": 1.6687682629562914,
+      "peak_rss_kb": 73548
     },
     "test_fsx_r9.FSXR9FullTests.test_70_missing_animation_keeps_radio_until_desktop": {
-      "peak_rss_kb": 91268,
-      "test_s": 24.75959559797775
+      "test_s": 28.25760817003902,
+      "peak_rss_kb": 92476
     },
     "test_fsx_r9.FSXR9FullTests.test_70_r14_display_timeline_has_no_black_stale_or_partial_animation": {
       "peak_rss_kb": 116296,
       "test_s": 441.78533995200996
     },
     "test_fsx_r9.FSXR9FullTests.test_70_slow_display_timeline": {
-      "peak_rss_kb": 102348,
-      "test_s": 595.8179415330524
+      "test_s": 722.3588956970489,
+      "peak_rss_kb": 106676
     },
     "test_fsx_r9.FSXR9FullTests.test_71_r15_v1_and_v3_plugin_exit_keeps_front_until_animation_flip": {
-      "peak_rss_kb": 92844,
-      "test_s": 1.7677261200733483
+      "test_s": 1.6337534140329808,
+      "peak_rss_kb": 93820
     },
     "test_fsx_r9.FSXR9FullTests.test_71_u3_secondary_cache_serves_11_and_40_app_page_roundtrips": {
-      "peak_rss_kb": 109440,
-      "test_s": 55.54735422600061
+      "test_s": 53.84367562306579,
+      "peak_rss_kb": 110500
     },
     "test_fsx_r9.FSXR9FullTests.test_72_r15_end_to_end_v1_v3_back_exit_display_timeline": {
-      "peak_rss_kb": 116208,
-      "test_s": 173.04770055005793
+      "test_s": 193.20218106603716,
+      "peak_rss_kb": 114696
     },
     "test_fsx_r9.FSXR9FullTests.test_72_u3_unloaded_app_slots_render_blank_placeholders": {
-      "peak_rss_kb": 51312,
-      "test_s": 0.008485959959216416
+      "test_s": 0.016099375090561807,
+      "peak_rss_kb": 52592
     },
     "test_fsx_r9.FSXR9FullTests.test_73_r15d_slow_sd_entry_to_first_frame_within_budget": {
-      "peak_rss_kb": 98776,
-      "test_s": 412.77757254394237
+      "test_s": 405.0785355690168,
+      "peak_rss_kb": 102812
     },
     "test_fsx_r9.FSXR9FullTests.test_73_u3_app_pool_handoff_invalidates_secondary_and_keeps_primary": {
-      "peak_rss_kb": 94216,
-      "test_s": 28.220896136015654
+      "test_s": 28.95453686302062,
+      "peak_rss_kb": 95196
     },
     "test_fsx_r9.FSXR9FullTests.test_74_u3_secondary_refills_in_background_with_512_byte_reads": {
-      "peak_rss_kb": 93972,
-      "test_s": 28.32533572311513
+      "test_s": 28.917968778987415,
+      "peak_rss_kb": 95200
     },
     "test_fsx_r9.FSXR9FullTests.test_75_u4_11_and_40_app_page_flip_presents_one_complete_frame": {
-      "peak_rss_kb": 146452,
-      "test_s": 67.95377596502658
+      "test_s": 69.80153881991282,
+      "peak_rss_kb": 147792
     },
     "test_fsx_r9.FSXR9FullTests.test_76_u4_fast_func_dial_delta_presents_only_the_last_page": {
-      "peak_rss_kb": 125612,
-      "test_s": 33.2027088169707
+      "test_s": 34.11507632595021,
+      "peak_rss_kb": 126712
     },
     "test_fsx_r9.FSXR9FullTests.test_77_u4_background_icon_refill_changes_only_its_grid_cell": {
-      "peak_rss_kb": 125028,
-      "test_s": 34.3995957999723
+      "test_s": 42.34691355098039,
+      "peak_rss_kb": 95624
     },
     "test_fsx_r9.FSXR9FullTests.test_78_t6_real_launch_clears_secondary_cache_and_restores_page_images": {
-      "peak_rss_kb": 115020,
-      "test_s": 188.23664075299166
+      "test_s": 224.6531820279779,
+      "peak_rss_kb": 112244
     },
     "test_fsx_r9.FSXR9FullTests.test_79_t6_removed_launch_invalidation_fails_on_cache_and_pixels": {
-      "peak_rss_kb": 102412,
-      "test_s": 106.4773683209205
+      "test_s": 108.89499506901484,
+      "peak_rss_kb": 99764
     },
     "test_fsx_r9.FSXR9FullTests.test_80_u5_missing_icon_defaults_and_failures_commit_locally": {
-      "peak_rss_kb": 97876,
-      "test_s": 123.467487045913
+      "test_s": 120.79349034896586,
+      "peak_rss_kb": 97408
     },
     "test_fsx_r9.FSXR9FullTests.test_81_w4b_sub_dial_selects_across_pages_and_press_launches": {
-      "peak_rss_kb": 94036,
-      "test_s": 30.532278473023325
+      "test_s": 28.045452640973963,
+      "peak_rss_kb": 95500
+    },
+    "test_fsx_r9.FSXR9FullTests.test_82_w8_idle_prefetches_the_next_page_before_flip": {
+      "test_s": 35.20139559300151,
+      "peak_rss_kb": 96628
+    },
+    "test_fsx_r9.FSXR9FullTests.test_83_w8_app_return_restarts_next_page_prefetch": {
+      "test_s": 113.21034081105608,
+      "peak_rss_kb": 96640
+    },
+    "test_fsx_r9.FSXR9FullTests.test_84_w8_page_turn_synchronously_fills_unready_icons": {
+      "test_s": 35.57406579598319,
+      "peak_rss_kb": 96544
+    },
+    "test_fsx_r9.FSXR9FullTests.test_85_w8_continuous_touch_yields_to_background_prefetch": {
+      "test_s": 37.35618834500201,
+      "peak_rss_kb": 95404
     },
     "test_fsx_r9.FSXR9FullTests.test_90_v313_unsupported_page_and_timeout_refresh_before_layer_enable": {
-      "peak_rss_kb": 76164,
-      "test_s": 1.676315468037501
+      "test_s": 47.29281091503799,
+      "peak_rss_kb": 98008
     },
     "test_fsx_r9.FSXR9FullTests.test_91_v313_crc32_combine_matches_stream_crc": {
-      "peak_rss_kb": 71892,
-      "test_s": 1.701589651987888
+      "test_s": 1.4661329459631816,
+      "peak_rss_kb": 73380
+    },
+    "test_fsx_r9.FSXR9FullTests.test_92_w6b_bad_stock_rom_signatures_force_full_swap": {
+      "test_s": 327.50865829898976,
+      "peak_rss_kb": 124152
+    },
+    "test_fsx_r9.FSXR9FullTests.test_93_w6b_overlay_screen_forces_full_swap": {
+      "test_s": 337.6991755460622,
+      "peak_rss_kb": 123056
+    },
+    "test_fsx_r9.FSXR9FullTests.test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit": {
+      "test_s": 139.06166508200113,
+      "peak_rss_kb": 98360
     },
     "test_plugin_render_guard.PluginRenderPolicyTests.test_all_packaged_plugins_select_cacheable_render_target": {
-      "peak_rss_kb": 24232,
-      "test_s": 0.007437936030328274
+      "test_s": 0.0075327439699321985,
+      "peak_rss_kb": 25592
     },
     "test_plugin_render_guard.PluginRenderPolicyTests.test_cube3d_uses_r12_top_bar_and_tap_target": {
-      "peak_rss_kb": 23880,
-      "test_s": 0.0006869359640404582
+      "test_s": 0.0009782089618965983,
+      "peak_rss_kb": 25388
     },
     "test_plugin_render_guard.PluginRenderPolicyTests.test_default_package_excludes_globe_and_audio_fits_b0_offscreen": {
       "peak_rss_kb": 22648,
       "test_s": 0.0004003079957328737
     },
     "test_plugin_render_guard.PluginRenderPolicyTests.test_production_sd_package_contains_only_v3_apps": {
-      "peak_rss_kb": 23712,
-      "test_s": 0.0012895199470221996
+      "test_s": 0.001343238982371986,
+      "peak_rss_kb": 25140
     },
     "test_plugin_render_guard.PluginRenderPolicyTests.test_render_buffer_selectors_enforce_renderer_class": {
-      "peak_rss_kb": 23492,
-      "test_s": 0.0004980519879609346
+      "test_s": 0.0005554399685934186,
+      "peak_rss_kb": 25032
     },
     "test_probe.ProbeOfflineTests.test_01_fat_limits_and_safe_all_log_flow": {
-      "peak_rss_kb": 50916,
-      "test_s": 23.923226380022243
+      "test_s": 29.21964356699027,
+      "peak_rss_kb": 51872
     },
     "test_probe.ProbeOfflineTests.test_02_probe_is_trusted_v3_with_b0_headroom": {
-      "peak_rss_kb": 94300,
-      "test_s": 42.08300061803311
+      "test_s": 61.75165455206297,
+      "peak_rss_kb": 95692
     },
     "test_probe.ProbeOfflineTests.test_02_probe_loader_clears_entire_bss": {
       "peak_rss_kb": 84288,
       "test_s": 36.01141039299546
     },
     "test_probe.ProbeOfflineTests.test_03_probe_desktop_menu_option_boxes_and_screenshot": {
-      "peak_rss_kb": 95152,
-      "test_s": 76.48147395299748
+      "test_s": 91.77248821302783,
+      "peak_rss_kb": 96316
     },
     "test_probe.ProbeOfflineTests.test_04_probe_desktop_safe_all_writes_verified_sd_logs": {
-      "peak_rss_kb": 105308,
-      "test_s": 220.459250631975
+      "test_s": 233.30592030100524,
+      "peak_rss_kb": 101388
     },
     "test_probe.ProbeOfflineTests.test_04_probe_safe_all_continues_numbering_after_existing_log": {
-      "peak_rss_kb": 104676,
-      "test_s": 237.2525906789815
+      "test_s": 227.76182795700151,
+      "peak_rss_kb": 100728
     },
     "test_probe.ProbeOfflineTests.test_05_probe_dir_read_failure_mutation_and_error_prompt": {
-      "peak_rss_kb": 115652,
-      "test_s": 117.67763843596913
+      "test_s": 132.91664467705414,
+      "peak_rss_kb": 116632
     },
     "test_probe.ProbeOfflineTests.test_06_probe_desktop_ten_relaunches_in_one_session": {
-      "peak_rss_kb": 99980,
-      "test_s": 490.63542133790907
+      "test_s": 616.2709102829685,
+      "peak_rss_kb": 104380
     },
     "test_probe.ProbeOfflineTests.test_07_probe_v3_rtos_benchmark_and_relaunch": {
-      "peak_rss_kb": 95016,
-      "test_s": 138.4985838360153
+      "test_s": 153.99451628804673,
+      "peak_rss_kb": 96252
     },
     "test_probe_unicorn_suite.ProbeUnicornTests.test_csv": {
-      "peak_rss_kb": 57048,
-      "test_s": 0.0802693439181894
+      "test_s": 0.010894106002524495,
+      "peak_rss_kb": 57968
     },
     "test_probe_unicorn_suite.ProbeUnicornTests.test_fft": {
-      "peak_rss_kb": 62100,
-      "test_s": 5.8652838909765705
+      "test_s": 5.851971853990108,
+      "peak_rss_kb": 62888
     },
     "test_probe_unicorn_suite.ProbeUnicornTests.test_log_session": {
-      "peak_rss_kb": 57664,
-      "test_s": 14.376985209994018
+      "test_s": 18.90501448197756,
+      "peak_rss_kb": 58564
     },
     "test_probe_unicorn_suite.ProbeUnicornTests.test_main_sequence_matches_case_list": {
-      "peak_rss_kb": 51484,
-      "test_s": 0.011482057045213878
+      "test_s": 0.011613650945946574,
+      "peak_rss_kb": 52496
     },
     "test_probe_unicorn_suite.ProbeUnicornTests.test_menu": {
-      "peak_rss_kb": 57104,
-      "test_s": 0.01401482499204576
+      "test_s": 0.03547709493432194,
+      "peak_rss_kb": 58088
     },
     "test_probe_unicorn_suite.ProbeUnicornTests.test_q15_fft": {
-      "peak_rss_kb": 58352,
-      "test_s": 0.39463852799963206
+      "test_s": 0.5472443109611049,
+      "peak_rss_kb": 59324
     },
     "test_probe_unicorn_suite.ProbeUnicornTests.test_rtc_and_audio_pmccntr_calibration": {
-      "peak_rss_kb": 63504,
-      "test_s": 0.267599654966034
+      "test_s": 0.2743981599342078,
+      "peak_rss_kb": 64288
     },
     "test_probe_unicorn_suite.ProbeUnicornTests.test_sentinel": {
-      "peak_rss_kb": 56968,
-      "test_s": 0.012501608929596841
+      "test_s": 0.011788657982833683,
+      "peak_rss_kb": 57900
     },
     "test_probe_unicorn_suite.ProbeUnicornTests.test_sentinel_metadata_crc": {
-      "peak_rss_kb": 56988,
-      "test_s": 0.03212405298836529
+      "test_s": 0.047899563098326325,
+      "peak_rss_kb": 57932
     },
     "test_r12.FsxR12Tests.test_01_r12_thumb_aeabi_div_shims_edge_cases": {
-      "peak_rss_kb": 70312,
-      "test_s": 1.4528568079695106
+      "test_s": 1.7621071699541062,
+      "peak_rss_kb": 71408
     },
     "test_r12.FsxR12Tests.test_02_r12_2_1_dial_tuning_claim_and_freq_readback": {
-      "peak_rss_kb": 102792,
-      "test_s": 155.30158992798533
+      "test_s": 203.1083888639696,
+      "peak_rss_kb": 95816
     },
     "test_r12.FsxR12Tests.test_03_audiocap_back_exit_and_relaunch": {
-      "peak_rss_kb": 95356,
-      "test_s": 117.90867680090014
+      "test_s": 132.91956186899915,
+      "peak_rss_kb": 96648
     },
     "test_r12.FsxR12Tests.test_03_cube3d_back_exit_and_relaunch": {
-      "peak_rss_kb": 100568,
-      "test_s": 205.57246778998524
+      "test_s": 245.23835398000665,
+      "peak_rss_kb": 96572
     },
     "test_r12.FsxR12Tests.test_03_demo_back_exit_and_relaunch": {
-      "peak_rss_kb": 95384,
-      "test_s": 107.61435556202196
+      "test_s": 105.65663092199247,
+      "peak_rss_kb": 96232
     },
     "test_r12.FsxR12Tests.test_03_dmrdiag_back_exit_and_relaunch": {
-      "peak_rss_kb": 95528,
-      "test_s": 119.92027983395383
+      "test_s": 124.08758165605832,
+      "peak_rss_kb": 96520
     },
     "test_r12.FsxR12Tests.test_03_freqhud_back_exit_and_relaunch": {
-      "peak_rss_kb": 100212,
-      "test_s": 236.5041102229152
+      "test_s": 248.85174956195988,
+      "peak_rss_kb": 96484
     },
     "test_r12.FsxR12Tests.test_03_r12_2_2_back_all_v3_apps_exit_and_relaunch": {
       "peak_rss_kb": 96928,
@@ -849,128 +882,128 @@
       "test_s": 594.8372742870124
     },
     "test_r12.FsxR12Tests.test_03_sysinfo_back_exit_and_relaunch": {
-      "peak_rss_kb": 95568,
-      "test_s": 108.7848480559187
+      "test_s": 134.42391779192258,
+      "peak_rss_kb": 96468
     },
     "test_r12.FsxR12Tests.test_03_touchcal_back_exit_and_relaunch": {
-      "peak_rss_kb": 94684,
-      "test_s": 103.48795412108302
+      "test_s": 108.10550809209235,
+      "peak_rss_kb": 96352
     },
     "test_r12.FsxR12Tests.test_03_vfpbench_back_exit_and_relaunch": {
-      "peak_rss_kb": 100764,
-      "test_s": 245.56453157402575
+      "test_s": 260.0562698210124,
+      "peak_rss_kb": 96556
     },
     "test_r12.FsxR12Tests.test_04_audiocap_v3_recording_back_and_write_handle_cleanup": {
-      "peak_rss_kb": 113480,
-      "test_s": 168.13845708605368
+      "test_s": 213.2028217120096,
+      "peak_rss_kb": 109264
     },
     "test_r12.FsxR12Tests.test_04_r12_2_2_audiocap_recording_back_and_leaked_write_fd_cleanup": {
       "peak_rss_kb": 95004,
       "test_s": 96.00027204101207
     },
     "test_r12.FsxR12Tests.test_05_r12_2_2_desktop_back_swap_roundtrip_and_discard_guards": {
-      "peak_rss_kb": 103008,
-      "test_s": 198.8359505230328
+      "test_s": 195.59375548607204,
+      "peak_rss_kb": 98988
     },
     "test_r12.FsxR12Tests.test_06_r12_2_2_20_forced_back_roundtrips_constant_pool_and_stack": {
-      "peak_rss_kb": 100348,
-      "test_s": 734.4713980710367
+      "test_s": 989.5757485410431,
+      "peak_rss_kb": 105568
     },
     "test_r12.FsxR12Tests.test_07_r13_sdx_gr2_single_layer_bmp_numbering_persistence_and_toast": {
-      "peak_rss_kb": 96804,
-      "test_s": 54.01808389404323
+      "test_s": 65.397314571077,
+      "peak_rss_kb": 98012
     },
     "test_r12.FsxR12Tests.test_08_capture_inside_audiocap_plugin": {
-      "peak_rss_kb": 95176,
-      "test_s": 61.47068768297322
+      "test_s": 75.4882498329971,
+      "peak_rss_kb": 96200
     },
     "test_r12.FsxR12Tests.test_08_capture_inside_cube3d_plugin": {
-      "peak_rss_kb": 95056,
-      "test_s": 136.05326816404704
+      "test_s": 150.43556468596216,
+      "peak_rss_kb": 96344
     },
     "test_r12.FsxR12Tests.test_08_capture_inside_demo_plugin": {
-      "peak_rss_kb": 94948,
-      "test_s": 45.628232162911445
+      "test_s": 58.790266693918966,
+      "peak_rss_kb": 96020
     },
     "test_r12.FsxR12Tests.test_08_capture_inside_dmrdiag_plugin": {
-      "peak_rss_kb": 95084,
-      "test_s": 55.03413486899808
+      "test_s": 68.58487075101584,
+      "peak_rss_kb": 96088
     },
     "test_r12.FsxR12Tests.test_08_capture_inside_freqhud_plugin": {
-      "peak_rss_kb": 95148,
-      "test_s": 146.57885206199717
+      "test_s": 167.7428368339315,
+      "peak_rss_kb": 96356
     },
     "test_r12.FsxR12Tests.test_08_capture_inside_sysinfo_plugin": {
-      "peak_rss_kb": 95060,
-      "test_s": 60.566541758948006
+      "test_s": 74.59268602996599,
+      "peak_rss_kb": 96220
     },
     "test_r12.FsxR12Tests.test_08_capture_inside_touchcal_plugin": {
-      "peak_rss_kb": 94892,
-      "test_s": 46.12419326999225
+      "test_s": 66.02641922305338,
+      "peak_rss_kb": 96052
     },
     "test_r12.FsxR12Tests.test_08_capture_inside_vfpbench_plugin": {
-      "peak_rss_kb": 100816,
-      "test_s": 266.75021537207067
+      "test_s": 250.27135964797344,
+      "peak_rss_kb": 96292
     },
     "test_r12.FsxR12Tests.test_08_r13_png_option_is_ignored_and_bmp_capture_stays_safe": {
-      "peak_rss_kb": 96312,
-      "test_s": 57.63332021597307
+      "test_s": 68.88680761691649,
+      "peak_rss_kb": 97472
     },
     "test_run_tests_memory.MemoryAdmissionTests.test_default_reserve_is_four_gib_and_gate_adds_two_gib": {
-      "peak_rss_kb": 29100,
-      "test_s": 0.0004006040981039405
+      "test_s": 0.0005026418948546052,
+      "peak_rss_kb": 25488
     },
     "test_run_tests_memory.MemoryAdmissionTests.test_eta_scales_history_by_observed_pace": {
-      "peak_rss_kb": 29284,
-      "test_s": 0.0003372570499777794
+      "test_s": 0.00017645093612372875,
+      "peak_rss_kb": 30904
     },
     "test_run_tests_memory.MemoryAdmissionTests.test_eta_uses_history_for_queued_work_and_active_remaining": {
-      "peak_rss_kb": 29120,
-      "test_s": 0.000361104030162096
+      "test_s": 0.00015093304682523012,
+      "peak_rss_kb": 30844
     },
     "test_run_tests_memory.MemoryAdmissionTests.test_latency_priority_selects_top_historical_durations": {
-      "peak_rss_kb": 23748,
-      "test_s": 0.0004471339052543044
+      "test_s": 0.0004916330799460411,
+      "peak_rss_kb": 30776
     },
     "test_run_tests_memory.MemoryAdmissionTests.test_memavailable_gate_reserves_system_headroom_before_each_launch": {
-      "peak_rss_kb": 29300,
-      "test_s": 0.0016609139274805784
+      "test_s": 0.0016722360160201788,
+      "peak_rss_kb": 30840
     },
     "test_run_tests_memory.MemoryAdmissionTests.test_status_payload_reports_counts_running_case_and_eta": {
-      "peak_rss_kb": 29144,
-      "test_s": 0.0005039910320192575
+      "test_s": 0.0004971720045432448,
+      "peak_rss_kb": 25436
     },
     "test_run_tests_memory.MemoryAdmissionTests.test_worker_priority_reserves_normal_nice_for_longest_cases": {
-      "peak_rss_kb": 29224,
-      "test_s": 0.0007961209630593657
+      "test_s": 0.0005717410240322351,
+      "peak_rss_kb": 30824
     },
     "test_run_tests_memory.MemoryAdmissionTests.test_worker_utilization_is_relative_to_slot_wall_time": {
-      "peak_rss_kb": 29292,
-      "test_s": 0.00033753109164536
+      "test_s": 0.0004982149694114923,
+      "peak_rss_kb": 30828
     },
     "test_sysinfo.SysinfoRealFSXTests.test_01_desktop_pages_render_visible_nonblack_frames": {
-      "peak_rss_kb": 105576,
-      "test_s": 124.65809380600695
+      "test_s": 150.3770550499903,
+      "peak_rss_kb": 106740
     },
     "test_sysinfo.SysinfoRealFSXTests.test_02_input_page_clear_button_and_encoder_api_stay_live": {
-      "peak_rss_kb": 103212,
-      "test_s": 102.77924608101603
+      "test_s": 110.13175245805178,
+      "peak_rss_kb": 104336
     },
     "test_sysinfo.SysinfoRealFSXTests.test_04_sd_unmounted_and_open_failure_are_graceful": {
-      "peak_rss_kb": 105340,
-      "test_s": 115.56555346492678
+      "test_s": 117.142933384981,
+      "peak_rss_kb": 106420
     },
     "test_sysinfo.SysinfoRealFSXTests.test_05_vfp_disabled_uses_safe_desktop_renderer": {
-      "peak_rss_kb": 103156,
-      "test_s": 87.7627842030488
+      "test_s": 93.62512118101586,
+      "peak_rss_kb": 104384
     },
     "test_sysinfo.SysinfoRealFSXTests.test_06_reboot_button_routes_through_platform_shutdown": {
-      "peak_rss_kb": 103184,
-      "test_s": 64.311189024942
+      "test_s": 66.11285478295758,
+      "peak_rss_kb": 104196
     },
     "test_sysinfo.SysinfoRealFSXTests.test_07_real_desktop_runs_all_pages_benchmark_and_returns": {
-      "peak_rss_kb": 120620,
-      "test_s": 173.73518297099508
+      "test_s": 183.7376087550074,
+      "peak_rss_kb": 116536
     },
     "test_sysinfo.SysinfoRealFSXTests.test_07_real_fsx_r9_launcher_run_all_tabs_and_return_desktop": {
       "peak_rss_kb": 123412,
@@ -981,16 +1014,16 @@
       "test_s": 6.793002203979995
     },
     "test_sysinfo.SysinfoRealFSXTests.test_08_signature_policy_scan_keeps_sysinfo_package_clean": {
-      "peak_rss_kb": 62392,
-      "test_s": 0.03902479796670377
+      "test_s": 0.060187358991242945,
+      "peak_rss_kb": 65144
     },
     "test_sysinfo.SysinfoStandaloneTests.test_00_read_cstr_safe_stops_at_ram_end": {
       "peak_rss_kb": 76336,
       "test_s": 0.14484809699933976
     },
     "test_sysinfo.SysinfoStandaloneTests.test_00_sysinfo_production_package_has_v3_metadata": {
-      "peak_rss_kb": 59544,
-      "test_s": 0.00032759096939116716
+      "test_s": 0.0002447849838063121,
+      "peak_rss_kb": 79472
     },
     "test_sysinfo.SysinfoStandaloneTests.test_01_all_7_pages_render_zero_black_and_clean_exit": {
       "peak_rss_kb": 91272,
@@ -1017,333 +1050,484 @@
       "test_s": 1.6850802779954392
     },
     "test_txtest.TXTestTests.test_txtest_bilingual_package_two_step_lease_and_stop_mutations": {
-      "peak_rss_kb": 26612,
-      "test_s": 0.8811207839753479
+      "test_s": 0.9143858610186726,
+      "peak_rss_kb": 27980
     },
     "test_txtest.TXTestTests.test_txtest_tx_start_lease_is_capped_and_simulation_is_bounded": {
-      "peak_rss_kb": 26444,
-      "test_s": 0.15599093004129827
+      "test_s": 0.3164403570117429,
+      "peak_rss_kb": 27752
     },
     "test_v3.AboutPageTests.test_bilingual_about_content_and_navigation_contract": {
-      "peak_rss_kb": 34576,
-      "test_s": 0.0014955890364944935
+      "test_s": 0.0019752789521589875,
+      "peak_rss_kb": 35712
     },
     "test_v3.BuiltArtifactTests.test_bilingual_builds_ship_demo_and_sfl_bound_runtime": {
-      "peak_rss_kb": 58744,
-      "test_s": 2.4247469939291477
+      "test_s": 2.038030866999179,
+      "peak_rss_kb": 60144
     },
     "test_v3.BuiltArtifactTests.test_flat_package_boundaries_and_v3_alignment_gap_load": {
-      "peak_rss_kb": 34976,
-      "test_s": 0.06832492898683995
+      "test_s": 0.14583604002837092,
+      "peak_rss_kb": 36244
     },
     "test_v3.NortiSignatureTests.test_runtime_literals_match_signature_registry": {
-      "peak_rss_kb": 34636,
-      "test_s": 0.002766359015367925
+      "test_s": 0.002772627049125731,
+      "peak_rss_kb": 35744
     },
     "test_v3.NortiSignatureTests.test_service_prologues_match_both_r14_images_and_fxp_base": {
-      "peak_rss_kb": 56792,
-      "test_s": 3.2431526839500293
+      "test_s": 3.334183854982257,
+      "peak_rss_kb": 57860
     },
     "test_v3.NortiSignatureTests.test_w1_rom_literals_match_signature_registry": {
-      "peak_rss_kb": 34440,
-      "test_s": 0.0032839439809322357
+      "test_s": 0.00313563400413841,
+      "peak_rss_kb": 35560
     },
     "test_v3.V3FormatTests.test_bad_magic_and_header_crc_rejected": {
-      "peak_rss_kb": 34344,
-      "test_s": 0.0010653419885784388
+      "test_s": 0.001434036996215582,
+      "peak_rss_kb": 35600
     },
     "test_v3.V3FormatTests.test_bad_payload_crc_rejected": {
-      "peak_rss_kb": 34212,
-      "test_s": 0.0008497390663251281
+      "test_s": 0.0008949489565566182,
+      "peak_rss_kb": 35676
     },
     "test_v3.V3FormatTests.test_bss_may_fill_b0_exactly_but_may_not_overflow": {
-      "peak_rss_kb": 34232,
-      "test_s": 0.0009607810061424971
+      "test_s": 0.0018698429921641946,
+      "peak_rss_kb": 35628
     },
     "test_v3.V3FormatTests.test_fixed_load_flag_is_required": {
-      "peak_rss_kb": 34324,
-      "test_s": 0.0008272340055555105
+      "test_s": 0.0007919729687273502,
+      "peak_rss_kb": 35596
     },
     "test_v3.V3FormatTests.test_module_integrity_and_expected_crc_binding": {
-      "peak_rss_kb": 34528,
-      "test_s": 0.0008529729675501585
+      "test_s": 0.0009057549759745598,
+      "peak_rss_kb": 35596
     },
     "test_v3.V3FormatTests.test_module_reservation_is_b1_pool_head_and_disjoint_from_canvas": {
-      "peak_rss_kb": 34084,
-      "test_s": 0.0003251639427617192
+      "test_s": 0.0004682170692831278,
+      "peak_rss_kb": 35024
     },
     "test_v3.V3FormatTests.test_optional_font_segment_round_trip_and_crc": {
-      "peak_rss_kb": 34120,
-      "test_s": 0.0010623580310493708
+      "test_s": 0.0010846179211512208,
+      "peak_rss_kb": 35220
     },
     "test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected": {
-      "peak_rss_kb": 34576,
-      "test_s": 0.0019443200435489416
+      "test_s": 0.0017185190226882696,
+      "peak_rss_kb": 35304
     },
     "test_v3.V3FormatTests.test_v1_v3_v2_dispatch_magic_is_not_numeric_version": {
-      "peak_rss_kb": 33940,
-      "test_s": 0.00032818596810102463
+      "test_s": 0.000496544991619885,
+      "peak_rss_kb": 35064
     },
     "test_v3.V3FormatTests.test_valid_app_header_and_payload": {
-      "peak_rss_kb": 34212,
-      "test_s": 0.0005522420397028327
+      "test_s": 0.0008422920946031809,
+      "peak_rss_kb": 35236
     },
     "test_v31_contract.V31ControlledTransmitTests.test_v31_app_return_stops_tx_after_keyed_probe": {
-      "peak_rss_kb": 126352,
-      "test_s": 231.59539923397824
+      "test_s": 252.48070604994427,
+      "peak_rss_kb": 132396
     },
     "test_v31_contract.V31ControlledTransmitTests.test_v31_back_soft_hang_has_stop_barrier": {
-      "peak_rss_kb": 51456,
-      "test_s": 0.0009642760269343853
+      "test_s": 0.003848002990707755,
+      "peak_rss_kb": 52700
     },
     "test_v31_contract.V31ControlledTransmitTests.test_v31_dma_preconditions_and_ring_resampling": {
-      "peak_rss_kb": 94348,
-      "test_s": 28.73372694000136
+      "test_s": 28.964165633078665,
+      "peak_rss_kb": 95576
     },
     "test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat": {
-      "peak_rss_kb": 94368,
-      "test_s": 20.653713555075228
+      "test_s": 32.91933454305399,
+      "peak_rss_kb": 95444
     },
     "test_v31_contract.V31ControlledTransmitTests.test_v31_explicit_fault_mutations": {
-      "peak_rss_kb": 94368,
-      "test_s": 32.3717694618972
+      "test_s": 29.722733972943388,
+      "peak_rss_kb": 95404
     },
     "test_v31_contract.V31ControlledTransmitTests.test_v31_fsm_all_states_faults_and_clear": {
-      "peak_rss_kb": 94396,
-      "test_s": 31.987439526012167
+      "test_s": 29.167915181024,
+      "peak_rss_kb": 95504
     },
     "test_v31_contract.V31ControlledTransmitTests.test_v31_module_missing_stops_keyed_tx": {
-      "peak_rss_kb": 94380,
-      "test_s": 29.785946757998317
+      "test_s": 29.932567070936784,
+      "peak_rss_kb": 95428
     },
     "test_v31_contract.V31ControlledTransmitTests.test_v31_return_radio_stops_keyed_tx": {
-      "peak_rss_kb": 94284,
-      "test_s": 27.97421331203077
+      "test_s": 30.110065739019774,
+      "peak_rss_kb": 95320
     },
     "test_v31_contract.V31ControlledTransmitTests.test_v31_sd_back_hang_and_poweroff_stops": {
-      "peak_rss_kb": 130640,
-      "test_s": 81.72819447610527
+      "test_s": 83.50571548996959,
+      "peak_rss_kb": 131804
     },
     "test_v31_contract.V31ControlledTransmitTests.test_v31_shutdown_stops_keyed_tx": {
-      "peak_rss_kb": 94248,
-      "test_s": 27.01774834608659
+      "test_s": 29.245005764998496,
+      "peak_rss_kb": 95320
     },
     "test_v31a_contract.V31AContractTests.test_back_stops_tx_without_disabling_handled_back_receive": {
-      "peak_rss_kb": 90776,
-      "test_s": 67.43996185506694
+      "test_s": 78.93424214690458,
+      "peak_rss_kb": 95784
     },
     "test_v31a_contract.V31AContractTests.test_handles_back_long_press_not_delivered_after_exit": {
-      "peak_rss_kb": 91152,
-      "test_s": 76.43269576295279
+      "test_s": 78.9360630470328,
+      "peak_rss_kb": 91828
     },
     "test_v31a_contract.V31AContractTests.test_rom_sig_mismatch_degrades_safely": {
-      "peak_rss_kb": 90684,
-      "test_s": 28.95740678103175
+      "test_s": 33.33363542694133,
+      "peak_rss_kb": 95620
     },
     "test_v31a_contract.V31AContractTests.test_v31a_input_rtos_radio_back_and_lease": {
-      "peak_rss_kb": 90832,
-      "test_s": 73.82916234293953
+      "test_s": 80.89223499398213,
+      "peak_rss_kb": 95772
     },
     "test_v31a_contract.V31AContractTests.test_v31b_sync_exit_wakes_blocked_waiters_without_reboot": {
-      "peak_rss_kb": 91196,
-      "test_s": 74.85705822694581
+      "test_s": 79.16685465397313,
+      "peak_rss_kb": 95768
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_audiocap_desktop_launch_draw_and_back_return": {
-      "peak_rss_kb": 102624,
-      "test_s": 176.17925348307472
+      "test_s": 213.76699023903348,
+      "peak_rss_kb": 106956
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_cube3d_desktop_launch_draw_and_back_return": {
-      "peak_rss_kb": 92608,
-      "test_s": 129.94782102305908
+      "test_s": 138.43112190801185,
+      "peak_rss_kb": 93976
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_demo3_desktop_launch_draw_and_back_return": {
-      "peak_rss_kb": 92384,
-      "test_s": 111.64297601999715
+      "test_s": 113.32353480102029,
+      "peak_rss_kb": 93632
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_demo3_desktop_screenshot_button_writes_bmp_and_returns_on_back": {
-      "peak_rss_kb": 96840,
-      "test_s": 88.39055988704786
+      "test_s": 88.92380895488895,
+      "peak_rss_kb": 98032
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_demo3_screenshot_held_lock_mutation_reports_deadlock": {
-      "peak_rss_kb": 96232,
-      "test_s": 56.61657115700655
+      "test_s": 60.71527152089402,
+      "peak_rss_kb": 97376
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_demo_desktop_launch_draw_and_back_return": {
-      "peak_rss_kb": 102748,
-      "test_s": 572.4691053660354
+      "test_s": 795.4297975369263,
+      "peak_rss_kb": 106936
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_desktop_rejects_fxp2_with_bilingual_message": {
-      "peak_rss_kb": 115212,
-      "test_s": 47.82152541994583
+      "test_s": 52.72114342905115,
+      "peak_rss_kb": 114584
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_dmrdiag_desktop_launch_draw_and_back_return": {
-      "peak_rss_kb": 102720,
-      "test_s": 217.86874698696192
+      "test_s": 244.47951165796258,
+      "peak_rss_kb": 95868
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_dmrdiag_multiframe_no_alternation_and_no_visible_draw": {
-      "peak_rss_kb": 104144,
-      "test_s": 239.00276526098605
+      "test_s": 284.9675017410191,
+      "peak_rss_kb": 109164
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_freqhud_desktop_launch_draw_and_back_return": {
-      "peak_rss_kb": 101876,
-      "test_s": 128.4114642960485
+      "test_s": 170.98948204191402,
+      "peak_rss_kb": 93636
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_freqhud_multiframe_no_alternation_and_within_fb_budget": {
-      "peak_rss_kb": 102056,
-      "test_s": 190.15112745796796
+      "test_s": 184.97378809505608,
+      "peak_rss_kb": 93920
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_fsx_reentry_preserves_kernel_sem_across_22_cycles": {
-      "peak_rss_kb": 102720,
-      "test_s": 766.1151263080537
+      "test_s": 997.3676026579924,
+      "peak_rss_kb": 107232
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_launch_failure_shows_explicit_status_and_writes_fsx_log": {
       "peak_rss_kb": 122440,
       "test_s": 317.88403290498536
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_launch_failure_shows_explicit_status_and_writes_fsx_log_en": {
-      "peak_rss_kb": 100768,
-      "test_s": 329.51956286199857
+      "test_s": 356.03193891304545,
+      "peak_rss_kb": 105180
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_launch_failure_shows_explicit_status_and_writes_fsx_log_zh": {
-      "peak_rss_kb": 102928,
-      "test_s": 285.2624870070722
+      "test_s": 359.9394852339756,
+      "peak_rss_kb": 107232
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_malformed_package_matrix_is_logged_and_desktop_remains_live": {
-      "peak_rss_kb": 96488,
-      "test_s": 103.58194934495259
+      "test_s": 129.4272196519887,
+      "peak_rss_kb": 97392
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_probe_desktop_launch_draw_and_back_return": {
-      "peak_rss_kb": 92576,
-      "test_s": 125.4935088729253
+      "test_s": 134.02430217794608,
+      "peak_rss_kb": 93680
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_rateprobe_writes_csv_and_shows_write_error": {
-      "peak_rss_kb": 130100,
-      "test_s": 248.8140395929804
+      "test_s": 289.0141235049814,
+      "peak_rss_kb": 134308
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_sysinfo_desktop_launch_draw_and_back_return": {
-      "peak_rss_kb": 104912,
-      "test_s": 225.9129915999947
+      "test_s": 262.12816818000283,
+      "peak_rss_kb": 97124
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_touchcal_desktop_launch_draw_and_back_return": {
-      "peak_rss_kb": 92568,
-      "test_s": 127.30566834693309
+      "test_s": 143.31448088597972,
+      "peak_rss_kb": 93612
     },
-    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_apps_run_without_rebuild_and_reclaim_resources": {
-      "peak_rss_kb": 243120,
-      "test_s": 665.1140061719343
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_manifest_lists_expected_precompiled_apps": {
+      "test_s": 0.00035564799327403307,
+      "peak_rss_kb": 53616
+    },
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_cube3d_runs_without_rebuild_and_reclaims_resources": {
+      "test_s": 145.2564288410358,
+      "peak_rss_kb": 115872
+    },
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_demo3_runs_without_rebuild_and_reclaims_resources": {
+      "test_s": 134.4971972440835,
+      "peak_rss_kb": 115424
+    },
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_dmrdiag_runs_without_rebuild_and_reclaims_resources": {
+      "test_s": 212.64943227695767,
+      "peak_rss_kb": 115652
+    },
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_probe_runs_without_rebuild_and_reclaims_resources": {
+      "test_s": 142.45642896695063,
+      "peak_rss_kb": 115592
+    },
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_sysinfo_runs_without_rebuild_and_reclaims_resources": {
+      "test_s": 212.08070122101344,
+      "peak_rss_kb": 114128
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_exit_without_close_recovers_font_and_icons": {
-      "peak_rss_kb": 101852,
-      "test_s": 121.7926717789378
+      "test_s": 134.49270644108765,
+      "peak_rss_kb": 97524
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_filesystem_multiopen_mutations_and_font_suspend_resume": {
-      "peak_rss_kb": 96124,
-      "test_s": 79.59108959895093
+      "test_s": 76.4365275540622,
+      "peak_rss_kb": 97328
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_v31test_files_page_sequence_and_normalization": {
-      "peak_rss_kb": 96196,
-      "test_s": 73.33158712205477
+      "test_s": 78.79582890297752,
+      "peak_rss_kb": 97380
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_app_displays_too_many_open_files_reason": {
-      "peak_rss_kb": 98448,
-      "test_s": 117.21013235906139
+      "test_s": 126.71448417007923,
+      "peak_rss_kb": 99680
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_app_screenshot_request_writes_bmp_in_r9_vfs": {
-      "peak_rss_kb": 96744,
-      "test_s": 87.86894207599107
+      "test_s": 80.64571086200885,
+      "peak_rss_kb": 97784
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_canvas_geometry_corners_center_and_top_clean": {
-      "peak_rss_kb": 96192,
-      "test_s": 75.9655880209757
+      "test_s": 76.35080049501266,
+      "peak_rss_kb": 97424
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_loader_closes_app_file_and_enforces_one_file_quota_with_error": {
       "peak_rss_kb": 87812,
       "test_s": 69.2389934999519
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_supplement_font_in_memory_and_oversize_rejected": {
-      "peak_rss_kb": 148928,
-      "test_s": 101.8805282029789
+      "test_s": 115.01558081898838,
+      "peak_rss_kb": 149400
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_vfpbench_desktop_launch_draw_and_back_return": {
-      "peak_rss_kb": 102836,
-      "test_s": 163.52369810501114
+      "test_s": 179.19805274298415,
+      "peak_rss_kb": 93956
     },
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_w2e_mkdir_existing_dir_is_idempotent": {
-      "peak_rss_kb": 96088,
-      "test_s": 62.93671128700953
+      "test_s": 79.04631086997688,
+      "peak_rss_kb": 97140
     },
     "test_v3_runtime.V3RuntimeTests.test_audiocap_v3_runtime_lifecycle": {
-      "peak_rss_kb": 57544,
-      "test_s": 0.049129475955851376
+      "test_s": 0.044024802977219224,
+      "peak_rss_kb": 58596
     },
     "test_v3_runtime.V3RuntimeTests.test_canvas_fullscreen_write_preserves_module_image_and_returns": {
-      "peak_rss_kb": 58116,
-      "test_s": 0.2501017670147121
+      "test_s": 0.29665033996570855,
+      "peak_rss_kb": 59420
     },
     "test_v3_runtime.V3RuntimeTests.test_cube3d_v3_runtime_lifecycle": {
-      "peak_rss_kb": 57216,
-      "test_s": 0.021615647012367845
+      "test_s": 0.021908643073402345,
+      "peak_rss_kb": 58316
     },
     "test_v3_runtime.V3RuntimeTests.test_demo_v3_runtime_lifecycle": {
-      "peak_rss_kb": 56964,
-      "test_s": 0.03491690207738429
+      "test_s": 0.022461320972070098,
+      "peak_rss_kb": 58352
     },
     "test_v3_runtime.V3RuntimeTests.test_dmrdiag_v3_runtime_lifecycle": {
-      "peak_rss_kb": 57204,
-      "test_s": 0.03394178603775799
+      "test_s": 0.056087933015078306,
+      "peak_rss_kb": 58408
     },
     "test_v3_runtime.V3RuntimeTests.test_freqhud_v3_runtime_lifecycle": {
-      "peak_rss_kb": 57180,
-      "test_s": 0.03308547998312861
+      "test_s": 0.07135398604441434,
+      "peak_rss_kb": 58292
     },
     "test_v3_runtime.V3RuntimeTests.test_loader_rejects_module_file_crc_mismatch": {
-      "peak_rss_kb": 75088,
-      "test_s": 1.1597458759788424
+      "test_s": 1.8732387259369716,
+      "peak_rss_kb": 76020
     },
     "test_v3_runtime.V3RuntimeTests.test_migrated_apps_present_draw_and_return_on_back": {
-      "peak_rss_kb": 72124,
-      "test_s": 0.30151896097231656
+      "test_s": 0.34052237402647734,
+      "peak_rss_kb": 75772
     },
     "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v312_platform": {
-      "peak_rss_kb": 72456,
-      "test_s": 0.21959033398889005
+      "peak_rss_kb": 78380,
+      "test_s": 0.18763137003406882
     },
     "test_v3_runtime.V3RuntimeTests.test_module_calls_app_and_returns_result": {
-      "peak_rss_kb": 56776,
-      "test_s": 0.011071857996284962
+      "test_s": 0.011272276984527707,
+      "peak_rss_kb": 57736
     },
     "test_v3_runtime.V3RuntimeTests.test_module_rejects_unavailable_task_capability_before_app": {
-      "peak_rss_kb": 60452,
-      "test_s": 0.013195320032536983
+      "test_s": 0.013676927075721323,
+      "peak_rss_kb": 61616
     },
     "test_v3_runtime.V3RuntimeTests.test_packaged_demo3_runs_presents_and_returns_on_back": {
-      "peak_rss_kb": 57164,
-      "test_s": 0.055780856986530125
+      "test_s": 0.0524802760919556,
+      "peak_rss_kb": 58336
     },
     "test_v3_runtime.V3RuntimeTests.test_probe_v3_runtime_lifecycle": {
-      "peak_rss_kb": 57804,
-      "test_s": 0.025965200969949365
+      "test_s": 0.03706842998508364,
+      "peak_rss_kb": 58932
     },
     "test_v3_runtime.V3RuntimeTests.test_static_b0_task_stack_and_live_timeout_fallback": {
-      "peak_rss_kb": 57108,
-      "test_s": 0.11275639501400292
+      "test_s": 0.17888476408552378,
+      "peak_rss_kb": 58460
     },
     "test_v3_runtime.V3RuntimeTests.test_sysinfo_v3_runtime_lifecycle": {
-      "peak_rss_kb": 57656,
-      "test_s": 0.10129283694550395
+      "test_s": 0.09786838898435235,
+      "peak_rss_kb": 58860
     },
     "test_v3_runtime.V3RuntimeTests.test_touchcal_v3_runtime_lifecycle": {
-      "peak_rss_kb": 57140,
-      "test_s": 0.02489320596214384
+      "test_s": 0.04542085900902748,
+      "peak_rss_kb": 58224
     },
     "test_v3_runtime.V3RuntimeTests.test_trusted_diagnostic_flag_is_explicit_context_metadata": {
-      "peak_rss_kb": 56676,
-      "test_s": 0.06675906002055854
+      "test_s": 0.05603270896244794,
+      "peak_rss_kb": 57940
     },
     "test_v3_runtime.V3RuntimeTests.test_vfpbench_v3_runtime_lifecycle": {
-      "peak_rss_kb": 57168,
-      "test_s": 0.023831252939999104
+      "test_s": 0.024982008966617286,
+      "peak_rss_kb": 58352
+    },
+    "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v314_platform": {
+      "test_s": 0.17964837898034602,
+      "peak_rss_kb": 85016
+    },
+    "test_verify_pipeline.ManifestValidationTests.test_manifest_rejects_unregistered_or_factory_image_diff": {
+      "test_s": 0.0012829490005970001,
+      "peak_rss_kb": 33720
+    },
+    "test_verify_pipeline.ManifestValidationTests.test_manifest_requires_exactly_six_unchanged_protections": {
+      "test_s": 0.0008847159333527088,
+      "peak_rss_kb": 33764
+    },
+    "test_verify_pipeline.ManifestValidationTests.test_valid_manifest_reports_lowest_diff_and_hash_consistency": {
+      "test_s": 0.0007397729204967618,
+      "peak_rss_kb": 31796
+    },
+    "test_verify_pipeline.PipelineDefinitionTests.test_build_and_test_work_items_form_the_unified_dag": {
+      "test_s": 0.8079181369394064,
+      "peak_rss_kb": 70352
+    },
+    "test_verify_pipeline.PipelineDefinitionTests.test_default_memory_reserve_and_job_limit": {
+      "test_s": 0.0004016819875687361,
+      "peak_rss_kb": 33564
+    },
+    "test_verify_pipeline.PipelineDefinitionTests.test_every_mutation_target_is_scheduled": {
+      "test_s": 0.5704204339999706,
+      "peak_rss_kb": 62260
+    },
+    "test_verify_pipeline.PipelineDefinitionTests.test_full_suite_duplicates_are_not_scheduled_as_extra_steps": {
+      "test_s": 0.48524847091175616,
+      "peak_rss_kb": 70396
+    },
+    "test_verify_pipeline.ResourcePlanningTests.test_all_cores_busy_keeps_jobs_at_one": {
+      "test_s": 0.0020956669468432665,
+      "peak_rss_kb": 32256
+    },
+    "test_verify_pipeline.ResourcePlanningTests.test_eight_cpus_and_sixteen_gib_default_reserve_plan_seven_jobs": {
+      "test_s": 0.0018901900621131063,
+      "peak_rss_kb": 33784
+    },
+    "test_verify_pipeline.ResourcePlanningTests.test_jobs_stay_at_least_one_when_memory_is_below_reserve": {
+      "test_s": 0.001989537035115063,
+      "peak_rss_kb": 33656
+    },
+    "test_verify_pipeline.ResourcePlanningTests.test_zero_cpu_quota_keeps_jobs_at_one": {
+      "test_s": 0.0012482990277931094,
+      "peak_rss_kb": 33600
+    },
+    "test_verify_pipeline.UnifiedSchedulerTests.test_dependencies_wait_for_success_and_block_descendants": {
+      "test_s": 0.0008466331055387855,
+      "peak_rss_kb": 31860
+    },
+    "test_verify_pipeline.UnifiedSchedulerTests.test_fake_executor_never_exceeds_the_planned_concurrency": {
+      "test_s": 0.0005552000366151333,
+      "peak_rss_kb": 31880
+    },
+    "test_verify_pipeline.UnifiedSchedulerTests.test_memory_gate_pauses_start_until_reserve_and_rss_fit": {
+      "test_s": 0.0006351140327751637,
+      "peak_rss_kb": 31912
+    },
+    "test_verify_pipeline.UnifiedSchedulerTests.test_missing_worker_result_is_recorded_as_crash": {
+      "test_s": 0.0005143010057508945,
+      "peak_rss_kb": 31712
+    },
+    "test_verify_pipeline.UnifiedSchedulerTests.test_multi_slot_task_is_not_bypassed_by_single_slot_tasks": {
+      "test_s": 0.00040271796751767397,
+      "peak_rss_kb": 31704
+    },
+    "test_verify_pipeline.UnifiedSchedulerTests.test_ready_tasks_start_by_historical_duration_descending": {
+      "test_s": 0.0005086830351501703,
+      "peak_rss_kb": 31832
+    },
+    "test_w9_spectrum_unicorn.W9SpectrumDumpTests.test_d1_scope_history_falls_back_to_full_swap": {
+      "test_s": 2.072290895972401,
+      "peak_rss_kb": 90412
+    },
+    "test_fsx_r9.FSXR9FullTests.test_95_w9_scope_mode_40_forces_full_swap": {
+      "test_s": 373.3917079719249,
+      "peak_rss_kb": 122048
+    },
+    "test_fsx_r9.FSXR9FullTests.test_97_w9_scope_mode_c0_forces_full_swap": {
+      "test_s": 347.6929197800346,
+      "peak_rss_kb": 123176
+    },
+    "test_fsx_r9.FSXR9FullTests.test_99_w9_cached_scope_mode_alone_forces_full_swap": {
+      "test_s": 341.7192367350217,
+      "peak_rss_kb": 124112
+    },
+    "test_fsx_r9.FSXR9FullTests.test_96_w9_scope_mode_80_forces_full_swap": {
+      "test_s": 358.95490505499765,
+      "peak_rss_kb": 123108
+    },
+    "test_fsx_r9.FSXR9FullTests.test_98_w9_live_scope_mode_alone_forces_full_swap": {
+      "test_s": 356.20259397197515,
+      "peak_rss_kb": 122972
+    },
+    "test_fsx_r9.FSXR9FullTests.test_100_w10_full_swap_pending_page_flip_presents_one_complete_frame": {
+      "test_s": 21.678706842008978,
+      "peak_rss_kb": 133312
+    },
+    "test_fsx_r9.FSXR9FullTests.test_101_w10_cold_page_flip_presents_complete_frame_after_swap": {
+      "test_s": 21.430230714031495,
+      "peak_rss_kb": 145008
+    },
+    "test_fsx_r9.FSXR9FullTests.test_102_w10_full_swap_pending_back_and_forth_pages_are_atomic": {
+      "test_s": 26.51390145800542,
+      "peak_rss_kb": 133292
+    },
+    "test_fsx_r9.FSXR9FullTests.test_103_w10_fb1_not_borrowed_when_swap_is_not_ready": {
+      "test_s": 21.23291518492624,
+      "peak_rss_kb": 133320
+    },
+    "test_fsx_r9.FSXR9FullTests.test_104_w10_fb1_not_borrowed_during_async_restore": {
+      "test_s": 21.537837030016817,
+      "peak_rss_kb": 133352
+    },
+    "test_verify_pipeline.ReleaseSumsValidationTests.test_release_sums_cover_exact_file_list_and_hashes": {
+      "test_s": 0.0018018260598182678,
+      "peak_rss_kb": 33716
+    },
+    "test_verify_pipeline.ReleaseSumsValidationTests.test_release_sums_reject_unlisted_release_file": {
+      "test_s": 0.0020877060014754534,
+      "peak_rss_kb": 33732
+    },
+    "test_verify_pipeline.ReleaseSumsValidationTests.test_release_sums_rejects_hash_mismatch": {
+      "test_s": 0.002672104979865253,
+      "peak_rss_kb": 33768
+    },
+    "test_fsx_r9.FSXR9FullTests.test_105_w8_top_strip_redraw_restores_background_without_accumulation": {
+      "test_s": 37.43542630993761,
+      "peak_rss_kb": 95368
     }
-  },
-  "version": 1
+  }
 }

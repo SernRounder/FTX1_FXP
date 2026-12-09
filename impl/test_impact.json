@@ -5,10 +5,9 @@
     "test_v31a_contract.V31AContractTests.test_v31a_input_rtos_radio_back_and_lease",
     "test_v31a_contract.V31AContractTests.test_v31b_sync_exit_wakes_blocked_waiters_without_reboot",
     "test_v31a_contract.V31AContractTests.test_rom_sig_mismatch_degrades_safely",
-    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_apps_run_without_rebuild_and_reclaim_resources",
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v31_filesystem_multiopen_mutations_and_font_suspend_resume",
     "test_fsx_r9.FSXR9FullTests.test_55_t7_1_swap_roundtrip_entry0_0x60443ae8",
-    "test_dmrdiag.DMRDiagTests.test_02_desktop_launch_offscreen_render_and_return_and_exit_reboot",
+    "test_dmrdiag.DMRDiagTests.test_02_desktop_launch_render_back_and_nor_safety",
     "test_audiocap.TestAudiocap.test_06_signature_policy_negative_scan",
     "test_probe.ProbeOfflineTests.test_01_fat_limits_and_safe_all_log_flow",
     "test_probe.ProbeOfflineTests.test_02_probe_is_trusted_v3_with_b0_headroom",
@@ -24,7 +23,7 @@
     "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths",
     "test_batch1_regressions.Batch1RegressionTests.test_contract_V5_fsx_log_format_path_and_rotation",
     "test_batch1_regressions.Batch1RegressionTests.test_contract_V5_reproducible_build_identity",
-    "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v312",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v314",
     "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_hard_hang_reboots",
     "test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat",
     "test_v31_contract.V31ControlledTransmitTests.test_v31_fsm_all_states_faults_and_clear",
@@ -39,9 +38,19 @@
     "test_fsx_r9.FSXR9FullTests.test_63_u2_scan_limits_sorting_and_header_only_reads",
     "test_fsx_r9.FSXR9FullTests.test_64_u2_page_icon_cache_is_chunked_bounded_and_evictable",
     "test_fsx_r9.FSXR9FullTests.test_65_u2_launches_the_40th_sorted_app_after_paging",
+    "test_fsx_r9.FSXR9FullTests.test_82_w8_idle_prefetches_the_next_page_before_flip",
+    "test_fsx_r9.FSXR9FullTests.test_83_w8_app_return_restarts_next_page_prefetch",
+    "test_fsx_r9.FSXR9FullTests.test_84_w8_page_turn_synchronously_fills_unready_icons",
+    "test_fsx_r9.FSXR9FullTests.test_85_w8_continuous_touch_yields_to_background_prefetch",
     "test_txtest.TXTestTests.test_txtest_bilingual_package_two_step_lease_and_stop_mutations",
     "test_txtest.TXTestTests.test_txtest_tx_start_lease_is_capped_and_simulation_is_bounded",
-    "test_batch1_regressions.Batch1RegressionTests.test_contract_A2_path_normalization_and_ui_write"
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_A2_path_normalization_and_ui_write",
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_manifest_lists_expected_precompiled_apps",
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_demo3_runs_without_rebuild_and_reclaims_resources",
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_cube3d_runs_without_rebuild_and_reclaims_resources",
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_probe_runs_without_rebuild_and_reclaims_resources",
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_dmrdiag_runs_without_rebuild_and_reclaims_resources",
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_sysinfo_runs_without_rebuild_and_reclaims_resources"
   ],
   "dangerous_path_patterns": [
     "impl/hooks.S",
@@ -216,6 +225,7 @@
         "reboot_after_plugin_hang",
         "replay_queued_events",
         "safe_color",
+        "vfp_fill_grad_v_slice",
         "set_reject_reason",
         "set_status",
         "u32_div",
@@ -253,6 +263,7 @@
         "draw_icon_placeholder",
         "draw_pill_btn",
         "draw_poweroff_box",
+        "fill_desktop_bg_rect",
         "fill_rect",
         "finish_launcher_release",
         "flip_gr1_to_back",
@@ -289,7 +300,9 @@
         "icon_cache_is_ready",
         "icon_prefetch_begin",
         "icon_prefetch_fail",
-        "icon_prefetch_step"
+        "icon_prefetch_page_for_order",
+        "icon_prefetch_step",
+        "preload_current_page_icons_sync"
       ],
       "paths": [
         "impl/test_plugin_render_guard.py",
@@ -1677,12 +1690,6 @@
       "plugin:apps",
       "test-code"
     ],
-    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_apps_run_without_rebuild_and_reclaim_resources": [
-      "legacy-v30-fixtures",
-      "plugin:apps",
-      "v3-platform",
-      "test-code"
-    ],
     "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v3_canvas_geometry_corners_center_and_top_clean": [
       "desktop-ui",
       "v3-platform",
@@ -2092,6 +2099,40 @@
       "sd-io",
       "test-code"
     ],
+    "test_fsx_r9.FSXR9FullTests.test_105_w8_top_strip_redraw_restores_background_without_accumulation": [
+      "cold-code",
+      "desktop-ui",
+      "graphics",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_82_w8_idle_prefetches_the_next_page_before_flip": [
+      "desktop-ui",
+      "input",
+      "keys-encoder",
+      "sd-io",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_83_w8_app_return_restarts_next_page_prefetch": [
+      "desktop-ui",
+      "entry-exit-anim",
+      "fs-handles",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_84_w8_page_turn_synchronously_fills_unready_icons": [
+      "desktop-ui",
+      "graphics",
+      "input",
+      "sd-io",
+      "test-code"
+    ],
+    "test_fsx_r9.FSXR9FullTests.test_85_w8_continuous_touch_yields_to_background_prefetch": [
+      "desktop-ui",
+      "input",
+      "keys-encoder",
+      "swap",
+      "touch",
+      "test-code"
+    ],
     "test_fsx_r9.FSXR9FullTests.test_80_u5_missing_icon_defaults_and_failures_commit_locally": [
       "desktop-ui",
       "graphics",
@@ -2133,7 +2174,7 @@
       "test-code",
       "v3-platform"
     ],
-    "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v312_platform": [
+    "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v314_platform": [
       "build-image",
       "cold-code",
       "swap",
@@ -2145,6 +2186,42 @@
       "input",
       "test-code",
       "v3-platform"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_manifest_lists_expected_precompiled_apps": [
+      "legacy-v30-fixtures",
+      "plugin:apps",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_demo3_runs_without_rebuild_and_reclaims_resources": [
+      "legacy-v30-fixtures",
+      "plugin:apps",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_cube3d_runs_without_rebuild_and_reclaims_resources": [
+      "legacy-v30-fixtures",
+      "plugin:apps",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_probe_runs_without_rebuild_and_reclaims_resources": [
+      "legacy-v30-fixtures",
+      "plugin:apps",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_dmrdiag_runs_without_rebuild_and_reclaims_resources": [
+      "legacy-v30-fixtures",
+      "plugin:apps",
+      "v3-platform",
+      "test-code"
+    ],
+    "test_v3_desktop_apps.V3DesktopAppLifecycleTests.test_v30_precompiled_sysinfo_runs_without_rebuild_and_reclaims_resources": [
+      "legacy-v30-fixtures",
+      "plugin:apps",
+      "v3-platform",
+      "test-code"
     ]
   },
   "version": 1

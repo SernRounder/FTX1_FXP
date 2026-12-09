@@ -4,7 +4,7 @@
 
 ## 文件
 
-- `include/fsx_v3_api.h`：应用接口（当前平台 v3.1.0，ABI `0x0301`，平台版本 `0x00030100`；仅使用基础能力或 v3.0.1 能力的应用也可设 `--min-platform 0x00030001` 或 `0x00030000`）。
+- `include/fsx_v3_api.h`：应用接口（当前平台 v3.1.4，ABI `0x0301`，平台版本 `0x00030104`；仅使用基础能力或 v3.0.1 能力的应用也可设 `--min-platform 0x00030001` 或 `0x00030000`）。
 - `impl/fsx_v3_format.h`：应用与模块文件格式定义。
 - `ld/app_v3.ld`：B0 应用链接脚本，加载地址 `0x607E8B40`，最大代码与 BSS 区间为 768 KiB。
 - `tools/build_app.py`：用 Clang 和 LLD 编译 C 源文件，并打包成 `.ftx1app`。

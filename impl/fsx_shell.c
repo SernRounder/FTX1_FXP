@@ -13,10 +13,15 @@
 
 #define CALL(type, address) ((type)(uintptr_t)(address))
 #define ICON_PREFETCH_CHUNK_BYTES 512u
+#define ICON_BACKGROUND_CHUNK_BYTES 1024u
+#define ICON_SECONDARY_WARMUP_FRAMES 0u
+#define ICON_BACKGROUND_DELAY_LOOPS 1u
+#define ICON_BACKGROUND_DIRECT_DELAY_LOOPS 8u
 #define ICON_INDEX_INVALID 0xFFFFFFFFu
 #define ICON_PREFETCH_FULL_REDRAW 0xFFFFFFFFu
 #define ICON_SLOT_DIRTY_TOP_PAD 8u
 #define ICON_SLOT_DIRTY_HEIGHT 82u
+#define DESKTOP_TOP_STRIP_HEIGHT 78u
 #define KEY_SUB_DIAL 0x0320u
 #define ICON_SECONDARY_CACHE_ADDR FB1_ADDR
 #define ICON_SECONDARY_ICON_BYTES 12288u
@@ -59,7 +64,10 @@ static uint8_t icon_secondary_valid[MAX_PLUGINS];
 static icon_prefetch_t icon_prefetch;
 static uint32_t icon_prefetch_chunk_limit = ICON_PREFETCH_CHUNK_BYTES;
 static uint32_t icon_background_delay;
-static uint32_t icon_secondary_warmup;
+static volatile uint32_t icon_secondary_warmup;
+static uint32_t icon_prefetch_sync_mode;
+static uint32_t icon_prefetch_background_mode;
+static uint32_t icon_prefetch_io_this_step;
 static uint32_t g_selected_idx = ICON_INDEX_INVALID;
 static uint8_t  g_sub_dial_held;
 static uint32_t g_last_beep_ticks;
@@ -563,7 +571,9 @@ static uint32_t icon_cache_primary_ready(uint32_t idx)
 static uint32_t icon_secondary_area_is_desktop(void)
 {
     return g_shost != 0 && g_shost->single_layer != 0 &&
-           *g_shost->single_layer != 0u && g_shost->fsx->in_plugin == 0u &&
+           g_shost->anim_io_mode != 0 &&
+           *g_shost->single_layer != 0u && *g_shost->anim_io_mode == 0u &&
+           g_shost->fsx->swap_ready != 0u && g_shost->fsx->in_plugin == 0u &&
            g_shost->fsx->desktop_visible != 0u;
 }
 
@@ -1082,6 +1092,33 @@ static uint32_t first_app_index_on_page(uint32_t page)
     return FIRST_PAGE_APPS + (page - 1u) * ICONS_PER_PAGE;
 }
 
+static uint32_t icon_prefetch_page_for_order(uint32_t order)
+{
+    uint32_t page_count = g_shost->fsx->num_pages ? g_shost->fsx->num_pages : 1u;
+    uint32_t current = g_shost->fsx->cur_page;
+    uint32_t next = current + 1u;
+    uint32_t previous = (current != 0u) ? current - 1u : ICON_INDEX_INVALID;
+
+    if (next < page_count) {
+        if (order == 0u)
+            return next;
+        --order;
+    }
+    if (previous != ICON_INDEX_INVALID) {
+        if (order == 0u)
+            return previous;
+        --order;
+    }
+    for (uint32_t page = 0u; page < page_count; ++page) {
+        if (page == current || page == next || page == previous)
+            continue;
+        if (order == 0u)
+            return page;
+        --order;
+    }
+    return current;
+}
+
 static void launcher_sync_selection(uint32_t keep_page)
 {
     uint32_t count = g_shost->fsx->plugin_count;
@@ -1160,9 +1197,11 @@ static void preload_current_page_icons_sync(void)
     if (!g_shost || !g_shost->sd_is_mounted || g_shost->sd_is_mounted() == 0u)
         return;
     uint32_t max_steps = DESKTOP_SLOTS * 4u + 4u;
-    icon_prefetch_chunk_limit = FXA_ICON_DATA_BYTES;
+    icon_prefetch_chunk_limit = FXA_ICON_PIXELS * 2u;
+    icon_prefetch_sync_mode = 1u;
     while (icon_page_has_pending() != 0u && max_steps-- > 0u)
         (void)icon_prefetch_step();
+    icon_prefetch_sync_mode = 0u;
     icon_prefetch_chunk_limit = ICON_PREFETCH_CHUNK_BYTES;
 }
 
@@ -1286,6 +1325,7 @@ static uint32_t icon_prefetch_begin(uint32_t idx, uint32_t secondary_target)
         set_reject_reason(plugins[idx].filename, "v3 icon open");
         return (secondary_target == 0u) ? idx + 1u : 0u;
     }
+    icon_prefetch_io_this_step = 1u;
     if (plugins[idx].icon_size == 0u ||
         CALL(int32_t (*)(void *, int32_t, int32_t), FAT_FSEEK)(fp,
             (int32_t)plugins[idx].icon_offset, 0) != 0 ||
@@ -1321,10 +1361,11 @@ static uint32_t icon_prefetch_begin(uint32_t idx, uint32_t secondary_target)
     return 0u;
 }
 
-/* Read at most one small image block per desktop loop; page drawing never waits for an icon. */
+/* Read one bounded image block per idle loop; page turns fill their visible page synchronously. */
 __attribute__((noinline, used))
 uint32_t icon_prefetch_step(void)
 {
+    icon_prefetch_io_this_step = 0u;
     if (!g_shost->sd_is_mounted()) {
         if (icon_prefetch.fp)
             icon_prefetch_cancel();
@@ -1334,7 +1375,7 @@ uint32_t icon_prefetch_step(void)
         uint32_t visible = app_is_on_current_page(icon_prefetch.app_index);
         if ((icon_prefetch.secondary_target == 0u && !visible) ||
             (icon_prefetch.secondary_target != 0u &&
-             (visible || !icon_secondary_area_is_desktop())))
+             !icon_secondary_area_is_desktop()))
             icon_prefetch_cancel();
     }
     if (!icon_prefetch.fp) {
@@ -1358,32 +1399,37 @@ uint32_t icon_prefetch_step(void)
         }
         if (!icon_secondary_area_is_desktop())
             return 0u;
-        for (uint32_t i = 0u; i < g_shost->fsx->plugin_count; ++i) {
-            if (plugins[i].valid != 0u && plugins[i].has_icon != 0u &&
-                icon_cache_primary_ready(i) && !icon_secondary_ready(i)) {
-                if (++icon_background_delay < 8u)
+        uint32_t delay_limit = (icon_prefetch_background_mode != 0u) ?
+                               ICON_BACKGROUND_DELAY_LOOPS : ICON_BACKGROUND_DIRECT_DELAY_LOOPS;
+        if (++icon_background_delay < delay_limit)
+            return 0u;
+        icon_background_delay = 0u;
+        uint32_t page_count = g_shost->fsx->num_pages ? g_shost->fsx->num_pages : 1u;
+        for (uint32_t order = 0u; order < page_count; ++order) {
+            uint32_t page = icon_prefetch_page_for_order(order);
+            for (uint32_t slot = 0u; slot < DESKTOP_SLOTS; ++slot) {
+                int32_t item = page_app_index(page, slot);
+                if (item < 0 || plugins[item].valid == 0u || plugins[item].has_icon == 0u)
+                    continue;
+                uint32_t idx = (uint32_t)item;
+                if (icon_secondary_ready(idx))
+                    continue;
+                if (icon_cache_primary_ready(idx)) {
+                    icon_secondary_copy_from_primary(idx);
                     return 0u;
-                icon_background_delay = 0u;
-                icon_secondary_copy_from_primary(i);
-                return 0u;
+                }
+                return icon_prefetch_begin(idx, 1u);
             }
         }
-        for (uint32_t i = 0u; i < g_shost->fsx->plugin_count; ++i) {
-            if (plugins[i].valid == 0u || plugins[i].has_icon == 0u ||
-                icon_secondary_ready(i) || app_is_on_current_page(i))
-                continue;
-            if (++icon_background_delay < 8u)
-                return 0u;
-            icon_background_delay = 0u;
-            return icon_prefetch_begin(i, 1u);
-        }
-        icon_background_delay = 0u;
         return 0u;
     }
 
     uint32_t remain = FXA_ICON_DATA_BYTES - icon_prefetch.data_offset;
-    uint32_t chunk = (remain > icon_prefetch_chunk_limit) ?
-                     icon_prefetch_chunk_limit : remain;
+    uint32_t chunk_limit = icon_prefetch_chunk_limit;
+    if (icon_prefetch_sync_mode == 0u && icon_prefetch_background_mode != 0u &&
+        icon_prefetch.secondary_target != 0u)
+        chunk_limit = ICON_BACKGROUND_CHUNK_BYTES;
+    uint32_t chunk = (remain > chunk_limit) ? chunk_limit : remain;
     uint8_t *dst;
     if (icon_prefetch.secondary_target != 0u) {
         dst = icon_secondary_ptr(icon_prefetch.app_index) + icon_prefetch.data_offset;
@@ -1393,6 +1439,7 @@ uint32_t icon_prefetch_step(void)
         dst = icon_a8_ptr(icon_prefetch.cache_slot) +
               (icon_prefetch.data_offset - FXA_ICON_PIXELS * 2u);
     }
+    icon_prefetch_io_this_step = 1u;
     uint32_t got = CALL(uint32_t (*)(void *, uint32_t, uint32_t, void *), FAT_FREAD)(
         dst, 1u, chunk, icon_prefetch.fp);
     if (got != chunk)
@@ -1807,9 +1854,14 @@ static void fill_desktop_bg_rect(uint32_t fb, int32_t x, int32_t y, int32_t w, i
     if (y + h > (int32_t)DISPLAY_H) h = (int32_t)DISPLAY_H - y;
     if (w <= 0 || h <= 0)
         return;
-    uint16_t top_c = desktop_background_color_at((uint32_t)y);
-    uint16_t bot_c = desktop_background_color_at((uint32_t)(y + h - 1));
-    sh_fill_grad_v(fb, (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h, top_c, bot_c);
+    if (g_shost->fsx->vfp_enabled != 0u) {
+        vfp_fill_grad_v_slice(fb, (uint32_t)x, (uint32_t)y, (uint32_t)w, (uint32_t)h,
+                              0x0843u, 0x10E7u, DISPLAY_H);
+        return;
+    }
+    for (int32_t row = 0; row < h; ++row)
+        g_shost->fill_rect(fb, (uint32_t)x, (uint32_t)(y + row), (uint32_t)w, 1u,
+                           desktop_background_color_at((uint32_t)(y + row)));
 }
 
 static void render_launcher_app_icon(uint32_t target, uint32_t slot, uint32_t idx)
@@ -1993,14 +2045,15 @@ static void render_and_present_launcher(uint32_t top_only)
     uint32_t fb = OFFSCREEN_B0_ADDR;
 
     if (top_only != 0u) {
+        fill_desktop_bg_rect(fb, 0, 0, (int32_t)DISPLAY_W, (int32_t)DESKTOP_TOP_STRIP_HEIGHT);
         render_top_strip(fb);
-        g_shost->present_buffer_ex(OFFSCREEN_B0_ADDR, 0u, 76u, 1u);
+        g_shost->present_buffer_ex(OFFSCREEN_B0_ADDR, 0u, DESKTOP_TOP_STRIP_HEIGHT, 1u);
     } else {
         render_launcher(fb);
         g_shost->present_buffer_ex(OFFSCREEN_B0_ADDR, 0u, DISPLAY_H, 1u);
         /* Start using FB1 only after the first desktop frame has been presented. */
         if (g_shost->fsx->desktop_visible == 0u)
-            icon_secondary_warmup = 32u;
+            icon_secondary_warmup = ICON_SECONDARY_WARMUP_FRAMES;
         g_shost->fsx->desktop_visible = 1u;
     }
 
@@ -2135,7 +2188,7 @@ void draw_about_screen(uint32_t page)
                 uint32_t used = n;
                 if (line_no == 1u) {
                     append_char(line, &used, ' ');
-                    append_text(line, &used, "FSX v3.1.3a");
+                    append_text(line, &used, "FSX v3.1.4b");
                 } else if (line_no == 2u) {
                     append_char(line, &used, ' ');
                     append_text(line, &used, FSX_BUILD_DATE);
@@ -2292,11 +2345,14 @@ static void finish_launcher_release(int32_t rx, int32_t ry)
     g_shost->fsx->down_btn = 0u;
 }
 
-static uint32_t handle_launcher_touch(void)
+static uint32_t handle_launcher_touch(uint32_t *input_seen)
 {
     int32_t tx = 0, ty = 0;
+    uint32_t was_down = g_shost->fsx->touch_down;
     uint32_t raw = g_shost->poll_touch_raw(&tx, &ty);
     uint32_t redraw = 0u;
+    if (input_seen)
+        *input_seen = (raw != 0u || was_down != 0u) ? 1u : 0u;
 
     if (raw == 2u || raw == 4u) {
         int32_t prev_p = g_shost->fsx->pressed_slot;
@@ -2677,8 +2733,7 @@ static void fsx_desktop_loop(void)
     g_shost->fsx->last_radio_sig = radio_state_sig();
     g_shost->fsx->last_powon_sig =
         ((uint32_t)(*(const volatile uint8_t *)(uintptr_t)POWON_STATE) << 16) ^ *g_shost->pwr_events;
-    /* Match the old scan-time icon availability without delaying the first frame
-       beyond its 10-app read budget. Page changes after this remain 512-B steps. */
+    /* Keep first-page icons synchronous before the first desktop frame. */
     icon_prefetch_chunk_limit = FXA_ICON_PIXELS * 2u;
     while (icon_page_has_pending() != 0u)
         (void)icon_prefetch_step();
@@ -2689,6 +2744,8 @@ static void fsx_desktop_loop(void)
         uint32_t now = g_shost->pmccntr_read();
         uint32_t delta = now - g_shost->fsx->cycle_last;
         uint32_t redraw = 0u;
+        uint32_t input_seen = 0u;
+        uint32_t page_changed = 0u;
 
         g_shost->fsx->cycle_last = now;
         g_shost->fsx->cycle_accum += delta;
@@ -2699,9 +2756,12 @@ static void fsx_desktop_loop(void)
         ++g_shost->fsx->loops;
 
         uint16_t key_dummy = 0u;
-        (void)g_shost->poll_keys(&key_dummy);
+        if (g_shost->poll_keys(&key_dummy) != 0u)
+            input_seen = 1u;
 
         int32_t sub_delta = g_shost->poll_encoder(FSX_ENC_SUB_DIAL);
+        if (sub_delta != 0)
+            input_seen = 1u;
         uint32_t pcount = g_shost->fsx->plugin_count;
         if (sub_delta != 0 && pcount > 0u) {
             uint32_t prev_idx = (g_selected_idx < pcount) ? g_selected_idx : 0u;
@@ -2720,12 +2780,16 @@ static void fsx_desktop_loop(void)
             if (next_idx != g_selected_idx || next_page != prev_page) {
                 g_selected_idx = next_idx;
                 g_shost->fsx->cur_page = next_page;
+                if (next_page != prev_page)
+                    page_changed = 1u;
                 launcher_beep(FSX_V3_BEEP_CLICK, 0u);
                 redraw = 1u;
             }
         }
 
         int32_t page_delta = g_shost->poll_encoder(FSX_ENC_FUNC);
+        if (page_delta != 0)
+            input_seen = 1u;
         if (page_delta != 0 && g_shost->fsx->num_pages > 1u) {
             int32_t next_page = (int32_t)g_shost->fsx->cur_page + page_delta;
             if (next_page < 0)
@@ -2734,6 +2798,7 @@ static void fsx_desktop_loop(void)
                 next_page = (int32_t)g_shost->fsx->num_pages - 1;
             if ((uint32_t)next_page != g_shost->fsx->cur_page) {
                 g_shost->fsx->cur_page = (uint32_t)next_page;
+                page_changed = 1u;
                 launcher_sync_selection(1u);
                 redraw = 1u;
             }
@@ -2743,6 +2808,7 @@ static void fsx_desktop_loop(void)
             uint16_t kcode = 0u;
             uint8_t ksub = 0u;
             while (g_shost->legacy_api->pop_key_event(&kcode, &ksub) != 0u) {
+                input_seen = 1u;
                 if (kcode == KEY_SUB_DIAL) {
                     if (ksub == FSX_KEY_PRESS && g_sub_dial_held == 0u) {
                         g_sub_dial_held = 1u;
@@ -2759,10 +2825,14 @@ static void fsx_desktop_loop(void)
             }
         }
 
-        if (handle_launcher_touch() != 0u)
+        uint32_t touch_input = 0u;
+        if (handle_launcher_touch(&touch_input) != 0u)
             redraw = 1u;
+        if (touch_input != 0u)
+            input_seen = 1u;
 
         if (*g_shost->back_pending != 0u) {
+            input_seen = 1u;
             *g_shost->back_pending = 0u;
             if (g_shost->fsx->swap_ready != 0u) {
                 g_shost->fsx->return_radio_requested = 1u;
@@ -2811,7 +2881,26 @@ static void fsx_desktop_loop(void)
             redraw = 1u;
         }
 
-        uint32_t icon_update = icon_prefetch_step();
+        if (page_changed != 0u) {
+            if (icon_prefetch.fp && !app_is_on_current_page(icon_prefetch.app_index))
+                icon_prefetch_cancel();
+            preload_current_page_icons_sync();
+            redraw = 1u;
+        }
+
+        uint32_t background_idle = input_seen == 0u && g_shost->fsx->touch_down == 0u &&
+                                  g_shost->fsx->in_anim == 0u &&
+                                  g_shost->fsx->swap_busy == 0u &&
+                                  g_shost->fsx->in_plugin == 0u &&
+                                  *g_shost->anim_io_mode == 0u;
+        uint32_t icon_update = 0u;
+        if (background_idle != 0u) {
+            icon_prefetch_background_mode = 1u;
+            icon_update = icon_prefetch_step();
+            icon_prefetch_background_mode = 0u;
+        } else {
+            icon_prefetch_cancel();
+        }
         uint32_t icon_ready_idx = ICON_INDEX_INVALID;
         if (icon_update == ICON_PREFETCH_FULL_REDRAW) {
             redraw = 1u;
@@ -2847,7 +2936,7 @@ static void fsx_desktop_loop(void)
                 render_and_present_launcher(1u);
                 g_shost->fsx->draw_cycle = now;
             }
-            g_shost->delay_ticks(2);
+            g_shost->delay_ticks(icon_prefetch_io_this_step != 0u ? TICK_DELAY : 2);
         }
     }
 }

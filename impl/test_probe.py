@@ -12,6 +12,7 @@ from test_fsx_r9 import (FB_BYTES, OUT, PNG_DIR, R9Machine, UC_HOOK_CODE, WORK,
                          save_rgb565_png)
 from elf32 import Elf32
 from v3_test_support import install_norti_stubs
+from test_tier import test_repeat_count
 sys.path.insert(0, str(WORK / "apps"))
 import fsx_v3_pack
 
@@ -336,7 +337,8 @@ class ProbeOfflineTests(unittest.TestCase):
         pool_segs_addr = machine.syms["pool_segs"]
         # Exercises 10 consecutive PROBE launches in a single FSX desktop session:
         # launch 0 runs ITEM_DSP; 1 and 9 run ITEM_AUDIO; 2..8 verify full menu+exit cycles.
-        modes = ("dsp", "audio", "exit", "exit", "exit", "exit", "exit", "exit", "exit", "audio")
+        all_modes = ("dsp", "audio", "exit", "exit", "exit", "exit", "exit", "exit", "exit", "audio")
+        modes = all_modes[:test_repeat_count(len(all_modes), 5)]
         state: dict[str, object] = {
             "cycle": 0,
             "in_app": False,
@@ -428,7 +430,8 @@ class ProbeOfflineTests(unittest.TestCase):
 
         machine.on_delay_cb = on_delay
         machine.run_from_root_hook(max_ticks=3000, max_insns=6_000_000_000)
-        self.assertEqual(state["completed"], 10, f"Expected 10 completed PROBE cycles, got {state}")
+        self.assertEqual(state["completed"], len(modes),
+                         f"Expected {len(modes)} completed PROBE cycles, got {state}")
         self.assertIn("PROBE/P0003.CSV", machine.vfs)
         p3_csv = machine.vfs["PROBE/P0003.CSV"].decode("utf-8")
         self.assertIn("audio_capture", p3_csv)

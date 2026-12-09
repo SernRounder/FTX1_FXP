@@ -1,4 +1,21 @@
-# Release Notes: FSX v3.1.3a
+# Release Notes: FSX v3.1.4b
+
+v3.1.4b updates the DISPLAY platform version to `0x00030104` while keeping application and module ABI `0x0301`. First-page icons still load synchronously before the first desktop frame. Idle background work starts immediately, prefetches the next page first, then the previous and remaining pages, using 1,024-byte chunks with an 18 ms slow-card read budget. Touch, key, or encoder activity cancels the background read and closes its handle. A page turn synchronously completes the visible page before presenting, preventing icons from appearing one at a time.
+
+The secondary icon cache continues to borrow FB1 and can hold all 40 icons at 12,288 bytes each, totaling 480 KiB within the 768,000-byte framebuffer. App-memory handoff and invalidation at app launch/platform exit are unchanged. Each prefetch opens at most one app file and respects the existing two-file limit shared with `FONT.FXF`. The first `0x2B40` DISPLAY bytes, 23 patch sites, `0x0301` offsets, free-space gates, and cache-coherency model remain unchanged. Real-device HIL remains pending; `main` will fast-forward only after v3.1.4b passes on-device testing.
+
+## v3.1.4b changes
+
+- Removed the secondary-cache warmup and 8-loop delay. Idle prefetch reads 1,024-byte chunks in page priority order. The slow-card model measures a maximum 17.625 ms per chunk, within the 18 ms budget.
+- Background prefetch yields and closes its file on touch, key, encoder, animation, or SWAP activity. Page turns synchronously complete missing visible icons before rendering one complete frame.
+- v3.1.4a allows FB1 secondary icon caching only when animation I/O is idle and SWAP is ready. New full-frame tests cover pending full SWAP, cold-page turns, and back-and-forth paging while retaining platform version `0x00030104`.
+- v3.1.4b restores all 78 top-strip rows before a partial redraw and fills them at the full-screen gradient coordinates. The dirty region includes every pixel of the second rounded status bar, preventing translucent backgrounds and stale text from accumulating.
+- Synchronous first-page loading is unchanged. Returning from an app synchronously restores the current page and resumes background prefetch from the current desktop state.
+- In spectrum mode, either live `SNAPSHOT[0x22]` or cached `RADIO_INIT_BUF[0x22]` containing a `0xC0` mode bit forces full SWAP and preserves all framebuffers. This fixes spectrum history turning black after a lean exit; ordinary compatible pages can still use lean. `swap_lean_runtime_ok()` resides in resident `FSX_AUX`, so the cold-code margin gate is unchanged.
+- W7c adds 17 unified-scheduler unit tests covering dependency blocking, historical-duration ordering, multi-slot fairness, concurrency and memory admission, resource-plan boundaries, and manifest validation.
+- The platform version is `0x00030104`; ABI `0x0301` remains unchanged. Protected ranges, patch sites, offsets, space thresholds, and cache-coherency checks are unchanged.
+
+# Historical Release Notes: FSX v3.1.3a
 
 v3.1.3a keeps the DISPLAY platform version to `0x00030103` while keeping ABI `0x0301`. Lean SWAP still saves B0 and B1 in full, omits five framebuffers and the A tail, validates B0/B1 before handoff, disables VDC layers, clears all five framebuffers, and re-enables the layers after the stock UI redraws its first frame. A ROM-signature or screen-state mismatch, or a build with `FSX_SWAP_LEAN=0`, uses the original full eight-region SWAP. The 192 B header, region-table offsets, and fixed preallocation size remain unchanged; mode and mask use reserved high bits of `entry_id`. Timing logs now cover SWAP, animation, module/cold loading, and first-frame redraw. Real-device HIL remains pending; `main` will fast-forward only after HIL passes.
 

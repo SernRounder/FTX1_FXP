@@ -5,6 +5,7 @@ from __future__ import annotations
 import gc
 import struct
 import unittest
+from test_tier import test_repeat_count
 
 from PIL import Image
 from unicorn import UcError, UC_HOOK_CODE, UC_HOOK_MEM_WRITE
@@ -583,6 +584,7 @@ class FsxR12Tests(unittest.TestCase):
         m.vfs["SWAP.BIN"] = cached_file_bytes(SD_APP / "SWAP.BIN")
 
         snapshots: list[tuple[int, int]] = []
+        roundtrip_target = test_repeat_count(20, 5)
         info_buf = 0x607E2200
         roundtrip = {"count": 0, "in_ticks": 0, "desktop_ready": 0, "first_tap": False}
 
@@ -609,7 +611,7 @@ class FsxR12Tests(unittest.TestCase):
                     if roundtrip["desktop_ready"] >= 4:
                         mk.touch_queue.extend([(2, 250, 148), (1, 0, 0), (0, 0, 0)])
                         roundtrip["first_tap"] = True
-                elif roundtrip["count"] < 20 and not mk.touch_queue:
+                elif roundtrip["count"] < roundtrip_target and not mk.touch_queue:
                     mk.touch_queue.extend([(2, 250, 148), (1, 0, 0), (0, 0, 0)])
             elif in_p != 0:
                 roundtrip["in_ticks"] += 1
@@ -622,11 +624,14 @@ class FsxR12Tests(unittest.TestCase):
         m.on_delay_cb = on_delay
         m.touch_queue = []
         _resume_loop(m, start_root=True, max_ticks=1600)
-        self.assertEqual(roundtrip["count"], 20, f"Completed only {roundtrip['count']}/20 roundtrips")
+        self.assertEqual(roundtrip["count"], roundtrip_target,
+                         f"Completed only {roundtrip['count']}/{roundtrip_target} roundtrips")
         pool_vals = {p for _shw, p in snapshots}
         shw_vals = [shw for shw, _p in snapshots]
-        self.assertEqual(len(pool_vals), 1, f"Pool leaked across 20 BACK roundtrips: {snapshots}")
-        self.assertEqual(max(shw_vals), min(shw_vals), f"Stack high-water drifted across 20 BACKs: {shw_vals}")
+        self.assertEqual(len(pool_vals), 1,
+                         f"Pool leaked across {roundtrip_target} BACK roundtrips: {snapshots}")
+        self.assertEqual(max(shw_vals), min(shw_vals),
+                         f"Stack high-water drifted across {roundtrip_target} BACKs: {shw_vals}")
 
     def test_07_r13_sdx_gr2_single_layer_bmp_numbering_persistence_and_toast(self) -> None:
         m = R9Machine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=True)

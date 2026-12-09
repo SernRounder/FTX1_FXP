@@ -35,8 +35,8 @@ class Batch1RegressionTests(unittest.TestCase):
         """contract_V5: require identical SFL hashes from identical build inputs."""
         self._run("verify_05_reproducible_build.py")
 
-    def test_contract_V1_platform_version_is_v312(self) -> None:
-        """contract_V1: require v3.1.3 (0x00030103) in package and runtime metadata."""
+    def test_contract_V1_platform_version_is_v314(self) -> None:
+        """contract_V1: require v3.1.4b (0x00030104) in package and runtime metadata."""
         self._run("verify_06_version_v20.py")
 
     def _run_b15(self, script: str) -> None:

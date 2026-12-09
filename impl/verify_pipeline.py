@@ -13,9 +13,13 @@ import subprocess
 import sys
 import threading
 import time
+import re
 from datetime import datetime, timezone
-from pathlib import Path
-from typing import Any
+from pathlib import Path, PurePosixPath
+from typing import Any, Callable
+
+from test_resources import (available_memory_kib, case_rss_estimate_kib,
+                            detect_resource_plan, print_plan, read_test_stats)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -53,7 +57,7 @@ def _heartbeat(completed: str, status: str, steps: dict[str, dict[str, Any]]) ->
     next_step = pending[0] if pending else "汇总并交付报告"
     blocker = "无" if status == "success" else ("步骤失败" if status == "failed" else "依赖失败")
     stamp = subprocess.check_output(["date", "+%Y-%m-%d %H:%M:%S"], text=True).strip()
-    with (ROOT / "HEARTBEAT.md").open("a", encoding="utf-8") as stream:
+    with (ROOT.parent / "HEARTBEAT.md").open("a", encoding="utf-8") as stream:
         stream.write(f"{stamp} | {completed} {status} | {next_step} | {blocker}\n")
 
 
@@ -110,6 +114,63 @@ def validate_manifest(path: Path) -> dict[str, Any]:
             "crc_matches": output["crc_matches"]}
 
 
+def validate_release_sha256sums(release_dir: Path) -> dict[str, Any]:
+    """Require SHA256SUMS to cover every release file except the sums file itself."""
+    release_dir = Path(release_dir)
+    sums_path = release_dir / "SHA256SUMS.txt"
+    if release_dir.is_symlink() or not release_dir.is_dir():
+        raise ValueError(f"{release_dir}: release directory is missing or is a symlink")
+    if sums_path.is_symlink() or not sums_path.is_file():
+        raise ValueError(f"{sums_path}: SHA256SUMS.txt is missing or is a symlink")
+
+    records: dict[str, str] = {}
+    for number, line in enumerate(sums_path.read_text(encoding="utf-8").splitlines(), 1):
+        match = re.fullmatch(r"([0-9a-f]{64})  (.+)", line)
+        if match is None:
+            raise ValueError(f"{sums_path}:{number}: malformed SHA256SUMS entry")
+        digest, name = match.groups()
+        relative = PurePosixPath(name)
+        if (relative.is_absolute() or relative.as_posix() != name
+                or not relative.parts or relative.parts[0] != release_dir.name
+                or any(part in ("", ".", "..") for part in relative.parts)):
+            raise ValueError(f"{sums_path}:{number}: invalid release path {name!r}")
+        if name in records:
+            raise ValueError(f"{sums_path}:{number}: duplicate release path {name!r}")
+        records[name] = digest
+
+    expected: set[str] = set()
+    for directory, subdirectories, filenames in os.walk(release_dir, followlinks=False):
+        current = Path(directory)
+        for name in subdirectories:
+            child = current / name
+            if child.is_symlink():
+                raise ValueError(f"{child}: symlinks are not allowed in release")
+        for name in filenames:
+            child = current / name
+            if child.is_symlink():
+                raise ValueError(f"{child}: symlinks are not allowed in release")
+            if child == sums_path:
+                continue
+            if not child.is_file():
+                raise ValueError(f"{child}: release entry is not a regular file")
+            expected.add(child.relative_to(release_dir.parent).as_posix())
+
+    if not expected:
+        raise ValueError(f"{release_dir}: release contains no payload files")
+    if set(records) != expected:
+        missing = sorted(expected - set(records))
+        extra = sorted(set(records) - expected)
+        raise ValueError(f"{sums_path}: file list mismatch; missing={missing}, extra={extra}")
+
+    for name, expected_hash in records.items():
+        path = release_dir.parent / Path(*PurePosixPath(name).parts)
+        actual_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual_hash != expected_hash:
+            raise ValueError(f"{sums_path}: SHA-256 mismatch for {name}")
+    return {"path": str(sums_path), "file_count": len(records),
+            "sha256sums_sha256": hashlib.sha256(sums_path.read_bytes()).hexdigest()}
+
+
 def _prepare_copy(copy_root: Path) -> None:
     if copy_root.exists():
         for directory, names, filenames in os.walk(copy_root):
@@ -163,48 +224,172 @@ def _internal(action: str, copy_root: Path) -> int:
         _atomic_json(ROOT / "tmp/pipeline/manifest-check.json", {"manifests": result})
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
+    if action == "release-sums-check":
+        result = {
+            "merge_release": validate_release_sha256sums(ROOT / "release"),
+            "release_root": validate_release_sha256sums(ROOT / "release-root" / "release"),
+        }
+        _atomic_json(ROOT / "tmp/pipeline/release-sums-check.json", result)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
     raise ValueError(f"unknown internal action {action}")
 
 
-def _step_defs(copy_root: Path, state_dir: Path, jobs: int = 10) -> dict[str, dict[str, Any]]:
+def _step_defs(copy_root: Path, state_dir: Path) -> dict[str, dict[str, Any]]:
     py = str(PYTHON)
-    # Platform is the release gate; apps is an optional layer using spare slots.
-    full_slots = max(1, jobs - 2)
-    smoke_slots = min(2, jobs)
-    def command(*args: str, cwd: Path = ROOT, slots: int = 1) -> dict[str, Any]:
-        return {"argv": [py, "-u", *args], "cwd": str(cwd), "slots": slots}
-    def helper(action: str) -> dict[str, Any]:
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import run_tests
+    from mutation_checks import TARGETS
+
+    full_cases = run_tests._collect_full_cases(HERE)
+    platform_cases = run_tests._tier_cases(HERE, full_cases, "platform")
+    app_cases = run_tests._tier_cases(HERE, full_cases, "apps")
+    full_copy_root = state_dir / "w10-full-copy-w8d"
+    def command(*args: str, cwd: Path = ROOT, kind: str = "command",
+                workspace: str | None = None, case: str | None = None,
+                category: str | None = None) -> dict[str, Any]:
+        return {"argv": [py, "-u", *args], "cwd": str(cwd), "slots": 1,
+                "kind": kind, "workspace": workspace, "case": case, "category": category}
+    def helper(action: str, target_root: Path = copy_root) -> dict[str, Any]:
         return command(str(HERE / "verify_pipeline.py"), "_internal", action,
-                       "--copy-root", str(copy_root))
+                       "--copy-root", str(target_root))
     steps: dict[str, dict[str, Any]] = {
-        "build-zh": {"deps": [], **command("impl/build_r9.py")},
+        "build-zh": {"deps": [], **command("impl/build_r9.py", kind="build"),
+                     "env": {"FSX_SWAP_LEAN": "1"}},
         # Both language builds share apps/tmp and tmp/probe-build scratch files.
-        "build-en": {"deps": ["build-zh"], **command("impl/build_r9.py", "--lang", "en", "--output-dir", "out/en")},
-        "prepare-en-copy": {"deps": [], **helper("prepare-copy")},
-        "platform": {"deps": ["build-zh", "build-en"], "slots": full_slots,
-                 "argv": [py, "-u", "impl/run_tests.py", "platform", "--jobs", str(full_slots), "--no-cache",
-                          "--scratch-root", "tmp/pipeline/platform", "--result-file", "tmp/pipeline/platform.json"],
-                 "cwd": str(ROOT)},
-        "apps": {"deps": ["build-zh", "build-en"], "slots": full_slots,
-                 "optional": True,
-                 "argv": [py, "-u", "impl/run_tests.py", "apps", "--jobs", str(full_slots), "--no-cache",
-                          "--scratch-root", "tmp/pipeline/apps", "--result-file", "tmp/pipeline/apps.json"],
-                 "cwd": str(ROOT)},
+        "build-en": {"deps": ["build-zh"], **command("impl/build_r9.py", "--lang", "en", "--output-dir", "out/en", kind="build"),
+                     "env": {"FSX_SWAP_LEAN": "1"}},
+        "prepare-en-copy": {"deps": [], **{**helper("prepare-copy"), "kind": "internal"}},
         "english-copy-build": {"deps": ["prepare-en-copy", "build-en"],
                                **command("impl/build_r9.py", "--lang", "en", "--output-dir", "out",
-                                         cwd=copy_root)},
-        "stage-english": {"deps": ["english-copy-build"], **helper("stage-english")},
-        "english-smoke": {"deps": ["stage-english"],
-                          "argv": [py, "-u", "impl/run_tests.py", "smoke", "--jobs", str(smoke_slots), "--no-cache",
-                                   "--scratch-root", "tmp/pipeline/smoke", "--result-file", "tmp/pipeline/smoke.json"],
-                          "cwd": str(copy_root), "slots": smoke_slots},
-        "manifest-check": {"deps": ["build-zh", "build-en"], **helper("manifest-check")},
+                                         cwd=copy_root, kind="build"),
+                               "env": {"FSX_SWAP_LEAN": "1"}},
+        "stage-english": {"deps": ["english-copy-build"], **{**helper("stage-english"), "kind": "internal"}},
+        "manifest-check": {"deps": ["build-zh", "build-en"], **{**helper("manifest-check"), "kind": "internal"}},
+        "release-sums-check": {"deps": ["build-zh", "build-en"],
+                               **{**helper("release-sums-check"), "kind": "internal"}},
+        "prepare-w10-full-copy": {"deps": [],
+                                  **{**helper("prepare-copy", full_copy_root), "kind": "internal"}},
+        "build-w10-full-zh": {"deps": ["prepare-w10-full-copy"],
+                               **command("impl/build_r9.py", cwd=full_copy_root, kind="build"),
+                               "env": {"FSX_SWAP_LEAN": "0"}},
     }
+
+    w10_full_swap_cases = {
+        "test_fsx_r9.FSXR9FullTests.test_100_w10_full_swap_pending_page_flip_presents_one_complete_frame",
+        "test_fsx_r9.FSXR9FullTests.test_101_w10_cold_page_flip_presents_complete_frame_after_swap",
+        "test_fsx_r9.FSXR9FullTests.test_102_w10_full_swap_pending_back_and_forth_pages_are_atomic",
+        "test_fsx_r9.FSXR9FullTests.test_103_w10_fb1_not_borrowed_when_swap_is_not_ready",
+        "test_fsx_r9.FSXR9FullTests.test_104_w10_fb1_not_borrowed_during_async_restore",
+    }
+    for case in platform_cases:
+        key = f"test-platform::{case}"
+        if case in w10_full_swap_cases:
+            steps[key] = {"deps": ["build-w10-full-zh"],
+                          **command(kind="test-case", workspace="w10-full", case=case,
+                                    category="platform", cwd=full_copy_root),
+                          "env": {"FSX_SWAP_LEAN": "0"}}
+        else:
+            steps[key] = {"deps": ["build-zh", "build-en"],
+                          **command(kind="test-case", workspace="main", case=case, category="platform"),
+                          "env": {"FSX_SWAP_LEAN": "1"}}
+    for case in app_cases:
+        key = f"test-apps::{case}"
+        steps[key] = {"deps": ["build-zh", "build-en"],
+                      **command(kind="test-case", workspace="main", case=case, category="apps"),
+                      "env": {"FSX_SWAP_LEAN": "1"}}
+    # Keep the independent audit that each prior suite executed, while putting it
+    # in the same single-slot task queue as tests, builds, and mutations.
+    for suite_name in ("platform", "apps"):
+        key = f"audit-{suite_name}"
+        steps[key] = {"deps": ["build-zh", "build-en"],
+                      **command(kind="audit", workspace="main", case="audit_r9.py", category=suite_name),
+                      "env": {"FSX_SWAP_LEAN": "1"}}
+    smoke_cases = [case for case in run_tests.SMOKE_CASES if case != "audit_r9.py"]
+    unknown = sorted(set(smoke_cases) - set(full_cases))
+    if unknown:
+        raise RuntimeError("Unknown smoke cases: " + ", ".join(unknown))
+    for case in smoke_cases:
+        key = f"test-smoke::{case}"
+        steps[key] = {"deps": ["stage-english"],
+                      **command(kind="test-case", workspace="english", case=case, category="smoke"),
+                      "env": {"FSX_SWAP_LEAN": "1"}}
+    steps["audit-smoke"] = {"deps": ["stage-english"],
+                            **command(kind="audit", workspace="english", case="audit_r9.py", category="smoke"),
+                            "env": {"FSX_SWAP_LEAN": "1"}}
     for name in MUTATIONS:
+        mutation_case = TARGETS[name][0]
+        result_file = state_dir / f"mutation-{name}.json"
         steps[f"mutation-{name}"] = {"deps": ["build-zh", "build-en"], **command(
             "impl/mutation_checks.py", name,
-            "--result-file", f"tmp/pipeline/mutation-{name}.json")}
+            "--result-file", str(result_file), kind="mutation")}
+        steps[f"mutation-{name}"]["estimate_case"] = mutation_case
+        steps[f"mutation-{name}"]["mutation_result_file"] = str(result_file)
     return steps
+
+
+def _block_failed_dependencies(steps: dict[str, dict[str, Any]],
+                              status: dict[str, dict[str, Any]]) -> bool:
+    changed = False
+    for name, spec in steps.items():
+        item = status[name]
+        if item["status"] != "pending":
+            continue
+        dep_states = [status[dep]["status"] for dep in spec.get("deps", [])]
+        if any(dep in ("failed", "blocked") for dep in dep_states):
+            item.update(status="blocked", ended_at=_now(), returncode=None)
+            changed = True
+    return changed
+
+
+def _ready_tasks(steps: dict[str, dict[str, Any]],
+                 status: dict[str, dict[str, Any]]) -> list[str]:
+    ready = [name for name, spec in steps.items()
+             if status[name]["status"] == "pending"
+             and all(status[dep]["status"] == "success" for dep in spec.get("deps", []))]
+    ready.sort(key=lambda name: (-float(status[name]["estimated_duration_seconds"]), name))
+    return ready
+
+
+def _next_ready_task(steps: dict[str, dict[str, Any]],
+                     status: dict[str, dict[str, Any]],
+                     active: dict[str, dict[str, Any]], free_slots: list[int],
+                     active_slots: int, jobs: int, reserve_kib: int,
+                     get_available_memory: Callable[[], int],
+                     estimated_rss: Callable[[dict[str, Any]], int],
+                     min_start_extra_kib: int,
+                     on_memory_sample: Callable[[int], None] | None = None
+                     ) -> tuple[str, int, int] | None:
+    for name in _ready_tasks(steps, status):
+        spec = steps[name]
+        if spec.get("workspace") == "english":
+            english_active = sum(
+                1 for active_name in active
+                if steps[active_name].get("workspace") == "english"
+            )
+            if english_active >= min(2, jobs):
+                continue
+        slots = int(spec["slots"])
+        # Keep the highest-priority task at the head when it cannot fit. This
+        # prevents a stream of smaller tasks from starving a multi-slot task.
+        if active_slots + slots > jobs or not free_slots:
+            break
+        available = get_available_memory()
+        if on_memory_sample is not None:
+            on_memory_sample(available)
+        expected = estimated_rss(spec)
+        if available < reserve_kib + max(min_start_extra_kib, expected):
+            continue
+        return name, available, expected
+    return None
+
+
+def _worker_result_or_crash(record: dict[str, Any] | None,
+                            case: str) -> dict[str, Any]:
+    if record is not None:
+        return record
+    return {"case": case, "status": "crash", "test_s": None, "peak_rss_kb": None}
 
 
 def _resolve_external_inputs() -> tuple[bool, dict[str, str]]:
@@ -222,7 +407,7 @@ def _resolve_external_inputs() -> tuple[bool, dict[str, str]]:
     stock_sfl = resolve_stock_display_sfl(ROOT)
     en_sfl = ensure_sq9pd_display_sfl(ROOT)
     if stock_sfl is None or en_sfl is None:
-        print("SKIP: missing official DISPLAY V0110 SFL; set FSX_STOCK_BASELINE_SFL=/path/to/FTX-1_DISPLAY_V0110.SFL",
+        print("ERROR: missing official DISPLAY V0110 SFL; set FSX_STOCK_BASELINE_SFL to the official baseline",
               flush=True)
         return False, resolved
     resolved["FSX_STOCK_BASELINE_SFL"] = str(stock_sfl.resolve())
@@ -230,7 +415,7 @@ def _resolve_external_inputs() -> tuple[bool, dict[str, str]]:
 
     zh_sfl = resolve_zh_baseline_sfl(ROOT)
     if zh_sfl is None:
-        print("SKIP: missing Chinese baseline SFL; set FSX_ZH_BASELINE_SFL=/path/to/FTX-1_DISPLAY_V0110.SFL",
+        print("ERROR: missing Chinese baseline SFL; set FSX_ZH_BASELINE_SFL to the release Chinese baseline",
               flush=True)
         return False, resolved
     resolved["FSX_ZH_BASELINE_SFL"] = str(zh_sfl.resolve())
@@ -239,7 +424,7 @@ def _resolve_external_inputs() -> tuple[bool, dict[str, str]]:
     if fonts_dir is not None:
         resolved["FSX_FONTS_DIR"] = str(fonts_dir.resolve())
         if not (fonts_dir / "NotoSansCJK-Regular.ttc").is_file():
-            print(f"SKIP: NotoSansCJK-Regular.ttc missing in FSX_FONTS_DIR ({fonts_dir})", flush=True)
+            print(f"ERROR: NotoSansCJK-Regular.ttc missing in FSX_FONTS_DIR ({fonts_dir})", flush=True)
             return False, resolved
     else:
         cjk_candidates = (
@@ -249,176 +434,537 @@ def _resolve_external_inputs() -> tuple[bool, dict[str, str]]:
             "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
         )
         if not any(Path(p).is_file() for p in cjk_candidates):
-            print("SKIP: missing NotoSansCJK-Regular.ttc; set FSX_FONTS_DIR=/path/to/fonts", flush=True)
+            print("ERROR: missing NotoSansCJK-Regular.ttc; set FSX_FONTS_DIR to the locked font directory", flush=True)
             return False, resolved
 
     zig = resolve_zig(ROOT)
     if zig is not None:
         resolved["FXP_ZIG"] = str(zig.resolve())
     if shutil.which("clang") is None and zig is None:
-        print("SKIP: missing clang/ld.lld or zig; set FXP_ZIG=/path/to/zig", flush=True)
+        print("ERROR: missing clang/ld.lld or zig; set FXP_ZIG to the locked Zig toolchain", flush=True)
         return False, resolved
     return True, resolved
 
 
-def run_pipeline(state_file: Path, jobs: int, retry_state: Path | None = None,
-                 mem_reserve_gb: float = DEFAULT_MEM_RESERVE_GB) -> int:
-    if jobs < 1:
+def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = None,
+                 mem_reserve_gb: float | None = None, assume_cpus: int | None = None,
+                 assume_mem_gb: float | None = None, plan_only: bool = False) -> int:
+    if jobs is not None and jobs < 1:
         raise ValueError("--jobs must be at least 1")
-    if mem_reserve_gb < 0:
+    if mem_reserve_gb is not None and mem_reserve_gb < 0:
         raise ValueError("--mem-reserve-gb must be non-negative")
+
+    # The user-requested scratch variables are kept at the W7 workspace tmp root;
+    # builders may use FSX_TMP_BUILD_ROOT below for their private subdirectories.
+    task_tmp = (ROOT.parent / "tmp").resolve()
+    task_tmp.mkdir(parents=True, exist_ok=True)
+    os.environ["TMPDIR"] = str(task_tmp)
+    os.environ["FSX_TASK_TMPDIR"] = str(task_tmp)
+    os.environ["FSX_TEST_TIER"] = "full"
+
+    scratch = ROOT / "tmp" / "pipeline" / f"{state_file.stem}-{os.getpid()}"
+    copy_root = scratch / "english-copy-w8d"
+    full_copy_root = scratch / "w10-full-copy-w8d"
+    steps = _step_defs(copy_root, scratch)
+    workload = [str(spec.get("case")) for spec in steps.values()
+                if spec.get("kind") in ("test-case", "audit") and spec.get("case")]
+    workload.extend(str(spec["estimate_case"]) for spec in steps.values()
+                    if spec.get("estimate_case"))
+    # Builds, copies, and firmware mutations have no per-case RSS record.
+    workload.append("<unmeasured-pipeline-task>")
+    resource_plan = detect_resource_plan(
+        stats_path=HERE / "test_stats.json",
+        workload_cases=workload,
+        jobs_override=jobs,
+        mem_reserve_gb=mem_reserve_gb,
+        assume_cpus=assume_cpus,
+        assume_mem_gb=assume_mem_gb,
+    )
+    print_plan(resource_plan)
+    if plan_only:
+        print(f"PIPELINE_PLAN tasks={len(steps)} cases={sum(s.get('kind') == 'test-case' for s in steps.values())} "
+              f"mutations={sum(s.get('kind') == 'mutation' for s in steps.values())} jobs={resource_plan.jobs}")
+        return 0
+
     ready, external_env = _resolve_external_inputs()
     if not ready:
-        return 0
-    reserve_kib = int(mem_reserve_gb * 1024 * 1024)
-    min_start_kib = int((mem_reserve_gb + MIN_START_EXTRA_GB) * 1024 * 1024)
-    scratch = ROOT / "tmp/pipeline"
+        print("ERROR: verify_pipeline requires every official DISPLAY baseline, language baseline, "
+              "font, and firmware toolchain input; pipeline was not started.", flush=True)
+        return 1
+    jobs = resource_plan.jobs
+    mem_reserve_gb = resource_plan.reserve_kib / (1024 * 1024)
+    reserve_kib = resource_plan.reserve_kib
     scratch.mkdir(parents=True, exist_ok=True)
-    copy_root = scratch / "english-copy"
-    steps = _step_defs(copy_root, scratch, jobs)
-    previous = json.loads(retry_state.read_text(encoding="utf-8")) if retry_state else {}
-    prev_steps = previous.get("steps", {})
+    (scratch / "logs").mkdir(parents=True, exist_ok=True)
+
+    old_state: dict[str, Any] = {}
+    if state_file.is_file():
+        try:
+            old_state = json.loads(state_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            old_state = {}
+    retry = {}
+    if retry_state is not None:
+        retry = json.loads(retry_state.read_text(encoding="utf-8"))
+    retry_steps = retry.get("steps", {})
+    history_steps = old_state.get("steps", {})
+    test_stats = read_test_stats(HERE / "test_stats.json")
     status: dict[str, dict[str, Any]] = {}
     for name, spec in steps.items():
-        old = prev_steps.get(name, {})
-        # Keep successful outputs; retry failures and steps skipped after a failure.
-        status[name] = {"status": "success" if old.get("status") == "success" else "pending",
-                        "started_at": old.get("started_at"), "ended_at": old.get("ended_at"),
-                        "duration_seconds": old.get("duration_seconds"), "returncode": old.get("returncode"),
-                        "log": old.get("log"), "slots": spec["slots"]}
+        old = retry_steps.get(name, {})
+        duration = old.get("duration_seconds") if old else None
+        if duration is None:
+            duration = history_steps.get(name, {}).get("duration_seconds")
+        estimate = float(duration or 60.0)
+        if spec.get("kind") in ("test-case", "audit"):
+            estimate = float(test_stats.get(str(spec.get("case")), {}).get("test_s") or estimate)
+        elif spec.get("estimate_case"):
+            estimate = float(test_stats.get(str(spec["estimate_case"]), {}).get("test_s") or estimate)
+        status[name] = {
+            "status": "success" if old.get("status") == "success" else "pending",
+            "started_at": old.get("started_at"), "ended_at": old.get("ended_at"),
+            "duration_seconds": old.get("duration_seconds") if old.get("status") == "success" else None,
+            "returncode": old.get("returncode") if old.get("status") == "success" else None,
+            "log": old.get("log") if old.get("status") == "success" else None,
+            "slots": spec["slots"], "kind": spec["kind"], "category": spec.get("category"),
+            "case": spec.get("case"), "estimated_duration_seconds": round(estimate, 2),
+        }
+
     started = time.monotonic()
-    state: dict[str, Any] = {"suite": "verify-pipeline", "started_at": _now(), "jobs": jobs,
-                             "memavailable_start_kib": _mem_available_kib(), "steps": status,
-                             "mem_reserve_gb": mem_reserve_gb,
-                             "mem_start_threshold_gb": mem_reserve_gb + MIN_START_EXTRA_GB,
-                             "serial_reference_seconds": 0,
-                             "note": "full 使用 8 个 worker 槽位，最多 2 个槽位并行执行构建/变异等步骤；全局上限可设为 10"}
-    lock = threading.Lock()
-    running: dict[str, subprocess.Popen[str]] = {}
+    state: dict[str, Any] = {
+        "suite": "verify-pipeline", "started_at": _now(), "jobs": jobs,
+        "resource_plan": resource_plan.to_dict(),
+        "memavailable_start_kib": available_memory_kib(), "steps": status,
+        "mem_reserve_gb": mem_reserve_gb,
+        "mem_start_threshold_gb": mem_reserve_gb + MIN_START_EXTRA_GB,
+        "actual_concurrency_peak": 0,
+        "case_results": {},
+        "note": "统一单任务池：构建、逐用例测试、独立英文构建、审计和变异均共享自适应槽位；smoke 已拆为单用例任务。",
+    }
+    active: dict[str, dict[str, Any]] = {}
+    free_slots = list(range(jobs))
+    slot_busy_seconds = [0.0] * jobs
     active_slots = 0
     lowest_mem = state["memavailable_start_kib"]
+    def record_memory_sample(available: int) -> None:
+        nonlocal lowest_mem
+        lowest_mem = min(lowest_mem, available)
+
     last_state_write = time.monotonic()
+    cpu_sampler = PipelineCpuSampler(resource_plan.effective_cpus)
 
     def save() -> None:
-        with lock:
-            state["updated_at"] = _now()
-            state["elapsed_seconds"] = round(time.monotonic() - started, 2)
-            state["memavailable_min_kib"] = lowest_mem
-            now = time.monotonic()
-            for item in status.values():
-                if item["status"] == "running" and "_start_mono" in item:
-                    item["elapsed_seconds_live"] = round(now - item["_start_mono"], 1)
-            _atomic_json(state_file, state)
+        state["updated_at"] = _now()
+        state["elapsed_seconds"] = round(time.monotonic() - started, 2)
+        state["memavailable_min_kib"] = lowest_mem
+        now = time.monotonic()
+        for item in status.values():
+            if item["status"] == "running" and "_start_mono" in item:
+                item["elapsed_seconds_live"] = round(now - item["_start_mono"], 1)
+        _atomic_json(state_file, state)
+
+    def estimated_rss_kib(spec: dict[str, Any]) -> int:
+        case = spec.get("estimate_case") or spec.get("case")
+        if case:
+            estimate = case_rss_estimate_kib(test_stats, str(case), 1024 * 1024)
+        else:
+            estimate = 1024 * 1024
+        if spec.get("kind") in ("build", "mutation"):
+            estimate = max(estimate, 1024 * 1024)
+        return estimate
+
+    def worker_impl(workspace: str, slot: int) -> Path:
+        workspace_roots = {
+            "main": ROOT,
+            "english": copy_root,
+            "w10-full": full_copy_root,
+        }
+        source_impl = workspace_roots[workspace] / "impl"
+        target = scratch / "worker-sandboxes" / f"{state_file.stem}-{os.getpid()}" / workspace / f"worker-{slot}"
+        impl_path = target / "impl"
+        if not impl_path.is_dir():
+            if target.exists():
+                shutil.rmtree(target)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if str(HERE) not in sys.path:
+                sys.path.insert(0, str(HERE))
+            import run_tests
+            run_tests._copy_sandbox(source_impl, target)
+        return impl_path
+
+    def launch_argv(spec: dict[str, Any], slot: int) -> tuple[list[str], Path]:
+        cwd = Path(spec["cwd"])
+        kind = spec["kind"]
+        if kind == "test-case":
+            impl_path = worker_impl(str(spec["workspace"]), slot)
+            command = [str(PYTHON), "-u", str(HERE / "run_tests.py"),
+                       "--worker-case", str(spec["case"]), "--impl-dir", str(impl_path)]
+            cwd = impl_path
+        elif kind == "audit":
+            impl_path = worker_impl(str(spec["workspace"]), slot)
+            command = [str(PYTHON), "-u", str(HERE / "run_tests.py"),
+                       "--worker-audit", "--impl-dir", str(impl_path)]
+            cwd = impl_path
+        else:
+            command = list(spec["argv"])
+        ulimit_kb = int(os.environ.get("FSX_TEST_ULIMIT_KB", "16000000"))
+        return ["bash", "-c", f"ulimit -v {ulimit_kb}; exec \"$@\"", "pipeline-ulimit", *command], cwd
+
+    def task_environment(spec: dict[str, Any]) -> dict[str, str]:
+        env = os.environ.copy()
+        env["TMPDIR"] = str(task_tmp)
+        env["FSX_TASK_TMPDIR"] = str(task_tmp)
+        env["FSX_TMP_BUILD_ROOT"] = str(Path(spec["cwd"]) / "tmp")
+        env.setdefault("FSX_PATCH_DATA_ROOT", str(ROOT / "release-inputs/vendor/recipes"))
+        env.setdefault("FSX_FXP_ROOT", str(ROOT / "release-inputs/vendor/fxp"))
+        env.update(external_env)
+        env["FSX_TEST_MEM_RESERVE_GB"] = str(mem_reserve_gb)
+        env["FSX_TEST_TIER"] = "full"
+        env["FSX_TEST_JOBS"] = str(jobs)
+        env["FSX_RESOURCE_PLAN_PRINTED"] = "1"
+        workspace_root = Path(spec["cwd"])
+        if workspace_root in (copy_root, full_copy_root):
+            copy_en_sfl = workspace_root / "apps/tmp/sq9pd-v35/FTX-1_DISPLAY_V0110.SFL"
+            if copy_en_sfl.is_file():
+                env["FSX_EN_BASELINE_SFL"] = str(copy_en_sfl)
+        env.update({str(key): str(value) for key, value in spec.get("env", {}).items()})
+        return env
+
+    def worker_record(log_path: Path, expected_case: str) -> dict[str, Any] | None:
+        for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("@@TESTOPT_CASE@@"):
+                try:
+                    row = json.loads(line[len("@@TESTOPT_CASE@@"):])
+                except json.JSONDecodeError:
+                    continue
+                if row.get("case") == expected_case:
+                    return row
+        return None
 
     save()
-    while True:
-        available = _mem_available_kib()
-        lowest_mem = min(lowest_mem, available)
-        # Reap finished steps and record their logs before scheduling dependents.
-        for name, proc in list(running.items()):
-            code = proc.poll()
-            if code is None:
-                continue
-            spec = steps[name]
-            elapsed = round(time.monotonic() - status[name]["_start_mono"], 2)
-            optional_failure = code != 0 and bool(spec.get("optional"))
-            status[name].update(status=("optional-failed" if optional_failure else
-                                       ("success" if code == 0 else "failed")), ended_at=_now(),
-                                duration_seconds=elapsed, returncode=code)
-            del status[name]["_start_mono"]
-            status[name].pop("elapsed_seconds_live", None)
-            active_slots -= spec["slots"]
-            del running[name]
-            print(f"[{_now()}] END {name} result={'ok' if code == 0 else 'failed'} duration={elapsed:.1f}s",
-                  flush=True)
-            _heartbeat(name, status[name]["status"], status)
-            save()
-        if all(v["status"] in ("success", "failed", "blocked", "optional-failed") for v in status.values()):
-            break
-        changed = False
-        for name, spec in steps.items():
-            item = status[name]
-            if item["status"] != "pending":
-                continue
-            deps = [status[d]["status"] for d in spec["deps"]]
-            if any(d in ("failed", "blocked") for d in deps):
-                item.update(status="blocked", ended_at=_now(), returncode=None)
-                save(); changed = True
-                continue
-            if not all(d == "success" for d in deps):
-                continue
-            if available < min_start_kib or available < reserve_kib:
-                continue
-            slots = spec["slots"]
-            if active_slots + slots > jobs:
-                continue
-            log_path = scratch / "logs" / f"{name}.log"
-            log_path.parent.mkdir(parents=True, exist_ok=True)
-            env = os.environ.copy()
-            env["TMPDIR"] = os.environ.get("FSX_TASK_TMPDIR", str(Path(spec["cwd"]) / "tmp"))
-            env["FSX_TMP_BUILD_ROOT"] = str(Path(spec["cwd"]) / "tmp")
-            env.setdefault("FSX_PATCH_DATA_ROOT", str(ROOT / "release-inputs/vendor/recipes"))
-            env.setdefault("FSX_FXP_ROOT", str(ROOT / "release-inputs/vendor/fxp"))
-            for key, value in external_env.items():
-                env.setdefault(key, value)
-            if Path(spec["cwd"]) == copy_root:
-                copy_en_sfl = copy_root / "apps/tmp/sq9pd-v35/FTX-1_DISPLAY_V0110.SFL"
-                if copy_en_sfl.is_file():
-                    env["FSX_EN_BASELINE_SFL"] = str(copy_en_sfl)
-            env["FSX_TEST_MEM_RESERVE_GB"] = str(mem_reserve_gb)
-            Path(env["TMPDIR"]).mkdir(parents=True, exist_ok=True)
-            argv = ["bash", "-c", 'ulimit -v 16000000; exec "$@"', "pipeline-ulimit", *spec["argv"]]
-            log = log_path.open("w", encoding="utf-8")
-            print(f"[{_now()}] START {name} slots={slots} MemAvailable={available / 1024 / 1024:.1f}GiB",
-                  flush=True)
-            proc = subprocess.Popen(argv, cwd=spec["cwd"], env=env, stdout=log,
-                                    stderr=subprocess.STDOUT, text=True)
-            # Parent owns the descriptor until the process exits.
-            running[name] = proc
-            status[name].update(status="running", started_at=_now(), _start_mono=time.monotonic(),
-                                log=str(log_path), returncode=None)
-            active_slots += slots
-            save(); changed = True
-            available = _mem_available_kib()
-        if not running and not changed:
-            # No runnable step means a memory gate or malformed dependency graph.
-            if _mem_available_kib() < MIN_START_KIB:
-                print(f"WAIT memory gate: MemAvailable {_mem_available_kib() / 1024 / 1024:.1f}GiB < {mem_reserve_gb + MIN_START_EXTRA_GB:.1f}GiB",
-                      flush=True)
-                time.sleep(5)
-                continue
-            raise RuntimeError("pipeline has pending steps with no runnable dependency")
-        if time.monotonic() - last_state_write >= 5:
-            save()
-            last_state_write = time.monotonic()
-        time.sleep(0.25)
+    cpu_sampler.start()
+    try:
+        while True:
+            available = available_memory_kib()
+            lowest_mem = min(lowest_mem, available)
+
+            for name, running in list(active.items()):
+                proc = running["proc"]
+                code = proc.poll()
+                if code is None:
+                    continue
+                spec = steps[name]
+                item = status[name]
+                elapsed = round(time.monotonic() - item["_start_mono"], 2)
+                log_handle = running["log_handle"]
+                log_handle.close()
+                test_row = None
+                task_ok = code == 0
+                if spec["kind"] in ("test-case", "audit"):
+                    raw_test_row = worker_record(Path(item["log"]), str(spec["case"]))
+                    if raw_test_row is None:
+                        task_ok = False
+                    test_row = _worker_result_or_crash(raw_test_row, str(spec["case"]))
+                    if test_row.get("status") != "pass":
+                        task_ok = False
+                    item["test_s"] = test_row.get("test_s")
+                    item["peak_rss_kb"] = test_row.get("peak_rss_kb")
+                    item["test_status"] = test_row.get("status")
+                    if test_row is not None and spec["kind"] == "test-case":
+                        test_stats[str(spec["case"])] = {
+                            "test_s": float(test_row.get("test_s") or elapsed),
+                            "peak_rss_kb": int(test_row.get("peak_rss_kb") or 0),
+                        }
+                        _atomic_json(HERE / "test_stats.json", {"version": 1, "cases": test_stats})
+                if spec["kind"] == "mutation":
+                    result_path = Path(spec["mutation_result_file"])
+                    caught = False
+                    if result_path.is_file():
+                        try:
+                            records = json.loads(result_path.read_text(encoding="utf-8"))
+                            caught = bool(records) and all(row.get("caught") is True for row in records)
+                        except (OSError, json.JSONDecodeError, AttributeError):
+                            caught = False
+                    item["mutation_caught"] = caught
+                    task_ok = task_ok and caught
+
+                slot = int(running["slot"])
+                slot_busy_seconds[slot] += elapsed
+                active_slots -= int(spec["slots"])
+                free_slots.append(slot)
+                del active[name]
+                item.update(status="success" if task_ok else "failed", ended_at=_now(),
+                            duration_seconds=elapsed, returncode=code,
+                            ended_elapsed_seconds=round(time.monotonic() - started, 2))
+                item.pop("_start_mono", None)
+                item.pop("elapsed_seconds_live", None)
+                if test_row is not None:
+                    item["actual_concurrency"] = int(item.get("actual_concurrency", 1))
+                    state["case_results"][name] = {
+                        "case": spec["case"], "status": test_row.get("status"),
+                        "test_s": test_row.get("test_s"), "peak_rss_kb": test_row.get("peak_rss_kb"),
+                        "actual_concurrency": item["actual_concurrency"],
+                        "task": name, "category": spec.get("category"),
+                    }
+                print(f"[{_now()}] END {name} result={'ok' if task_ok else 'failed'} "
+                      f"duration={elapsed:.1f}s active={active_slots}", flush=True)
+                _heartbeat(name, item["status"], status)
+                save()
+
+            terminal = ("success", "failed", "blocked")
+            if all(item["status"] in terminal for item in status.values()):
+                break
+
+            changed = _block_failed_dependencies(steps, status)
+            launched = False
+            while True:
+                candidate = _next_ready_task(
+                    steps, status, active, free_slots, active_slots, jobs, reserve_kib,
+                    available_memory_kib, estimated_rss_kib,
+                    int(MIN_START_EXTRA_GB * 1024 * 1024), record_memory_sample,
+                )
+                if candidate is None:
+                    break
+                name, available, expected = candidate
+                spec = steps[name]
+                lowest_mem = min(lowest_mem, available)
+                slots = int(spec["slots"])
+                slot = free_slots.pop(0)
+                argv, cwd = launch_argv(spec, slot)
+                log_name = re.sub(r"[^A-Za-z0-9_.-]+", "_", name)[:180]
+                log_path = scratch / "logs" / f"{log_name}.log"
+                log_path.parent.mkdir(parents=True, exist_ok=True)
+                env = task_environment(spec)
+                log_handle = log_path.open("w", encoding="utf-8")
+                concurrency = active_slots + slots
+                print(f"[{_now()}] START {name} slot={slot} concurrency={concurrency}/{jobs} "
+                      f"rss_est={expected / 1024 / 1024:.2f}GiB "
+                      f"MemAvailable={available / 1024 / 1024:.1f}GiB", flush=True)
+                try:
+                    proc = subprocess.Popen(argv, cwd=cwd, env=env, stdout=log_handle,
+                                            stderr=subprocess.STDOUT, text=True)
+                except BaseException:
+                    log_handle.close()
+                    free_slots.append(slot)
+                    raise
+                now = time.monotonic()
+                status[name].update(status="running", started_at=_now(), _start_mono=now,
+                                    started_elapsed_seconds=round(now - started, 2),
+                                    log=str(log_path), returncode=None,
+                                    actual_concurrency=concurrency, worker_slot=slot,
+                                    estimated_rss_kb=expected)
+                active[name] = {"proc": proc, "slot": slot, "log_handle": log_handle}
+                active_slots += slots
+                state["actual_concurrency_peak"] = max(state["actual_concurrency_peak"], active_slots)
+                launched = True
+                changed = True
+                save()
+
+            if not active and not launched and not changed:
+                available = available_memory_kib()
+                pending = [name for name, item in status.items() if item["status"] == "pending"]
+                if pending and available < reserve_kib + int(MIN_START_EXTRA_GB * 1024 * 1024):
+                    print(f"WAIT memory gate: MemAvailable={available / 1024 / 1024:.1f}GiB "
+                          f"reserve={mem_reserve_gb:.1f}GiB", flush=True)
+                    time.sleep(5)
+                    continue
+                if pending:
+                    raise RuntimeError("pipeline has pending tasks with no runnable dependency")
+            if time.monotonic() - last_state_write >= 5:
+                save()
+                last_state_write = time.monotonic()
+            if active and not launched and not changed:
+                time.sleep(0.25)
+            elif not launched:
+                time.sleep(0.05)
+    finally:
+        cpu_sampler.stop()
+
     for item in status.values():
         item.pop("_start_mono", None)
     state["ended_at"] = _now()
     state["elapsed_seconds"] = round(time.monotonic() - started, 2)
-    # Serial equivalent is the sum of measured step durations from this same run.
     state["serial_reference_seconds"] = round(sum(
         float(item.get("duration_seconds") or 0) for item in status.values()), 2)
-    state["result"] = "success" if all(x["status"] in ("success", "optional-failed") for x in status.values()) else "failed"
+    state["system_cpu_avg_pct"] = cpu_sampler.cpu_avg_pct
+    state["system_cpu_peak_pct"] = cpu_sampler.cpu_peak_pct
+    state["system_cpu_avg_busy_cores"] = round(resource_plan.effective_cpus * cpu_sampler.cpu_avg_pct / 100.0, 2)
+    state["worker_slots"] = [
+        {"slot": slot, "busy_s": round(busy, 2),
+         "utilization_pct": round(100.0 * busy / max(0.001, state["elapsed_seconds"]), 1)}
+        for slot, busy in enumerate(slot_busy_seconds)
+    ]
+    state["dependency_critical_path_seconds"] = round(_dependency_critical_path(steps, status), 2)
+    state["result"] = "success" if all(item["status"] == "success" for item in status.values()) else "failed"
     state["failed_steps"] = [name for name, item in status.items() if item["status"] == "failed"]
-    state["optional_failed_steps"] = [name for name, item in status.items() if item["status"] == "optional-failed"]
+    state["blocked_steps"] = [name for name, item in status.items() if item["status"] == "blocked"]
+    _write_suite_results(state, steps, status, scratch, state_file, copy_root)
     save()
     _print_summary(state)
     return 0 if state["result"] == "success" else 1
 
 
+def _system_cpu_ticks() -> tuple[int, int] | None:
+    try:
+        fields = Path("/proc/stat").read_text(encoding="ascii").splitlines()[0].split()[1:]
+        values = [int(value) for value in fields]
+        return sum(values), values[3] + (values[4] if len(values) > 4 else 0)
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+class PipelineCpuSampler:
+    """Sample aggregate system CPU load every five seconds during a full run."""
+    def __init__(self, effective_cpus: float) -> None:
+        self.effective_cpus = effective_cpus
+        self.cpu_pct_sum = 0.0
+        self.cpu_peak_pct = 0.0
+        self.samples = 0
+        self._last = _system_cpu_ticks()
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._sample, daemon=True)
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def _sample_once(self) -> None:
+        current = _system_cpu_ticks()
+        if self._last and current:
+            total = current[0] - self._last[0]
+            idle = current[1] - self._last[1]
+            if total > 0:
+                pct = min(100.0, max(0.0, 100.0 * (total - idle) / total))
+                self.cpu_pct_sum += pct
+                self.cpu_peak_pct = max(self.cpu_peak_pct, pct)
+                self.samples += 1
+        self._last = current
+
+    def _sample(self) -> None:
+        while not self._stop.wait(5.0):
+            self._sample_once()
+
+    def stop(self) -> None:
+        self._stop.set()
+        self._thread.join()
+        self._sample_once()
+
+    @property
+    def cpu_avg_pct(self) -> float:
+        return self.cpu_pct_sum / self.samples if self.samples else 0.0
+
+
+def _dependency_critical_path(steps: dict[str, dict[str, Any]],
+                              status: dict[str, dict[str, Any]]) -> float:
+    memo: dict[str, float] = {}
+
+    def visit(name: str) -> float:
+        if name in memo:
+            return memo[name]
+        item = status[name]
+        duration = float(item.get("duration_seconds") or 0.0)
+        previous = max((visit(dep) for dep in steps[name].get("deps", [])), default=0.0)
+        memo[name] = previous + duration
+        return memo[name]
+
+    return max((visit(name) for name in steps), default=0.0)
+
+
+def _write_suite_results(state: dict[str, Any], steps: dict[str, dict[str, Any]],
+                         status: dict[str, dict[str, Any]], scratch: Path,
+                         state_file: Path, copy_root: Path) -> None:
+    case_rows = state.get("case_results", {})
+    table_lines = ["category\tcase\tstatus\ttest_s\tpeak_rss_kb\tactual_concurrency\ttask"]
+    for category in ("platform", "apps", "smoke"):
+        task_names = [name for name, spec in steps.items() if spec.get("category") == category]
+        cases = []
+        for name in task_names:
+            row = case_rows.get(name)
+            if row is None:
+                continue
+            cases.append(row)
+            table_lines.append(
+                f"{category}\t{row.get('case')}\t{row.get('status')}\t"
+                f"{float(row.get('test_s') or 0):.3f}\t{row.get('peak_rss_kb') or ''}\t"
+                f"{row.get('actual_concurrency') or 1}\t{name}"
+            )
+        item_statuses = [status[name] for name in task_names]
+        starts = [float(row.get("started_elapsed_seconds", 0)) for row in item_statuses
+                  if row.get("started_elapsed_seconds") is not None]
+        ends = [float(row.get("ended_elapsed_seconds", 0)) for row in item_statuses
+                if row.get("ended_elapsed_seconds") is not None]
+        workspace = copy_root if category == "smoke" else ROOT
+        sfl_path = workspace / "out/FTX-1_DISPLAY_V0110.SFL"
+        if category == "smoke":
+            sfl_path = copy_root / "out/FTX-1_DISPLAY_V0110.SFL"
+        digest = hashlib.sha256(sfl_path.read_bytes()).hexdigest() if sfl_path.is_file() else None
+        suite_result = {
+            "suite": category, "impl_dir": str((copy_root if category == "smoke" else ROOT) / "impl"),
+            "sfl_sha256": digest, "jobs": state["jobs"],
+            "actual_concurrency_max": max((int(row.get("actual_concurrency") or 1) for row in cases), default=0),
+            "wall_elapsed_s": max(ends, default=0.0) - min(starts, default=0.0),
+            "sum_test_s": sum(float(row.get("test_s") or 0.0) for row in cases),
+            "cases": cases,
+            "passed": sum(row.get("status") == "pass" for row in cases),
+            "failed": sum(row.get("status") != "pass" for row in cases),
+            "system_cpu_avg_pct": state.get("system_cpu_avg_pct", 0.0),
+            "system_cpu_peak_pct": state.get("system_cpu_peak_pct", 0.0),
+            "peak_pipeline_concurrency": state.get("actual_concurrency_peak", 0),
+            "worker_slots": state.get("worker_slots", []),
+            "status_file": str(state_file),
+        }
+        _atomic_json(scratch / f"{category}.json", suite_result)
+    (scratch / "case-summary.tsv").write_text("\n".join(table_lines) + "\n", encoding="utf-8")
+    _write_run_tests_cache(state, steps, task_tmp=ROOT.parent / "tmp")
+
+
+def _write_run_tests_cache(state: dict[str, Any], steps: dict[str, dict[str, Any]],
+                           task_tmp: Path) -> None:
+    """Seed quick/dev's cache with independently completed main-tree cases."""
+    main_rows = {name: row for name, row in state.get("case_results", {}).items()
+                 if steps.get(name, {}).get("workspace") == "main"
+                 and steps.get(name, {}).get("kind") == "test-case"
+                 and row.get("status") == "pass"}
+    if not main_rows:
+        return
+    if str(HERE) not in sys.path:
+        sys.path.insert(0, str(HERE))
+    import run_tests
+    cases = list(main_rows)
+    case_ids = [str(steps[name]["case"]) for name in cases]
+    fingerprints = run_tests._fingerprints(HERE, case_ids)
+    cache_path = task_tmp / "test_cache.json"
+    cache = run_tests._load_cache(cache_path)
+    for name, case in zip(cases, case_ids):
+        row = main_rows[name]
+        cache[case] = {
+            "fingerprint": fingerprints[case], "status": "pass",
+            "test_s": row.get("test_s"), "peak_rss_kb": row.get("peak_rss_kb"), "tier": "full",
+        }
+    _atomic_json(cache_path, {"version": 1, "cases": cache})
+
+
 def _print_summary(state: dict[str, Any]) -> None:
-    print("\n步骤汇总")
-    print(f"{'步骤':34} {'状态':10} {'耗时(s)':>10}  日志")
+    print("\n任务汇总")
+    print(f"{'任务':62} {'状态':9} {'任务(s)':>10} {'用例(s)':>10} {'并发':>6}  日志")
     for name, item in state["steps"].items():
-        print(f"{name:34} {item['status']:10} {item.get('duration_seconds', 0) or 0:10.1f}  {item.get('log', '')}")
+        task_s = float(item.get("duration_seconds") or 0.0)
+        test_s = float(item.get("test_s") or 0.0)
+        concurrency = int(item.get("actual_concurrency") or 0)
+        print(f"{name[:62]:62} {item['status']:9} {task_s:10.1f} {test_s:10.1f} "
+              f"{concurrency:6d}  {item.get('log', '')}")
+    print("\n用例耗时与启动时实际并发")
+    print(f"{'类别':10} {'用例':100} {'状态':8} {'耗时(s)':>10} {'RSS(KiB)':>12} {'并发':>6}")
+    for row in state.get("case_results", {}).values():
+        print(f"{str(row.get('category', '')):10} {str(row.get('case', ''))[:100]:100} "
+              f"{str(row.get('status', '')):8} {float(row.get('test_s') or 0):10.1f} "
+              f"{int(row.get('peak_rss_kb') or 0):12d} {int(row.get('actual_concurrency') or 0):6d}")
     elapsed = float(state.get("elapsed_seconds", 0))
     serial = float(state.get("serial_reference_seconds", 0))
-    print(f"流水线耗时: {elapsed:.1f}s")
-    if serial:
-        print(f"串行流程耗时: {serial:.1f}s; 节省 {serial - elapsed:.1f}s ({(serial - elapsed) / serial * 100:.1f}%)")
-    else:
-        print("串行流程耗时: 缺少本目录的同口径实测值；仅报告各阶段和总耗时。")
+    print(f"流水线耗时: {elapsed:.1f}s; 依赖关键路径: {state.get('dependency_critical_path_seconds', 0):.1f}s")
+    print(f"串行任务耗时合计: {serial:.1f}s; 实际并发峰值: {state.get('actual_concurrency_peak', 0)}")
+    print(f"CPU 平均/峰值: {state.get('system_cpu_avg_pct', 0):.1f}%/"
+          f"{state.get('system_cpu_peak_pct', 0):.1f}% ({state.get('system_cpu_avg_busy_cores', 0):.2f} 核均值)")
+    print(f"最低 MemAvailable: {state.get('memavailable_min_kib', 0) / 1024 / 1024:.1f}GiB")
 
 
 def show_status(path: Path) -> None:
@@ -434,15 +980,19 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     run = sub.add_parser("run", help="run the complete verification pipeline")
-    run.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 1) - 2))
+    run.add_argument("--jobs", type=int, help="manual worker count; default uses the shared adaptive plan")
     run.add_argument("--mem-reserve-gb", type=float,
-                     default=float(os.environ.get("FSX_TEST_MEM_RESERVE_GB", DEFAULT_MEM_RESERVE_GB)))
+                     help="system memory reserve in GiB; default uses FSX_TEST_MEM_RESERVE_GB or max(4 GiB, 15%%)")
     run.add_argument("--state-file", type=Path, default=ROOT / "tmp/pipeline/state.json")
     run.add_argument("--retry-failed", type=Path, help="retry failed/blocked steps from a prior state file")
+    run.add_argument("--assume-cpus", type=int, help="simulate a host with at most this many CPUs")
+    run.add_argument("--assume-mem-gb", type=float, help="simulate this MemTotal and available-memory ratio")
+    run.add_argument("--plan-only", action="store_true", help="print the resource plan and task count only")
     status = sub.add_parser("status", help="show one pipeline state file")
     status.add_argument("state_file", type=Path)
     internal = sub.add_parser("_internal", help=argparse.SUPPRESS)
-    internal.add_argument("action", choices=("prepare-copy", "stage-english", "manifest-check"))
+    internal.add_argument("action", choices=("prepare-copy", "stage-english", "manifest-check",
+                                               "release-sums-check"))
     internal.add_argument("--copy-root", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "status":
@@ -450,7 +1000,8 @@ def main() -> int:
         return 0
     if args.command == "_internal":
         return _internal(args.action, args.copy_root)
-    return run_pipeline(args.state_file, args.jobs, args.retry_failed, args.mem_reserve_gb)
+    return run_pipeline(args.state_file, args.jobs, args.retry_failed, args.mem_reserve_gb,
+                        args.assume_cpus, args.assume_mem_gb, args.plan_only)
 
 
 if __name__ == "__main__":

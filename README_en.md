@@ -1,8 +1,8 @@
 # FSX v3 for Yaesu FTX-1
 
-FSX v3.1.3a is a full-screen application platform for the FTX-1 DISPLAY, with platform version `0x00030103` and application and module ABI `0x0301`. The desktop, runtime module, and applications load from the SD card. Existing `0x0301` apps/plugins targeting `min_platform_version` `0x00030001` or `0x00030000` remain compatible. This directory contains the build sources, SDK, reproducible test suite, public patch inputs, and Chinese and English release packages.
+FSX v3.1.4b is a full-screen application platform for the FTX-1 DISPLAY, with platform version `0x00030104` and application and module ABI `0x0301`. The desktop, runtime module, and applications load from the SD card. Existing `0x0301` apps/plugins targeting `min_platform_version` `0x00030001` or `0x00030000` remain compatible. This directory contains the build sources, SDK, reproducible test suite, public patch inputs, and Chinese and English release packages.
 
-Repository branches: `main` is FSX v3.1.3a (also kept as branch `v3.1.3`; fast-forwarded on 2026-12-08 after passing real-device HIL). The prior v3.1.2 merge history and user decisions are in [`RELEASE-NOTES_en.md`](RELEASE-NOTES_en.md). The former FXP v2 `main` is preserved on branch `v2` (plus the `v2.0` tag); older branches such as `v3.0.1`, `v3.1.0`, and `feat/v3.0.2` are kept. CW Skimmer and FT8/FT4/JS8 have been migrated from source in `apps/cw_skimmer/` and `apps/ft8/`; remaining FXP v2 plugin migrations (such as SWR Scanner) are tracked by the plugin author in [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) and [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md).
+Repository branches: `main` is FSX v3.1.4b (also kept as branch `v3.1.4`; fast-forwarded on 2026-12-09 after passing real-device testing); earlier branches such as `v3.1.3` are kept. The prior v3.1.2 merge history and user decisions are in [`RELEASE-NOTES_en.md`](RELEASE-NOTES_en.md). The former FXP v2 `main` is preserved on branch `v2` (plus the `v2.0` tag); older branches such as `v3.0.1`, `v3.1.0`, and `feat/v3.0.2` are kept. CW Skimmer and FT8/FT4/JS8 have been migrated from source in `apps/cw_skimmer/` and `apps/ft8/`; remaining FXP v2 plugin migrations (such as SWR Scanner) are tracked by the plugin author in [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) and [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md).
 
 ## Contents
 
@@ -10,7 +10,7 @@ Repository branches: `main` is FSX v3.1.3a (also kept as branch `v3.1.3`; fast-f
 - `sdk/`: API headers (ABI `0x0301`), linker script, packer, app builder, DEMO3/CUBE3D examples, and a template.
 - `release-inputs/`: public build inputs, patches, font licenses, and a hash inventory. Official Yaesu MAIN and DISPLAY SFL files and font source files are not included.
 - `docs/`: API and reference guides ([`API-V3_en.md`](docs/API-V3_en.md), [`API-REFERENCE_en.md`](docs/API-REFERENCE_en.md)), architecture and data-source docs ([`ARCHITECTURE_en.md`](docs/ARCHITECTURE_en.md), [`DATA-SOURCES_en.md`](docs/DATA-SOURCES_en.md), [`DEVELOPER-GUIDE_en.md`](docs/DEVELOPER-GUIDE_en.md)), contracts and testing ([`CONTRACT-V3_en.md`](docs/CONTRACT-V3_en.md), [`TESTING_en.md`](docs/TESTING_en.md)), and the FXP v2 migration guide.
-- `apps/cw_skimmer/` and `apps/ft8/`: CW Skimmer and FT8/FT4/JS8 application sources and build scripts migrated to FSX ABI `0x0301` (compatible with v3.0.1 and v3.1.3).
+- `apps/cw_skimmer/` and `apps/ft8/`: CW Skimmer and FT8/FT4/JS8 application sources and build scripts migrated to FSX ABI `0x0301` (compatible with v3.0.1 and v3.1.4).
 
 ## Install
 

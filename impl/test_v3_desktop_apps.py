@@ -23,6 +23,7 @@ from test_fsx_r9 import (FB_BYTES, FB0_ADDR, FB3_ADDR, R9Machine, SNAPSHOT,
                          VdcDisplayTimeline)  # noqa: E402
 from v3_test_support import (SemaphoreDeadlockError, build_inline_v3_pkg as _build_inline_v3_pkg,
                              run_r9_desktop_lifecycle)  # noqa: E402
+from test_tier import test_repeat_count
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "out"
@@ -355,79 +356,98 @@ class V3DesktopAppLifecycleTests(unittest.TestCase):
     def test_probe_desktop_launch_draw_and_back_return(self) -> None: self._assert_app("PROBE")
     def test_demo3_desktop_launch_draw_and_back_return(self) -> None: self._assert_app("DEMO3")
 
-    def test_v30_precompiled_apps_run_without_rebuild_and_reclaim_resources(self) -> None:
-        # 2026-12-06 decision: adopt 0x0301 directly without a 0x0300 runtime compat layer.
-        # Verify frozen 0x0300 fixtures are cleanly rejected without crash/leaks, AND recompiled
-        # 0x0301 builds launch, present 4+ frames, exit on BACK, and reclaim all 4-slot sync/task state.
-        manifest_path = V30_FIXTURES / "manifest.json"
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        self.assertEqual(manifest["platform"], "v3.0.0")
-        expected_sha256 = {
+    def _v30_expected_sha256(self) -> dict[str, str]:
+        return {
             "DEMO3": "671048aff60e599a310d58a9b2f6f0da3677450f33ec55e64044b9ea53f67333",
             "CUBE3D": "374584b2a3c467e945e4cb555413f34d2405216376eff6a9f362f65635f1e441",
             "PROBE": "fd73a1d41f592aab4044d7ea13237d6458679d15919316b1ec2da00627aed3b4",
             "DMRDIAG": "99be2f3863844e6c4de261565755a3ecb8748626f20b35ef440b12595fa85a57",
             "SYSINFO": "4f4b9a8d3a19d81efad719ddde0c3cdee61a110171848d5299a467cf0bdb4b70",
         }
+
+    def test_v30_manifest_lists_expected_precompiled_apps(self) -> None:
+        manifest_path = V30_FIXTURES / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(manifest["platform"], "v3.0.0")
+        expected_sha256 = self._v30_expected_sha256()
         self.assertEqual({row["app"] for row in manifest["applications"]}, set(expected_sha256))
-        for row in manifest["applications"]:
-            app_name = row["app"]
-            with self.subTest(app=app_name):
-                v30_pkg = (V30_FIXTURES / row["file"]).read_bytes()
-                digest = hashlib.sha256(v30_pkg).hexdigest()
-                self.assertEqual(digest, expected_sha256[app_name])
-                self.assertEqual(row["sha256"], digest)
-                self.assertEqual(row["size"], len(v30_pkg))
-                self.assertEqual(struct.unpack_from("<I", v30_pkg, 8)[0], 0x0300)
 
-                rej_m = R9Machine(skip_splash=True)
-                rej_m.vfs[f"{app_name}.FXA"] = v30_pkg
-                rej_m.on_delay_cb = (
-                    lambda mach, cnt: mach.touch_queue.extend([(2, 250, 148), (1, 0, 0), (0, 0, 0)])
-                    if cnt == 2 else None
-                )
-                rej_m.run_from_root_hook(max_ticks=15)
-                self.assertFalse(rej_m.read_u32(rej_m.syms["fsx"] + 0x124),
-                                 f"{app_name} legacy 0x0300 must not enter plugin execution")
-                self.assertFalse(rej_m.shutdown_called,
-                                 f"{app_name} legacy 0x0300 rejection must not trigger reboot")
-                self.assertEqual(rej_m.open_files_without_system_font(), {})
+    def _assert_v30_precompiled_app_runs_without_rebuild(self, app_name: str) -> None:
+        # Each fixture is rejected as 0x0300, then the separately recompiled 0x0301
+        # application is launched, presents 4+ frames, returns on BACK, and reclaims slots.
+        manifest = json.loads((V30_FIXTURES / "manifest.json").read_text(encoding="utf-8"))
+        row = next(row for row in manifest["applications"] if row["app"] == app_name)
+        expected_sha256 = self._v30_expected_sha256()
+        v30_pkg = (V30_FIXTURES / row["file"]).read_bytes()
+        digest = hashlib.sha256(v30_pkg).hexdigest()
+        self.assertEqual(digest, expected_sha256[app_name])
+        self.assertEqual(row["sha256"], digest)
+        self.assertEqual(row["size"], len(v30_pkg))
+        self.assertEqual(struct.unpack_from("<I", v30_pkg, 8)[0], 0x0300)
 
-                machine, mon = _run_app_multiframe(
-                    self, app_name, min_presents=4, max_active_ticks=100,
-                    back_after_present_count=4, max_insns=750_000_000,
-                )
-                frames = mon["frames"]
-                self.assertIsInstance(frames, list)
-                self.assertGreaterEqual(len(frames), 4,
-                                        f"{app_name} 0x0301 binary did not draw four frames")
-                self.assertFalse(machine.read_u32(machine.syms["fsx"] + 0x124),
-                                 f"{app_name} 0x0301 binary did not return to desktop on BACK")
-                self.assertEqual(machine.open_files_without_system_font(), {},
-                                 f"{app_name} 0x0301 binary leaked a file handle")
-                self.assertEqual(machine.read_u32(machine.syms["fsx_key_passthrough_mask"]), 0,
-                                 f"{app_name} left key pass-through enabled")
-                self.assertEqual(machine.read_u32(machine.syms["fsx_back_mode"]), 0,
-                                 f"{app_name} BACK mode was not cleared")
-                self.assertEqual(machine.read_u32(machine.syms["fsx_rx_ring_enabled"]), 0,
-                                 f"{app_name} left the receive ring enabled")
+        rej_m = R9Machine(skip_splash=True)
+        rej_m.vfs[f"{app_name}.FXA"] = v30_pkg
+        rej_m.on_delay_cb = (
+            lambda mach, cnt: mach.touch_queue.extend([(2, 250, 148), (1, 0, 0), (0, 0, 0)])
+            if cnt == 2 else None
+        )
+        rej_m.run_from_root_hook(max_ticks=15)
+        self.assertFalse(rej_m.read_u32(rej_m.syms["fsx"] + 0x124),
+                         f"{app_name} legacy 0x0300 must not enter plugin execution")
+        self.assertFalse(rej_m.shutdown_called,
+                         f"{app_name} legacy 0x0300 rejection must not trigger reboot")
+        self.assertEqual(rej_m.open_files_without_system_font(), {})
 
-                flags = machine.mod_syms["g_flgs"]
-                sems = machine.mod_syms["g_sems"]
-                for slot in range(4):
-                    self.assertEqual(machine.read_u32(flags + slot * 16 + 8), 0,
-                                     f"{app_name} left flag slot {slot} owned")
-                    self.assertEqual(machine.read_u32(flags + slot * 16 + 12), 0,
-                                     f"{app_name} left flag slot {slot} with waiters")
-                    self.assertEqual(machine.read_u32(sems + slot * 16 + 8), 0,
-                                     f"{app_name} left semaphore slot {slot} owned")
-                    self.assertEqual(machine.read_u32(sems + slot * 16 + 12), 0,
-                                     f"{app_name} left semaphore slot {slot} with waiters")
-                tasks = machine.mod_syms["g_tasks"]
-                for slot in range(4):
-                    self.assertEqual(machine.read_u32(tasks + slot * 568 + 8), 0,
-                                     f"{app_name} left task slot {slot} running")
-                print(f"PASS_V30_REJECT_AND_V31_APP {app_name} frames={len(frames)}", flush=True)
+        machine, mon = _run_app_multiframe(
+            self, app_name, min_presents=4, max_active_ticks=100,
+            back_after_present_count=4, max_insns=750_000_000,
+        )
+        frames = mon["frames"]
+        self.assertIsInstance(frames, list)
+        self.assertGreaterEqual(len(frames), 4,
+                                f"{app_name} 0x0301 binary did not draw four frames")
+        self.assertFalse(machine.read_u32(machine.syms["fsx"] + 0x124),
+                         f"{app_name} 0x0301 binary did not return to desktop on BACK")
+        self.assertEqual(machine.open_files_without_system_font(), {},
+                         f"{app_name} 0x0301 binary leaked a file handle")
+        self.assertEqual(machine.read_u32(machine.syms["fsx_key_passthrough_mask"]), 0,
+                         f"{app_name} left key pass-through enabled")
+        self.assertEqual(machine.read_u32(machine.syms["fsx_back_mode"]), 0,
+                         f"{app_name} BACK mode was not cleared")
+        self.assertEqual(machine.read_u32(machine.syms["fsx_rx_ring_enabled"]), 0,
+                         f"{app_name} left the receive ring enabled")
+
+        flags = machine.mod_syms["g_flgs"]
+        sems = machine.mod_syms["g_sems"]
+        for slot in range(4):
+            self.assertEqual(machine.read_u32(flags + slot * 16 + 8), 0,
+                             f"{app_name} left flag slot {slot} owned")
+            self.assertEqual(machine.read_u32(flags + slot * 16 + 12), 0,
+                             f"{app_name} left flag slot {slot} with waiters")
+            self.assertEqual(machine.read_u32(sems + slot * 16 + 8), 0,
+                             f"{app_name} left semaphore slot {slot} owned")
+            self.assertEqual(machine.read_u32(sems + slot * 16 + 12), 0,
+                             f"{app_name} left semaphore slot {slot} with waiters")
+        tasks = machine.mod_syms["g_tasks"]
+        for slot in range(4):
+            self.assertEqual(machine.read_u32(tasks + slot * 568 + 8), 0,
+                             f"{app_name} left task slot {slot} running")
+        print(f"PASS_V30_REJECT_AND_V31_APP {app_name} frames={len(frames)}", flush=True)
+
+    def test_v30_precompiled_demo3_runs_without_rebuild_and_reclaims_resources(self) -> None:
+        self._assert_v30_precompiled_app_runs_without_rebuild("DEMO3")
+
+    def test_v30_precompiled_cube3d_runs_without_rebuild_and_reclaims_resources(self) -> None:
+        self._assert_v30_precompiled_app_runs_without_rebuild("CUBE3D")
+
+    def test_v30_precompiled_probe_runs_without_rebuild_and_reclaims_resources(self) -> None:
+        self._assert_v30_precompiled_app_runs_without_rebuild("PROBE")
+
+    def test_v30_precompiled_dmrdiag_runs_without_rebuild_and_reclaims_resources(self) -> None:
+        self._assert_v30_precompiled_app_runs_without_rebuild("DMRDIAG")
+
+    def test_v30_precompiled_sysinfo_runs_without_rebuild_and_reclaims_resources(self) -> None:
+        self._assert_v30_precompiled_app_runs_without_rebuild("SYSINFO")
 
     def test_freqhud_multiframe_no_alternation_and_within_fb_budget(self) -> None:
         _machine, mon = _run_app_multiframe(
@@ -1261,7 +1281,8 @@ int app_main(const fsx_v3_ctx *k) {
         mod_img_end = fsx_v3_pack.MODULE_LOAD_ADDR + int(mod_hdr["image_size"])
         mod_bss_bytes = b"\x00" * int(mod_hdr["bss_size"])
 
-        for cycle in range(1, 23):
+        cycle_count = test_repeat_count(22, 5)
+        for cycle in range(1, cycle_count + 1):
             # Simulate FSX re-entry reloading FSX.ftx1sys and zeroing module .bss,
             # while .stub_data_ext (fsx_v3_kernel_sem_id) remains resident across exits.
             machine.write_u32(machine.syms["fsx_v3_module_loaded"], 0)

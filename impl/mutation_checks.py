@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import resource
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from test_resources import detect_resource_plan, print_plan
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -252,7 +255,57 @@ TARGETS = {
         "test_fsx_r9.FSXR9FullTests.test_91_v313_crc32_combine_matches_stream_crc",
         "corrupt the combined CRC result",
     ),
+    "w8-top-strip-no-bg-restore": (
+        "test_fsx_r9.FSXR9FullTests.test_105_w8_top_strip_redraw_restores_background_without_accumulation",
+        "remove the background reset before a translucent top-strip repaint",
+    ),
+    "w8-old-prefetch-pacing": (
+        "test_fsx_r9.FSXR9FullTests.test_82_w8_idle_prefetches_the_next_page_before_flip",
+        "restore the old warmup and background-loop delay",
+    ),
+    "w8-no-sync-page-turn": (
+        "test_fsx_r9.FSXR9FullTests.test_84_w8_page_turn_synchronously_fills_unready_icons",
+        "remove synchronous icon completion before a page-turn frame",
+    ),
+    "w10-fb1-pending-borrow": (
+        "test_fsx_r9.FSXR9FullTests.test_100_w10_full_swap_pending_page_flip_presents_one_complete_frame",
+        "remove animation-I/O and SWAP-ready gates from FB1 secondary-cache use",
+    ),
+    "w10-page-flip-no-sync": (
+        "test_fsx_r9.FSXR9FullTests.test_100_w10_full_swap_pending_page_flip_presents_one_complete_frame",
+        "remove synchronous icon completion before a pending-SWAP page-turn frame",
+    ),
+    "w10-fb1-mx1-no-swap-ready": (
+        "test_fsx_r9.FSXR9FullTests.test_103_w10_fb1_not_borrowed_when_swap_is_not_ready",
+        "MX1: remove the SWAP-ready gate from FB1 secondary-cache use",
+    ),
+    "w10-fb1-mx2-no-anim-idle": (
+        "test_fsx_r9.FSXR9FullTests.test_104_w10_fb1_not_borrowed_during_async_restore",
+        "MX2: remove the animation-I/O idle gate from FB1 secondary-cache use",
+    ),
+    "pipeline-release-sums-hash": (
+        "test_verify_pipeline.ReleaseSumsValidationTests.test_release_sums_rejects_hash_mismatch",
+        "corrupt one SHA256SUMS hash and require release verification to reject it",
+    ),
+    "pipeline-dependency": (
+        "test_verify_pipeline.UnifiedSchedulerTests.test_dependencies_wait_for_success_and_block_descendants",
+        "allow a task to start before all dependencies succeed",
+    ),
+    "pipeline-order": (
+        "test_verify_pipeline.UnifiedSchedulerTests.test_ready_tasks_start_by_historical_duration_descending",
+        "schedule ready tasks from shorter to longer historical duration",
+    ),
+    "resource-jobs-floor": (
+        "test_verify_pipeline.ResourcePlanningTests.test_jobs_stay_at_least_one_when_memory_is_below_reserve",
+        "remove the resource planner jobs lower bound of one",
+    ),
 }
+
+INFRASTRUCTURE_MUTATIONS = {
+    "pipeline-dependency", "pipeline-order", "resource-jobs-floor",
+    "pipeline-release-sums-hash",
+}
+
 
 FIRMWARE_MUTATIONS = {
     "contract-r2-task-signature", "contract-b15-a8",
@@ -269,7 +322,10 @@ FIRMWARE_MUTATIONS = {
     "u4-secondary-present", "u4-fast-dial", "u4-full-icon-redraw",
     "u5-no-icon-default", "w6b-ma", "w6b-mb", "w6b-mc", "w6c-a-tail-pool-boundary",
     "w6c-cold-code-cache-order", "w6c-module-no-icache-invalidate",
-    "w6c-app-no-icache-invalidate",
+    "w6c-app-no-icache-invalidate", "w8-top-strip-no-bg-restore",
+    "w8-old-prefetch-pacing", "w8-no-sync-page-turn",
+    "w10-fb1-pending-borrow", "w10-page-flip-no-sync",
+    "w10-fb1-mx1-no-swap-ready", "w10-fb1-mx2-no-anim-idle",
 }
 
 EXPECTED_ASSERTIONS = {
@@ -290,13 +346,20 @@ EXPECTED_ASSERTIONS = {
     "w6-no-stock-refresh": "Unsupported stock screen and redraw timeout must force one full page refresh.",
     "w6-no-reenable": "All radio layers must reopen after the page refresh or timeout.",
     "w6-crc-combine": "crc32_combine must equal the CRC of the streamed concatenated regions.",
-    "w6b-ma": "ROM signature mismatch or overlay screen must select full SWAP and save all regions.",
+    "w6b-ma": "Compatibility failure, overlay, or active scope history must select full SWAP and save all regions.",
     "w6b-mb": "Lean exit must clear RADIO_INIT_BUF before the first stock frame.",
     "w6b-mc": "Full async SWAP region",
     "w6c-a-tail-pool-boundary": "A-tail pool must start at or beyond the 64-byte-aligned cold extension end.",
     "w6c-cold-code-cache-order": "I-cache execution hazard",
     "w6c-module-no-icache-invalidate": "I-cache execution hazard",
     "w6c-app-no-icache-invalidate": "I-cache execution hazard",
+    "w8-top-strip-no-bg-restore": "Repeated top-only refreshes must not accumulate translucent pixels.",
+    "w8-old-prefetch-pacing": "The next page must be fully prefetched before the FUNC dial flips it.",
+    "w8-no-sync-page-turn": "Final page 1 is incomplete: icon slot 0 is not ready.",
+    "w10-fb1-mx1-no-swap-ready": (
+        "FB1 was written while SWAP was not ready, including the page turn and background prefetch."),
+    "w10-fb1-mx2-no-anim-idle": (
+        "FB1 was written while animation I/O was active, including the page turn and background prefetch."),
 }
 
 
@@ -591,7 +654,99 @@ def _install_mutation(name: str):
     raise ValueError(f"unknown mutation: {name}")
 
 
+def _run_release_sums_mutation(name: str) -> dict[str, object]:
+    from verify_pipeline import validate_release_sha256sums
+
+    case, description = TARGETS[name]
+    task_tmp = Path(os.environ.get("FSX_TASK_TMPDIR", HERE.parent.parent / "tmp")).resolve()
+    task_tmp.mkdir(parents=True, exist_ok=True)
+    failure = "validator accepted a corrupted SHA256SUMS hash"
+    caught = False
+    with tempfile.TemporaryDirectory(prefix="mutation-release-sums-", dir=task_tmp) as temp:
+        release = Path(temp) / "release"
+        release.mkdir()
+        payload = release / "payload.bin"
+        payload.write_bytes(b"release sums mutation fixture")
+        actual_hash = hashlib.sha256(payload.read_bytes()).hexdigest()
+        wrong_hash = ("0" if actual_hash[0] != "0" else "1") + actual_hash[1:]
+        sums_path = release / "SHA256SUMS.txt"
+        sums_path.write_text(f"{wrong_hash}  release/payload.bin\n", encoding="utf-8")
+        try:
+            validate_release_sha256sums(release)
+        except ValueError as exc:
+            failure = str(exc)
+            caught = "SHA-256 mismatch for release/payload.bin" in failure
+    record = {"mutation": name, "description": description, "case": case,
+              "injected": True, "caught": caught, "failure_excerpt": failure}
+    print("MUTATION_RESULT " + json.dumps(record, sort_keys=True), flush=True)
+    return record
+
+
+def _run_infrastructure_mutation(name: str) -> dict[str, object]:
+    if name == "pipeline-release-sums-hash":
+        return _run_release_sums_mutation(name)
+    case, description = TARGETS[name]
+    copy_root = HERE.parent / "tmp" / "mutation-checks" / f"infrastructure-{name}-{os.getpid()}"
+    if copy_root.exists():
+        raise RuntimeError(f"refusing to overwrite existing mutation workspace: {copy_root}")
+    copy_impl = copy_root / "impl"
+    copy_impl.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(HERE, copy_impl, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+
+    if name == "pipeline-dependency":
+        _replace_once(
+            copy_impl / "verify_pipeline.py",
+            '             and all(status[dep]["status"] == "success" for dep in spec.get("deps", []))]',
+            "]",
+        )
+    elif name == "pipeline-order":
+        _replace_once(
+            copy_impl / "verify_pipeline.py",
+            'key=lambda name: (-float(status[name]["estimated_duration_seconds"]), name)',
+            'key=lambda name: (float(status[name]["estimated_duration_seconds"]), name)',
+        )
+    elif name == "resource-jobs-floor":
+        _replace_once(
+            copy_impl / "test_resources.py",
+            "memory_jobs = max(1, (mem_available - reserve_kib) // max(1, estimate))",
+            "memory_jobs = (mem_available - reserve_kib) // max(1, estimate)",
+        )
+        _replace_once(
+            copy_impl / "test_resources.py",
+            "detected_jobs = max(1, min(idle_cpus, int(memory_jobs)))",
+            "detected_jobs = min(idle_cpus, int(memory_jobs))",
+        )
+    else:
+        raise ValueError(f"unknown infrastructure mutation: {name}")
+
+    env = os.environ.copy()
+    task_tmp = Path(env.get("FSX_TASK_TMPDIR", HERE.parent.parent / "tmp")).resolve()
+    task_tmp.mkdir(parents=True, exist_ok=True)
+    env["TMPDIR"] = str(task_tmp)
+    env["FSX_TASK_TMPDIR"] = str(task_tmp)
+    env["PYTHONPATH"] = str(copy_impl)
+    ulimit_kb = int(env.get("FSX_TEST_ULIMIT_KB", "16000000"))
+    command = ["bash", "-c", f'ulimit -v {ulimit_kb}; exec "$@"',
+               "mutation-infrastructure-ulimit", sys.executable, "-m", "unittest", "-v", case]
+    proc = subprocess.run(command, cwd=copy_impl, env=env, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, timeout=120)
+    expected = {
+        "pipeline-dependency": "a task must wait until every dependency succeeds",
+        "pipeline-order": "ready tasks must use historical longest-processing-time order",
+        "resource-jobs-floor": "jobs must stay clamped to one below the memory reserve",
+    }[name]
+    caught = proc.returncode != 0 and expected in proc.stdout
+    record = {"mutation": name, "description": description, "case": case,
+              "injected": True, "caught": caught, "mutated_copy": str(copy_impl),
+              "failure_excerpt": proc.stdout[-1200:]}
+    print("MUTATION_RESULT " + json.dumps(record, sort_keys=True), flush=True)
+    return record
+
+
+
 def _run_mutation(name: str) -> dict[str, object]:
+    if name in INFRASTRUCTURE_MUTATIONS:
+        return _run_infrastructure_mutation(name)
     if name in FIRMWARE_MUTATIONS:
         return _run_firmware_mutation(name)
     case, description = TARGETS[name]
@@ -618,7 +773,7 @@ def _run_mutation(name: str) -> dict[str, object]:
 
 
 def _set_memory_limit() -> None:
-    limit = 16_000_000 * 1024
+    limit = int(os.environ.get("FSX_TEST_ULIMIT_KB", "16000000")) * 1024
     resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
 
 
@@ -800,6 +955,43 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
             _replace_once(shell,
                           "        draw_default_icon(target, dx, dy, sz, idx, is_pressed ? 215u : 255u);",
                           "        draw_icon_placeholder(target, dx, dy, sz);")
+    elif name == "w8-top-strip-no-bg-restore":
+        shell = copy_root / "impl" / "fsx_shell.c"
+        _replace_once(shell,
+                      "        fill_desktop_bg_rect(fb, 0, 0, (int32_t)DISPLAY_W, (int32_t)DESKTOP_TOP_STRIP_HEIGHT);\n",
+                      "        /* injected: skip top-strip background restoration */\n")
+    elif name == "w8-old-prefetch-pacing":
+        shell = copy_root / "impl" / "fsx_shell.c"
+        _replace_once(shell,
+                      "#define ICON_SECONDARY_WARMUP_FRAMES 0u\n#define ICON_BACKGROUND_DELAY_LOOPS 1u",
+                      "#define ICON_SECONDARY_WARMUP_FRAMES 32u\n#define ICON_BACKGROUND_DELAY_LOOPS 8u")
+    elif name == "w8-no-sync-page-turn":
+        shell = copy_root / "impl" / "fsx_shell.c"
+        _replace_once(shell,
+                      "            preload_current_page_icons_sync();\n            redraw = 1u;",
+                      "            /* injected: omit synchronous page icon completion */\n            redraw = 1u;")
+    elif name == "w10-fb1-pending-borrow":
+        shell = copy_root / "impl" / "fsx_shell.c"
+        _replace_once(shell,
+                      "           g_shost->anim_io_mode != 0 &&\n"
+                      "           *g_shost->single_layer != 0u && *g_shost->anim_io_mode == 0u &&\n"
+                      "           g_shost->fsx->swap_ready != 0u && g_shost->fsx->in_plugin == 0u &&\n",
+                      "           *g_shost->single_layer != 0u && g_shost->fsx->in_plugin == 0u &&\n")
+    elif name == "w10-fb1-mx1-no-swap-ready":
+        shell = copy_root / "impl" / "fsx_shell.c"
+        _replace_once(shell,
+                      "           g_shost->fsx->swap_ready != 0u && g_shost->fsx->in_plugin == 0u &&\n",
+                      "           g_shost->fsx->in_plugin == 0u &&\n")
+    elif name == "w10-fb1-mx2-no-anim-idle":
+        shell = copy_root / "impl" / "fsx_shell.c"
+        _replace_once(shell,
+                      "           *g_shost->single_layer != 0u && *g_shost->anim_io_mode == 0u &&\n",
+                      "           *g_shost->single_layer != 0u &&\n")
+    elif name == "w10-page-flip-no-sync":
+        shell = copy_root / "impl" / "fsx_shell.c"
+        _replace_once(shell,
+                      "            preload_current_page_icons_sync();\n            redraw = 1u;",
+                      "            /* injected: omit synchronous page icon completion */\n            redraw = 1u;")
     elif name.startswith("w6b-"):
         if name == "w6b-ma":
             source = fsx.read_text(encoding="utf-8")
@@ -915,6 +1107,10 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
     env["TMPDIR"] = str(task_tmp)
     env["FSX_TASK_TMPDIR"] = str(task_tmp)
     env["FSX_TMP_BUILD_ROOT"] = str(copy_root / "tmp")
+    if name.startswith("w10-"):
+        env["FSX_SWAP_LEAN"] = "0"
+    else:
+        env.setdefault("FSX_SWAP_LEAN", "1")
     env.setdefault("FSX_FXP_ROOT", str(copy_root / "release-inputs" / "vendor" / "fxp"))
     zig = resolve_zig(HERE.parent)
     if zig is not None:
@@ -983,13 +1179,22 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
         "u4-fast-dial": "The first presented frame was not the final page.",
         "u4-full-icon-redraw": "Background icon completion must use the single-cell renderer.",
         "u5-no-icon-default": "No-icon app must render default icon pixels in the first frame.",
-        "w6b-ma": "ROM signature mismatch or overlay screen must select full SWAP and save all regions.",
+        "w6b-ma": "Compatibility failure, overlay, or active scope history must select full SWAP and save all regions.",
         "w6b-mb": "Lean exit must clear RADIO_INIT_BUF before the first stock frame.",
         "w6b-mc": "Full async SWAP region",
         "w6c-a-tail-pool-boundary": "A-tail pool must start at or beyond the 64-byte-aligned cold extension end.",
         "w6c-cold-code-cache-order": "I-cache execution hazard",
         "w6c-module-no-icache-invalidate": "I-cache execution hazard",
         "w6c-app-no-icache-invalidate": "I-cache execution hazard",
+        "w8-top-strip-no-bg-restore": "Repeated top-only refreshes must not accumulate translucent pixels.",
+        "w8-old-prefetch-pacing": "The next page must be fully prefetched before the FUNC dial flips it.",
+        "w8-no-sync-page-turn": "Final page 1 is incomplete: icon slot 0 is not ready.",
+        "w10-fb1-pending-borrow": "The launcher must not borrow FB1 before full SWAP saves it.",
+        "w10-page-flip-no-sync": "The pending-SWAP frame must contain all visible page icons.",
+        "w10-fb1-mx1-no-swap-ready": (
+            "FB1 was written while SWAP was not ready, including the page turn and background prefetch."),
+        "w10-fb1-mx2-no-anim-idle": (
+            "FB1 was written while animation I/O was active, including the page turn and background prefetch."),
     }[name]
     caught = proc.returncode != 0 and expected in output
     record = {"mutation": name, "description": description, "case": case,
@@ -1003,23 +1208,51 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mutation", nargs="?", choices=(*TARGETS, "all"))
     parser.add_argument("--result-file", type=Path)
+    parser.add_argument("--jobs", type=int, help="parallel mutation workers; defaults to shared resource plan")
+    parser.add_argument("--mem-reserve-gb", type=float)
+    parser.add_argument("--assume-cpus", type=int)
+    parser.add_argument("--assume-mem-gb", type=float)
+    parser.add_argument("--plan-only", action="store_true", help="print the resource plan without running")
     parser.add_argument("--worker", choices=tuple(TARGETS), help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     if args.worker:
+        _set_memory_limit()
         result = _run_mutation(args.worker)
         return 0 if result["caught"] else 1
     if args.mutation is None:
-        parser.error("mutation must be one of the named checks or all")
+        if not args.plan_only:
+            parser.error("mutation must be one of the named checks or all")
 
-    names = list(TARGETS) if args.mutation == "all" else [args.mutation]
+    names = (list(TARGETS) if args.mutation in (None, "all") else [args.mutation])
+    plan_already_printed = os.environ.get("FSX_RESOURCE_PLAN_PRINTED") == "1"
+    if plan_already_printed:
+        class _PoolPlan:
+            jobs = int(os.environ.get("FSX_TEST_JOBS", "1"))
+        plan = _PoolPlan()
+    else:
+        workloads = [TARGETS[name][0] for name in names]
+        plan = detect_resource_plan(
+            stats_path=HERE / "test_stats.json",
+            workload_cases=workloads,
+            jobs_override=args.jobs,
+            mem_reserve_gb=args.mem_reserve_gb,
+            assume_cpus=args.assume_cpus,
+            assume_mem_gb=args.assume_mem_gb,
+        )
+        print_plan(plan)
+    if args.plan_only:
+        print(f"变异工作集: {len(names)} 项")
+        return 0
+
     if args.mutation == "all":
         results_by_name = {}
-        for batch_start in range(0, len(names), 2):
-            batch = names[batch_start:batch_start + 2]
+        ulimit_kb = int(os.environ.get("FSX_TEST_ULIMIT_KB", "16000000"))
+        for batch_start in range(0, len(names), plan.jobs):
+            batch = names[batch_start:batch_start + plan.jobs]
             children = {
                 name: subprocess.Popen(
-                    ["bash", "-c", "ulimit -v 16000000; exec \"$@\"", "mutation-ulimit",
+                    ["bash", "-c", f"ulimit -v {ulimit_kb}; exec \"$@\"", "mutation-ulimit",
                      sys.executable, str(Path(__file__).resolve()), "--worker", name],
                     cwd=HERE, env=os.environ.copy(), stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, text=True,
@@ -1041,6 +1274,7 @@ def main() -> int:
                 results_by_name[name] = record
         results = [results_by_name[name] for name in names]
     else:
+        _set_memory_limit()
         results = [_run_mutation(name) for name in names]
     if args.result_file:
         args.result_file.parent.mkdir(parents=True, exist_ok=True)

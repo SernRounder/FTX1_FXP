@@ -72,10 +72,12 @@ static float vfp_ease_cubic(float t)
 }
 
 /* Bayer 4x4 ordered-dithered vertical gradient (zero RGB565 banding, never writes 0x0000) */
-void vfp_fill_grad_v(uint32_t fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
-                     uint16_t top_c, uint16_t bot_c)
+static void vfp_fill_grad_v_at(uint32_t fb, uint32_t x, uint32_t y,
+                               uint32_t w, uint32_t h, uint32_t gradient_y,
+                               uint32_t gradient_h, uint16_t top_c, uint16_t bot_c)
 {
-    if (fb == 0u || x >= (uint32_t)DISPLAY_W || y >= (uint32_t)DISPLAY_H || w == 0u || h == 0u)
+    if (fb == 0u || x >= (uint32_t)DISPLAY_W || y >= (uint32_t)DISPLAY_H ||
+        w == 0u || h == 0u || gradient_h == 0u)
         return;
     if (w > (uint32_t)DISPLAY_W - x) w = (uint32_t)DISPLAY_W - x;
     if (h > (uint32_t)DISPLAY_H - y) h = (uint32_t)DISPLAY_H - y;
@@ -86,11 +88,11 @@ void vfp_fill_grad_v(uint32_t fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h
     float dr = (float)((bot_c >> 11) & 0x1Fu) - r0;
     float dg = (float)((bot_c >> 5) & 0x3Fu) - g0;
     float db = (float)(bot_c & 0x1Fu) - b0;
-    float inv_h = (h > 1u) ? (1.0f / (float)(h - 1u)) : 0.0f;
+    float inv_h = (gradient_h > 1u) ? (1.0f / (float)(gradient_h - 1u)) : 0.0f;
 
     uint16_t *base = (uint16_t *)(uintptr_t)fb;
     for (uint32_t row = 0u; row < h; ++row) {
-        float t = (float)row * inv_h;
+        float t = (float)(gradient_y + row) * inv_h;
         float rf = r0 + dr * t;
         float gf = g0 + dg * t;
         float bf = b0 + db * t;
@@ -119,6 +121,23 @@ void vfp_fill_grad_v(uint32_t fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h
         for (uint32_t i = 0u; i < w; ++i)
             dst[i] = pat[(c0 + i) & 3u];
     }
+}
+
+void vfp_fill_grad_v(uint32_t fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                     uint16_t top_c, uint16_t bot_c)
+{
+    if (y >= (uint32_t)DISPLAY_H)
+        return;
+    if (h > (uint32_t)DISPLAY_H - y)
+        h = (uint32_t)DISPLAY_H - y;
+    vfp_fill_grad_v_at(fb, x, y, w, h, 0u, h, top_c, bot_c);
+}
+
+void vfp_fill_grad_v_slice(uint32_t fb, uint32_t x, uint32_t y,
+                           uint32_t w, uint32_t h, uint16_t top_c,
+                           uint16_t bot_c, uint32_t gradient_h)
+{
+    vfp_fill_grad_v_at(fb, x, y, w, h, y, gradient_h, top_c, bot_c);
 }
 
 static void blend_span(uint16_t *fb, int32_t x0, int32_t x1, int32_t py,

@@ -18,6 +18,8 @@ import threading
 import time
 from pathlib import Path
 
+from test_resources import case_rss_estimate_kib, detect_resource_plan, print_plan
+
 SUITES = (
     ("test_fsx_r9", "FSXR9FullTests"),
     ("test_dmrdiag", "DMRDiagTests"),
@@ -43,6 +45,12 @@ SUITES = (
     ("test_v31a_contract", "V31AContractTests"),
     ("test_txtest", "TXTestTests"),
     ("test_batch1_regressions", "Batch1RegressionTests"),
+    ("test_verify_pipeline", "PipelineDefinitionTests"),
+    ("test_verify_pipeline", "UnifiedSchedulerTests"),
+    ("test_verify_pipeline", "ResourcePlanningTests"),
+    ("test_verify_pipeline", "ManifestValidationTests"),
+    ("test_verify_pipeline", "ReleaseSumsValidationTests"),
+    ("test_w9_spectrum_unicorn", "W9SpectrumDumpTests"),
 )
 
 SMOKE_CASES = (
@@ -99,7 +107,7 @@ SNAPSHOT_SAFE_CASES = {
 
 RESULT_MARKER = "@@TESTOPT_CASE@@"
 WORKER_MARKER = "@@TESTOPT_WORKER@@"
-ULIMIT_KB = "16000000"
+ULIMIT_KB = os.environ.get("FSX_TEST_ULIMIT_KB", "16000000")
 HIGH_RSS_KB = 4 * 1024 * 1024
 DEFAULT_TEST_RSS_KB = 232 * 1024
 POLL_INTERVAL_S = 0.25
@@ -108,7 +116,7 @@ DEFAULT_MEM_RESERVE_GB = 4.0
 DEFAULT_MEM_RESERVE_KB = int(DEFAULT_MEM_RESERVE_GB * GIB_KB)
 SYSTEM_MEMORY_RESERVE_KB = DEFAULT_MEM_RESERVE_KB
 MIN_LAUNCH_MEM_AVAILABLE_KB = SYSTEM_MEMORY_RESERVE_KB + 2 * GIB_KB
-EXPECTED_UNITTEST_CASES = 290
+EXPECTED_UNITTEST_CASES = 331
 
 LATENCY_CRITICAL_CASES: frozenset[str] = frozenset()
 LATENCY_CRITICAL_COUNT = 11
@@ -164,11 +172,19 @@ def _tier_for_case(case: str) -> tuple[str, str]:
     module, rest = case.split(".", 1)
     method = rest.rsplit(".", 1)[-1]
     lower = method.lower()
+    if module == "test_verify_pipeline":
+        return "platform", "平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册"
     if module == "test_v3" and method == "test_bilingual_about_content_and_navigation_contract":
         return "platform", "平台门槛：验证关于页双语内容、动态构建字段、无按钮分页和 BACK 返回提示"
+    if module == "test_fsx_r9" and method.startswith("test_105_w8_top_strip_"):
+        return "platform", "平台门槛：验证顶部横条局部刷新恢复背景且不累积半透明像素"
     if module == "test_fsx_r9" and method.startswith((
             "test_75_u4_", "test_76_u4_", "test_77_u4_")):
         return "platform", "平台门槛：验证 U4 逐帧翻页、最终页合并和单格图标补填"
+    if module == "test_fsx_r9" and method.startswith((
+            "test_100_w10_", "test_101_w10_", "test_102_w10_",
+            "test_103_w10_", "test_104_w10_")):
+        return "platform", "平台门槛：验证 full SWAP、FB1 独立保护状态和完整帧翻页"
     if module == "test_fsx_r9" and method.startswith(("test_78_t6_", "test_79_t6_")):
         return "platform", "平台门槛：真实启动 FB1 探针并返回，验证契约 M（内存）的二级缓存失效与图标行为"
     if module == "test_fsx_r9" and method.startswith("test_81_w4b_"):
@@ -274,7 +290,7 @@ def _contract_reason(module: str, method: str, clause: str) -> str:
 
 
 def _write_tier_manifest(impl_dir: Path, cases: list[str]) -> None:
-    rows = ["# 测试分层清单", "", "每个发现的用例恰好一行。`platform` 是平台发布门槛；`apps` 是可选应用层。", "",
+    rows = ["# 测试分层清单", "", "每个发现的用例恰好一行。`platform` 与 `apps` 都是 full 发布门槛的组成部分。", "",
             "| 用例 | 层级 | 理由 |", "|---|---|---|"]
     rows.extend(f"| `{case}` | {tier} | {reason} |" for case in cases
                 for tier, reason in [_tier_for_case(case)])
@@ -285,6 +301,22 @@ def _tier_cases(impl_dir: Path, cases: list[str], tier: str) -> list[str]:
     if tier == "full":
         return cases
     return [case for case in cases if _tier_for_case(case)[0] == tier]
+
+
+def _quick_harness_cases(cases: list[str]) -> list[str]:
+    return [case for case in cases if case.startswith("test_verify_pipeline.")]
+
+
+def _cache_eligible(case: str, suite: str) -> bool:
+    return not (suite == "quick" and case.startswith("test_verify_pipeline."))
+
+
+def _quick_baseline(impl_dir: Path, changed_since: str | None) -> Path | None:
+    if changed_since:
+        return Path(changed_since).resolve()
+    configured = os.environ.get("FSX_TEST_BASELINE_DIR")
+    candidate = Path(configured).resolve() if configured else impl_dir.parent / "release-root"
+    return candidate.resolve() if candidate.is_dir() else None
 
 
 def _rss_kb() -> int:
@@ -1147,12 +1179,46 @@ def _print_status_file(path: Path) -> int:
 
 
 def _default_jobs() -> int:
-    return max(1, (os.cpu_count() or 1) - 2)
+    return detect_resource_plan(
+        stats_path=Path(__file__).resolve().with_name("test_stats.json"),
+    ).jobs
 
 
 def _worker_utilization_pct(busy_s: float, wall_elapsed_s: float) -> float:
     """Return a worker slot's share of elapsed wall time spent running tests."""
     return 100.0 * busy_s / max(0.001, wall_elapsed_s)
+
+
+def _quick_build(impl_dir: Path, scratch_root: Path) -> int:
+    """Refresh both DISPLAY builds before impact-selected quick tests."""
+    root = impl_dir.parent
+    task_tmp = (root.parent / "tmp").resolve()
+    task_tmp.mkdir(parents=True, exist_ok=True)
+    env = os.environ.copy()
+    env["TMPDIR"] = str(task_tmp)
+    env["FSX_TASK_TMPDIR"] = str(task_tmp)
+    env["FSX_TMP_BUILD_ROOT"] = str(root / "tmp")
+    env["FSX_TEST_TIER"] = "dev"
+    ulimit_kb = int(os.environ.get("FSX_TEST_ULIMIT_KB", "16000000"))
+    builds = (
+        ("zh", [sys.executable, "-u", str(root / "impl/build_r9.py")]),
+        ("en", [sys.executable, "-u", str(root / "impl/build_r9.py"),
+                 "--lang", "en", "--output-dir", "out/en"]),
+    )
+    scratch_root.mkdir(parents=True, exist_ok=True)
+    for language, command in builds:
+        log_path = scratch_root / f"quick-build-{language}.log"
+        print(f"quick build {language}: {log_path}", flush=True)
+        with log_path.open("w", encoding="utf-8") as log:
+            result = subprocess.run(
+                ["bash", "-c", f"ulimit -v {ulimit_kb}; exec \"$@\"", "quick-ulimit", *command],
+                cwd=root, env=env, stdout=log, stderr=subprocess.STDOUT, check=False,
+            )
+        if result.returncode != 0:
+            print(f"quick build {language} failed with exit {result.returncode}; see {log_path}",
+                  file=sys.stderr, flush=True)
+            return result.returncode
+    return 0
 
 
 def _run_suite(args: argparse.Namespace) -> int:
@@ -1164,7 +1230,9 @@ def _run_suite(args: argparse.Namespace) -> int:
         print(f"WARNING expected {EXPECTED_UNITTEST_CASES} unittest methods, discovered {len(full_cases)}",
               file=sys.stderr)
     impact = _load_impact(impl_dir)
-    baseline_root = Path(args.changed_since).resolve() if args.changed_since else None
+    baseline_root = (_quick_baseline(impl_dir, args.changed_since)
+                     if args.suite == "quick" else
+                     (Path(args.changed_since).resolve() if args.changed_since else None))
     plan = _plan_impact(impl_dir, baseline_root, impact, full_cases)
 
     if args.suite in ("full", "platform", "apps"):
@@ -1180,6 +1248,8 @@ def _run_suite(args: argparse.Namespace) -> int:
     else:
         cases = list(plan["selected_cases"])
         include_audit = True
+        if args.suite == "quick":
+            cases = list(dict.fromkeys([*cases, *_quick_harness_cases(full_cases)]))
     scheduled = cases + (["audit_r9.py"] if include_audit else [])
     plan["suite_cases"] = cases
     plan["suite"] = args.suite
@@ -1205,7 +1275,8 @@ def _run_suite(args: argparse.Namespace) -> int:
     }
     global LATENCY_CRITICAL_CASES
     LATENCY_CRITICAL_CASES = _select_latency_critical_cases(scheduled, durations)
-    peaks = {case: int(stats.get(case, {}).get("peak_rss_kb", max_historical_peak)) for case in scheduled}
+    peaks = {case: case_rss_estimate_kib(stats, case, max(DEFAULT_TEST_RSS_KB, 512 * 1024))
+             for case in scheduled}
     fingerprints = _fingerprints(impl_dir, cases)
     cache_path = Path(args.cache_file).resolve() if args.cache_file else scratch_root / "test_cache.json"
     cache = _load_cache(cache_path)
@@ -1213,14 +1284,20 @@ def _run_suite(args: argparse.Namespace) -> int:
     tasks: list[str] = []
     for case in cases:
         row = cache.get(case, {})
-        if (not args.no_cache and row.get("fingerprint") == fingerprints[case]
-                and row.get("status") == "pass"):
+        requested_tier = os.environ.get("FSX_TEST_TIER", "full")
+        cached_tier = row.get("tier", "full")
+        tier_compatible = cached_tier == requested_tier or (requested_tier == "dev" and cached_tier == "full")
+        if (_cache_eligible(case, args.suite) and not args.no_cache
+                and row.get("fingerprint") == fingerprints[case]
+                and row.get("status") == "pass" and tier_compatible):
             cached[case] = row
         else:
             tasks.append(case)
     tasks.extend(case for case in scheduled if case == "audit_r9.py")
 
     run_id = f"{args.suite}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
+    if args.suite == "quick":
+        run_id += f"-{time.time_ns()}"
     run_root = scratch_root / "sandboxes" / run_id
     run_root.mkdir(parents=True, exist_ok=False)
     log_dir = scratch_root / "logs" / run_id
@@ -1287,6 +1364,7 @@ def _run_suite(args: argparse.Namespace) -> int:
                     cache[str(state["case"])] = {
                         "fingerprint": fingerprints[str(state["case"])], "status": "pass",
                         "test_s": row.get("test_s"), "peak_rss_kb": row.get("peak_rss_kb"),
+                        "tier": os.environ.get("FSX_TEST_TIER", "full"),
                     }
                 elif state["case"] != "audit_r9.py":
                     cache.pop(str(state["case"]), None)
@@ -1455,11 +1533,10 @@ def main() -> int:
     parser.add_argument("suite", nargs="?", help="quick, smoke, full, platform, apps, or status")
     parser.add_argument("status_file", nargs="?", help="status JSON path when suite is status")
     parser.add_argument("--impl-dir", default=str(Path(__file__).resolve().parent))
-    parser.add_argument("--jobs", type=int, default=_default_jobs(),
-                        help="maximum concurrent test processes (default: CPU count minus 2)")
+    parser.add_argument("--jobs", type=int,
+                        help="maximum concurrent test processes (default: shared resource plan or FSX_TEST_JOBS)")
     parser.add_argument("--mem-reserve-gb", type=float,
-                        default=os.environ.get("FSX_TEST_MEM_RESERVE_GB", DEFAULT_MEM_RESERVE_GB),
-                        help="memory to reserve for the system in GiB (default: 4, or FSX_TEST_MEM_RESERVE_GB)")
+                        help="memory to reserve for the system in GiB (default: max(4 GiB, 15%% of MemTotal))")
     parser.add_argument("--mem-budget-gb", type=float,
                         help="RSS budget ceiling in GiB; default is startup MemAvailable minus reserve")
     parser.add_argument("--scratch-root", default=os.environ.get("TMPDIR", "testflow/tmp"))
@@ -1470,14 +1547,18 @@ def main() -> int:
     parser.add_argument("--no-cache", action="store_true")
     parser.add_argument("--changed-since", help="directory snapshot to compare for impact analysis")
     parser.add_argument("--plan-only", action="store_true", help="print impact analysis without running")
+    parser.add_argument("--resource-plan-only", action="store_true",
+                        help="print the adaptive resource plan without scheduling tests")
+    parser.add_argument("--assume-cpus", type=int, help="simulate a host with at most this many CPUs")
+    parser.add_argument("--assume-mem-gb", type=float, help="simulate this MemTotal and available-memory ratio")
     parser.add_argument("--worker-case", help=argparse.SUPPRESS)
     parser.add_argument("--worker-audit", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
-    if args.jobs <= 0:
+    if args.jobs is not None and args.jobs <= 0:
         parser.error("--jobs must be a positive integer")
     if args.mem_budget_gb is not None and args.mem_budget_gb <= 0:
         parser.error("--mem-budget-gb must be positive")
-    if args.mem_reserve_gb < 0:
+    if args.mem_reserve_gb is not None and args.mem_reserve_gb < 0:
         parser.error("--mem-reserve-gb must be non-negative")
     impl_dir = Path(args.impl_dir).resolve()
     if args.worker_case:
@@ -1492,6 +1573,40 @@ def main() -> int:
         parser.error("suite must be quick, smoke, full, platform, apps or status")
     if args.suite is None:
         parser.error("suite must be quick, smoke or full")
+    os.environ.setdefault("FSX_TEST_TIER", "dev" if args.suite == "quick" else "full")
+    impl_dir = Path(args.impl_dir).resolve()
+    full_cases = _collect_full_cases(impl_dir)
+    if args.suite in ("full", "platform", "apps"):
+        planned_cases = _tier_cases(impl_dir, full_cases, args.suite)
+    elif args.suite == "smoke":
+        planned_cases = [case for case in SMOKE_CASES if case != "audit_r9.py"]
+    else:
+        if args.suite == "quick":
+            baseline = _quick_baseline(impl_dir, args.changed_since)
+            impact = _load_impact(impl_dir)
+            planned_cases = list(_plan_impact(impl_dir, baseline, impact, full_cases)["selected_cases"])
+        else:
+            planned_cases = full_cases
+    resource_plan = detect_resource_plan(
+        stats_path=impl_dir / "test_stats.json",
+        workload_cases=planned_cases,
+        jobs_override=args.jobs,
+        mem_reserve_gb=args.mem_reserve_gb,
+        assume_cpus=args.assume_cpus,
+        assume_mem_gb=args.assume_mem_gb,
+        default_worker_rss_kib=512 * 1024,
+    )
+    print_plan(resource_plan)
+    args.jobs = resource_plan.jobs
+    args.mem_reserve_gb = resource_plan.reserve_kib / GIB_KB
+    if args.resource_plan_only:
+        print(f"测试工作集: {len(planned_cases)} 个用例；tier={os.environ['FSX_TEST_TIER']}")
+        return 0
+    if args.suite == "quick":
+        quick_scratch = Path(args.scratch_root).resolve()
+        build_rc = _quick_build(impl_dir, quick_scratch)
+        if build_rc != 0:
+            return build_rc
     return _run_suite(args)
 
 

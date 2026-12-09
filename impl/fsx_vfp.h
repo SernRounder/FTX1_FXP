@@ -5,6 +5,8 @@
 
 void vfp_fill_grad_v(uint32_t fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
                      uint16_t top_c, uint16_t bot_c);
+void vfp_fill_grad_v_slice(uint32_t fb, uint32_t x, uint32_t y, uint32_t w, uint32_t h,
+                           uint16_t top_c, uint16_t bot_c, uint32_t gradient_h);
 
 void vfp_fill_rrect_aa(uint32_t fb, int32_t x, int32_t y, int32_t w, int32_t h,
                        int32_t r, uint16_t color, uint8_t alpha);

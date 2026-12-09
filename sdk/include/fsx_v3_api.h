@@ -7,7 +7,7 @@
 #define FSX_V3_ABI_VERSION       0x0301u
 #define FSX_V3_API_VERSION       3u
 #define FSX_V3_TX_API_VERSION    4u
-#define FSX_V3_PLATFORM_VERSION  0x00030103u
+#define FSX_V3_PLATFORM_VERSION  0x00030104u
 #define FSX_V3_SCREEN_W          800u
 #define FSX_V3_SCREEN_H          480u
 #define FSX_V3_WAIT_FOREVER      0xFFFFFFFFu

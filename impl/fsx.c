@@ -77,6 +77,8 @@ volatile uint32_t cold_expected_ext_crc FSX_DATA = 0u;
 #define SNAPSHOT_SIZE       0x313u
 #define RADIO_INIT_BUF      0x60935BB4u
 #define RADIO_PAGE_SIZE     0x13Au
+#define SCOPE_MODE_OFFSET   0x22u
+#define SCOPE_MODE_MASK     0xC0u
 #define UI_SCREEN_GUARD     0x60939942u
 #define STOCK_GPIO_READ     0x604008ECu
 #define STOCK_RTC_GET       0x604135D4u
@@ -517,7 +519,7 @@ static void FSX_AUX clear_cold_code(void);
 static uint32_t FSX_AUX load_cold_code(void);
 void fsx_root_redraw_progress(void);
 static uint32_t FSX_AUX swap_screen_opcode_is_supported(uint8_t opcode);
-static uint32_t FSX_COLD swap_lean_runtime_ok(void);
+static uint32_t FSX_AUX swap_lean_runtime_ok(void);
 static void FSX_AUX check_back_force_reenter(void);
 static uint32_t FSX_COLD api_get_back_fb(void);
 
@@ -3785,12 +3787,20 @@ static uint32_t FSX_AUX swap_screen_opcode_is_supported(uint8_t opcode)
             opcode == 0x62u || opcode == 0x70u) ? 1u : 0u;
 }
 
-static uint32_t FSX_COLD swap_lean_runtime_ok(void)
+static uint32_t FSX_AUX swap_lean_runtime_ok(void)
 {
     uint8_t opcode = *(const volatile uint8_t *)(uintptr_t)SNAPSHOT;
+    uint8_t live_scope_mode =
+        *(const volatile uint8_t *)(uintptr_t)(SNAPSHOT + SCOPE_MODE_OFFSET);
+    uint8_t cached_scope_mode =
+        *(const volatile uint8_t *)(uintptr_t)(RADIO_INIT_BUF + SCOPE_MODE_OFFSET);
     if (*(const volatile uint8_t *)(uintptr_t)(RADIO_INIT_READY_ADDR + 0x18u) == 0u ||
         swap_screen_opcode_is_overlay(opcode) != 0u ||
         swap_screen_opcode_is_supported(opcode) == 0u)
+        return 0u;
+    /* Stock waterfall/3DSS drawing advances GR1 incrementally; no complete
+       history replay was found, so preserve FBs whenever either scope mode is active. */
+    if (((live_scope_mode | cached_scope_mode) & SCOPE_MODE_MASK) != 0u)
         return 0u;
     return (fsx_rom_sig_equal(STOCK_REDRAW_ENTRY, stock_redraw_entry_sig) ||
             fsx_rom_sig_equal(STOCK_REDRAW_ENTRY, stock_redraw_entry_v2_hook_sig)) &&

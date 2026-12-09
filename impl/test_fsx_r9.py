@@ -163,6 +163,8 @@ SNAPSHOT = 0x608AE9E0
 RADIO_INIT_BUF = 0x60935BB4
 RADIO_INIT_READY_ADDR = 0x607C07B4
 RADIO_INIT_PAGE_SIZE = 0x313
+SCOPE_MODE_OFFSET = 0x22
+SCOPE_MODE_MASK = 0xC0
 UI_SCREEN_GUARD = 0x60939942
 B0_START = 0x607E8B40
 B0_SIZE = 0x000C0000
@@ -2411,6 +2413,18 @@ class FSXR9FullTests(unittest.TestCase):
         m.vfs["FREQHUD.FXA"] = (SD_APP / "FREQHUD.FXA").read_bytes()
         flips_after_radio = []
         body_hash_initial = []
+        warmup_addr = m.mod_syms["icon_secondary_warmup"]
+        prefetch_addr = m.mod_syms["icon_prefetch_step"] & ~1
+        warmup_held = {"value": False}
+
+        def hold_cache_until_after_splash(uc, _address: int, _size: int, _user_data: object) -> None:
+            if (not warmup_held["value"] and
+                    m.read_u32(m.syms["fsx"] + 0x284) != 0):
+                m.write_u32(warmup_addr, 0x7FFFFFFF)
+                warmup_held["value"] = True
+
+        m.mu.hook_add(UC_HOOK_CODE, hold_cache_until_after_splash,
+                      begin=prefetch_addr, end=prefetch_addr)
 
         def on_delay(mach: R9Machine, cnt: int) -> None:
             if cnt == 45:
@@ -2434,6 +2448,8 @@ class FSXR9FullTests(unittest.TestCase):
 
         m.on_delay_cb = on_delay
         m.run_from_root_hook(max_ticks=299)
+        self.assertTrue(warmup_held["value"],
+                        "The splash buffer check must finish before FB1 becomes the secondary cache.")
         self.assertEqual(len(flips_after_radio), 1)
         self.assertEqual(len(m.flip_calls), flips_after_radio[0])
         self.assertTrue(all(call[1] == 5 for call in m.flip_calls))
@@ -3307,6 +3323,21 @@ class FSXR9FullTests(unittest.TestCase):
     def test_93_w6b_overlay_screen_forces_full_swap(self) -> None:
         self._run_swap_roundtrip("overlay-screen")
 
+    def test_95_w9_scope_mode_40_forces_full_swap(self) -> None:
+        self._run_swap_roundtrip("scope-history-40")
+
+    def test_96_w9_scope_mode_80_forces_full_swap(self) -> None:
+        self._run_swap_roundtrip("scope-history-80")
+
+    def test_97_w9_scope_mode_c0_forces_full_swap(self) -> None:
+        self._run_swap_roundtrip("scope-history-c0")
+
+    def test_98_w9_live_scope_mode_alone_forces_full_swap(self) -> None:
+        self._run_swap_roundtrip("scope-live-only-40")
+
+    def test_99_w9_cached_scope_mode_alone_forces_full_swap(self) -> None:
+        self._run_swap_roundtrip("scope-cache-only-80")
+
     def _run_swap_roundtrip(self, compatibility_case: str | None = None) -> None:
         m = R9Machine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=True)
         m.enable_pmccntr_io_model()
@@ -3321,6 +3352,18 @@ class FSXR9FullTests(unittest.TestCase):
                 m.mu.mem_write(addr, bytes((signature[0] ^ 0xFF,)) + signature[1:])
         elif compatibility_case == "overlay-screen":
             m.mu.mem_write(SNAPSHOT, b"\x43")
+        elif compatibility_case is not None and compatibility_case.startswith("scope-history-"):
+            mode = int(compatibility_case.rsplit("-", 1)[1], 16)
+            if mode not in (0x40, 0x80, 0xC0):
+                raise ValueError(f"unknown scope history mode: {mode:#x}")
+            m.mu.mem_write(SNAPSHOT + SCOPE_MODE_OFFSET, bytes((mode,)))
+            m.mu.mem_write(RADIO_INIT_BUF + SCOPE_MODE_OFFSET, bytes((mode,)))
+        elif compatibility_case == "scope-live-only-40":
+            m.mu.mem_write(SNAPSHOT + SCOPE_MODE_OFFSET, b"\x40")
+            m.mu.mem_write(RADIO_INIT_BUF + SCOPE_MODE_OFFSET, b"\x00")
+        elif compatibility_case == "scope-cache-only-80":
+            m.mu.mem_write(SNAPSHOT + SCOPE_MODE_OFFSET, b"\x00")
+            m.mu.mem_write(RADIO_INIT_BUF + SCOPE_MODE_OFFSET, b"\x80")
         elif compatibility_case is not None:
             raise ValueError(f"unknown SWAP compatibility probe: {compatibility_case}")
         expect_lean = lean_build and compatibility_case is None
@@ -3417,7 +3460,7 @@ class FSXR9FullTests(unittest.TestCase):
             self.assertEqual(
                 (bool(probe_entry_id & SWAP_HEADER_MODE_LEAN), probe_mask),
                 (False, 0xFF),
-                "ROM signature mismatch or overlay screen must select full SWAP and save all regions.",
+                "Compatibility failure, overlay, or active scope history must select full SWAP and save all regions.",
             )
             if lean_build:
                 probe_log = m.vfs.get("FSX.LOG", b"").decode("utf-8", errors="replace")
@@ -4608,9 +4651,9 @@ int app_main(const fsx_v3_ctx *k) {
 
         m = SlowSDMachine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=False)
         m.enable_pmccntr_io_model()
-        # 12 cycles/byte: one 32 KiB block ~= 393k cycles ~= 7 ticks, larger than
-        # any animation frame delay (a few ticks) and the 1-tick wait loop.
-        m.pmccntr_cycles_per_io_byte = 12
+        # A 32 KiB block costs 131k cycles (~2.3 ticks): slower than a frame
+        # budget while avoiding the redundant multi-cycle wait of the 12-cycle case.
+        m.pmccntr_cycles_per_io_byte = 4
         m.vfs_ui["ENTER.ftx1on"] = (SD_APP / "UI" / "ENTER.ftx1on").read_bytes()
         m.vfs_ui["EXIT.ftx1off"] = (SD_APP / "UI" / "EXIT.ftx1off").read_bytes()
         zero_progress: list[int] = []
@@ -4946,7 +4989,7 @@ int app_main(const fsx_v3_ctx *k) {
         self._assert_display_timeline("fast", PMCCNTR_CYCLES_PER_IO_BYTE)
 
     def test_70_slow_display_timeline(self) -> None:
-        self._assert_display_timeline("slow", 12)
+        self._assert_display_timeline("slow", 4)
 
     def test_70_missing_animation_keeps_radio_until_desktop(self) -> None:
         m = R9Machine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=False)
@@ -5087,7 +5130,7 @@ int app_main(const fsx_v3_ctx *k) {
 
         m = SlowEntryMachine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=False)
         m.enable_pmccntr_io_model()
-        m.pmccntr_cycles_per_io_byte = 12
+        m.pmccntr_cycles_per_io_byte = 4
         m.vfs_ui["ENTER.ftx1on"] = (SD_APP / "UI" / "ENTER.ftx1on").read_bytes()
         m.vfs_ui["EXIT.ftx1off"] = (SD_APP / "UI" / "EXIT.ftx1off").read_bytes()
 
@@ -5777,8 +5820,358 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertTrue(app_reads)
         self.assertLessEqual(max(row[2] for row in app_reads), 512)
 
+    @staticmethod
+    def _w8_icon_app(slug: str) -> bytes:
+        build_dir = WORK / "tmp" / "w8-icon-prefetch"
+        build_dir.mkdir(parents=True, exist_ok=True)
+        icon_path = build_dir / f"{slug}.png"
+        if not icon_path.is_file():
+            Image.new("RGBA", (64, 64), (255, 0, 255, 255)).save(icon_path)
+        return build_inline_v3_pkg(
+            build_dir, slug, "int app_main(void) { return 0; }\n",
+            name_zh="预读测试", name_en="Prefetch test",
+            summary_zh="桌面预读夹具", summary_en="Desktop prefetch fixture",
+            icon_path=icon_path,
+        )
+
+    @staticmethod
+    def _w8_resume_desktop(machine: R9Machine, on_delay, max_delays: int) -> None:
+        machine.on_delay_cb = on_delay
+        machine.max_delays = max_delays
+        machine._ret(0)
+        pc = machine.mu.reg_read(UC_ARM_REG_PC) | (
+            1 if (machine.mu.reg_read(UC_ARM_REG_CPSR) & 0x20) else 0)
+        machine.mu.emu_start(pc, 0, count=1_500_000_000)
+
+    def test_82_w8_idle_prefetches_the_next_page_before_flip(self) -> None:
+        package = self._w8_icon_app("w8_idle")
+        m = R9Machine(skip_splash=True)
+        m.enable_pmccntr_io_model()
+        m.vfs = {"SWAP.BIN": cached_file_bytes(SD_APP / "SWAP.BIN")}
+        m.vfs.update({f"APP{i:02d}.ftx1app": package for i in range(19)})
+        old_snapshot_mode = R9Machine._ALLOW_DESKTOP_SNAPSHOT
+        R9Machine._ALLOW_DESKTOP_SNAPSHOT = False
+        try:
+            m.run_from_root_hook(max_ticks=8)
+        finally:
+            R9Machine._ALLOW_DESKTOP_SNAPSHOT = old_snapshot_mode
+
+        self.assertEqual(m.read_u32(m.syms["fsx"] + 0x5C), 19)
+        m.fread_calls.clear()
+        valid_addr = m.mod_syms["icon_secondary_valid"]
+        state: dict[str, object] = {
+            "start_delay": m.delay_count,
+            "turn_injected": False,
+            "ready_before_turn": False,
+            "ready_at_delay": None,
+            "page_frame": None,
+            "frame_cycle_delta": None,
+            "frame_read_delta": None,
+            "reads_at_turn": 0,
+            "cycles_at_turn": 0,
+            "previous_reads": 0,
+            "max_reads_per_loop": 0,
+            "max_read_ms": 0.0,
+        }
+        wait_limit = int(state["start_delay"]) + 180
+
+        def on_vdc_event(machine: R9Machine, kind: str, layer: int, value: int) -> None:
+            if (kind == "read" and layer == 5 and state["turn_injected"] and
+                    state["page_frame"] is None and
+                    machine.read_u32(machine.syms["fsx"] + 0x68) == 1):
+                raw = bytes(machine.mu.mem_read(value, FB_BYTES))
+                state["page_frame"] = {"page": 1, "raw": raw}
+                state["frame_cycle_delta"] = (
+                    machine.pmccntr_virtual_cycles - int(state["cycles_at_turn"]))
+                state["frame_read_delta"] = len(machine.fread_calls) - int(state["reads_at_turn"])
+
+        def on_delay(machine: R9Machine, count: int) -> None:
+            start = int(state["previous_reads"])
+            rows = [row for row in machine.fread_calls[start:]
+                    if row[4].upper().endswith((".FXA", ".FTX1APP"))]
+            state["previous_reads"] = len(machine.fread_calls)
+            state["max_reads_per_loop"] = max(int(state["max_reads_per_loop"]), len(rows))
+            if not state["turn_injected"]:
+                for row in rows:
+                    model_ms = 2.0 + row[2] * 1000.0 / 65536.0
+                    state["max_read_ms"] = max(float(state["max_read_ms"]), model_ms)
+                    if row[2] > 1024 or model_ms > 18.0:
+                        state["read_budget_violation"] = True
+            valid = all(machine.mu.mem_read(valid_addr + idx, 1)[0] != 0
+                        for idx in range(9, 19))
+            if valid and state["ready_at_delay"] is None:
+                state["ready_at_delay"] = count
+            if (not state["turn_injected"] and
+                    (valid or count >= wait_limit)):
+                state["ready_before_turn"] = valid
+                state["unrelated_page_ready"] = all(
+                    machine.mu.mem_read(valid_addr + idx, 1)[0] != 0 for idx in range(9))
+                state["reads_at_turn"] = len(machine.fread_calls)
+                state["cycles_at_turn"] = machine.pmccntr_virtual_cycles
+                state["turn_injected"] = True
+                machine.mu.mem_write(machine.syms["fsx_enc_accum"] + 12,
+                                     struct.pack("<i", 1))
+            if state["page_frame"] is not None:
+                machine.mu.emu_stop()
+
+        m.on_vdc_event_cb = on_vdc_event
+        self._w8_resume_desktop(m, on_delay, wait_limit + 4)
+        self.assertTrue(state["ready_before_turn"],
+                        "The next page must be fully prefetched before the FUNC dial flips it.")
+        self.assertFalse(state["unrelated_page_ready"],
+                         "Idle prefetch must prioritize the next page before copying other pages.")
+        self.assertIsNotNone(state["page_frame"], "The FUNC dial did not present page 2.")
+        self._u4_assert_page_icons(self, state["page_frame"], 19, 1)
+        self.assertEqual(state["frame_read_delta"], 0,
+                         "A prefetched page turn must not read icon data after input.")
+        self.assertLessEqual(int(state["max_reads_per_loop"]), 1)
+        self.assertNotIn("read_budget_violation", state,
+                         "Idle icon reads must stay within the 18 ms frame budget.")
+        print("W8_PAGE_FRAME " + json.dumps({
+            "idle_prefetch_loops": int(state["ready_at_delay"]) - int(state["start_delay"]),
+            "page_flip_icon_reads": state["frame_read_delta"],
+            "page_flip_io_cycles": state["frame_cycle_delta"],
+            "max_background_read_ms": round(float(state["max_read_ms"]), 3),
+        }, sort_keys=True))
+        self.assertEqual(m.fopen_limit_rejects, 0,
+                         "Icon prefetch must not exceed the two-file FAT limit.")
+        self.assertLessEqual(len(m.open_files), 2)
+        del m
+        gc.collect()
+
+    def test_83_w8_app_return_restarts_next_page_prefetch(self) -> None:
+        package = self._w8_icon_app("w8_return")
+        m = R9Machine(skip_splash=True)
+        m.enable_pmccntr_io_model()
+        m.vfs = {"SWAP.BIN": cached_file_bytes(SD_APP / "SWAP.BIN")}
+        m.vfs.update({f"APP{i:02d}.ftx1app": package for i in range(11)})
+        old_snapshot_mode = R9Machine._ALLOW_DESKTOP_SNAPSHOT
+        R9Machine._ALLOW_DESKTOP_SNAPSHOT = False
+        try:
+            m.run_from_root_hook(max_ticks=8)
+        finally:
+            R9Machine._ALLOW_DESKTOP_SNAPSHOT = old_snapshot_mode
+
+        state: dict[str, object] = {
+            "launch_requested": False,
+            "launch_started": False,
+            "returned": False,
+            "return_frame": False,
+            "idle_start": None,
+            "turn_injected": False,
+            "ready_before_turn": False,
+            "page_frame": None,
+            "reads_at_turn": 0,
+            "cycles_at_turn": 0,
+            "frame_read_delta": None,
+            "frame_cycle_delta": None,
+        }
+        valid_addr = m.mod_syms["icon_secondary_valid"]
+        launch_addr = m.mod_syms["launch_plugin_with_anim"] & ~1
+
+        def on_launch(_uc, _address: int, _size: int, _user_data: object) -> None:
+            state["launch_started"] = True
+
+        m.mu.hook_add(UC_HOOK_CODE, on_launch, begin=launch_addr, end=launch_addr)
+
+        def on_vdc_event(machine: R9Machine, kind: str, layer: int, value: int) -> None:
+            if kind != "read" or layer != 5:
+                return
+            page = machine.read_u32(machine.syms["fsx"] + 0x68)
+            in_anim = machine.read_u32(machine.syms["fsx"] + 0x120)
+            in_plugin = machine.read_u32(machine.syms["fsx"] + 0x124)
+            launch_idx = machine.read_u32(machine.syms["fsx"] + 0x58)
+            if (state["launch_started"] and not state["return_frame"] and page == 0 and
+                    in_anim == 0 and in_plugin == 0 and launch_idx == 0):
+                state["returned"] = True
+                state["return_frame"] = True
+            elif state["turn_injected"] and state["page_frame"] is None and page == 1:
+                raw = bytes(machine.mu.mem_read(value, FB_BYTES))
+                state["page_frame"] = {"page": 1, "raw": raw}
+                state["frame_read_delta"] = len(machine.fread_calls) - int(state["reads_at_turn"])
+                state["frame_cycle_delta"] = (
+                    machine.pmccntr_virtual_cycles - int(state["cycles_at_turn"]))
+
+        def on_delay(machine: R9Machine, count: int) -> None:
+            if not state["launch_requested"]:
+                state["launch_requested"] = True
+                machine.write_u32(machine.syms["fsx"] + 0x58, 1)
+            if state["return_frame"] and state["idle_start"] is None:
+                state["idle_start"] = count
+            idle_start = state["idle_start"]
+            if idle_start is not None and not state["turn_injected"]:
+                ready = all(machine.mu.mem_read(valid_addr + idx, 1)[0] != 0
+                            for idx in (9, 10))
+                if ready or count >= int(idle_start) + 60:
+                    state["ready_before_turn"] = ready
+                    state["reads_at_turn"] = len(machine.fread_calls)
+                    state["cycles_at_turn"] = machine.pmccntr_virtual_cycles
+                    state["turn_injected"] = True
+                    machine.mu.mem_write(machine.syms["fsx_enc_accum"] + 12,
+                                         struct.pack("<i", 1))
+            if state["page_frame"] is not None:
+                machine.mu.emu_stop()
+
+        m.on_vdc_event_cb = on_vdc_event
+        self._w8_resume_desktop(m, on_delay, m.delay_count + 2000)
+        self.assertTrue(state["returned"], "The v3 app did not return to the desktop.")
+        self.assertTrue(state["return_frame"], "The desktop did not redraw after app return.")
+        self.assertTrue(state["ready_before_turn"],
+                        "App return must restart next-page prefetch before the page turn.")
+        self.assertIsNotNone(state["page_frame"], "The post-return page turn was not presented.")
+        self._u4_assert_page_icons(self, state["page_frame"], 11, 1)
+        self.assertEqual(state["frame_read_delta"], 0,
+                         "A post-return prefetched page must not read icons during the turn.")
+        self.assertEqual(m.fopen_limit_rejects, 0,
+                         "App return and prefetch must respect the two-file FAT limit.")
+        self.assertEqual(m.open_files_without_system_font(), {},
+                         "App return or background prefetch leaked an app file handle.")
+        print("W8_RETURN_PREFETCH " + json.dumps({
+            "page_flip_icon_reads": state["frame_read_delta"],
+            "page_flip_io_cycles": state["frame_cycle_delta"],
+            "open_files_at_stop": len(m.open_files),
+        }, sort_keys=True))
+        del m
+        gc.collect()
+
+    def test_84_w8_page_turn_synchronously_fills_unready_icons(self) -> None:
+        package = self._w8_icon_app("w8_sync")
+        m = R9Machine(skip_splash=True)
+        m.enable_pmccntr_io_model()
+        m.vfs = {"SWAP.BIN": cached_file_bytes(SD_APP / "SWAP.BIN")}
+        m.vfs.update({f"APP{i:02d}.ftx1app": package for i in range(11)})
+        old_snapshot_mode = R9Machine._ALLOW_DESKTOP_SNAPSHOT
+        R9Machine._ALLOW_DESKTOP_SNAPSHOT = False
+        try:
+            m.run_from_root_hook(max_ticks=8)
+        finally:
+            R9Machine._ALLOW_DESKTOP_SNAPSHOT = old_snapshot_mode
+        valid_addr = m.mod_syms["icon_secondary_valid"]
+        owner_addr = m.mod_syms["icon_cache_owner"]
+        self.assertEqual(m.open_files_without_system_font(), {},
+                         "The idle prefetch must close its app file before the turn.")
+        for cache_slot in (9,):
+            m.write_u32(owner_addr + cache_slot * 4, 0xFFFFFFFF)
+        m.mu.mem_write(valid_addr + 9, b"\x00\x00")
+        self.assertEqual(bytes(m.mu.mem_read(valid_addr + 9, 2)), b"\x00\x00")
+        m.fread_calls.clear()
+
+        state: dict[str, object] = {
+            "cycles_before_turn": m.pmccntr_virtual_cycles,
+            "reads_before_turn": len(m.fread_calls),
+            "page_frame": None,
+            "frame_cycle_delta": None,
+            "frame_reads": None,
+        }
+
+        def on_vdc_event(machine: R9Machine, kind: str, layer: int, value: int) -> None:
+            if (kind == "read" and layer == 5 and state["page_frame"] is None and
+                    machine.read_u32(machine.syms["fsx"] + 0x68) == 1):
+                raw = bytes(machine.mu.mem_read(value, FB_BYTES))
+                state["page_frame"] = {"page": 1, "raw": raw}
+                state["frame_cycle_delta"] = (
+                    machine.pmccntr_virtual_cycles - int(state["cycles_before_turn"]))
+                state["frame_reads"] = machine.fread_calls[int(state["reads_before_turn"]):]
+
+        def on_delay(machine: R9Machine, _count: int) -> None:
+            if state["page_frame"] is not None:
+                machine.mu.emu_stop()
+
+        m.on_vdc_event_cb = on_vdc_event
+        m.mu.mem_write(m.syms["fsx_enc_accum"] + 12, struct.pack("<i", 1))
+        self._w8_resume_desktop(m, on_delay, m.delay_count + 4)
+        self.assertIsNotNone(state["page_frame"], "The synchronous page turn did not present a frame.")
+        frame_reads = state["frame_reads"]
+        app_reads = [row for row in frame_reads
+                     if row[4].upper().endswith((".FXA", ".FTX1APP"))]
+        pixels = [struct.unpack_from("<H", state["page_frame"]["raw"],
+                                     ((106 + (slot // 5) * 176 + 32) * 800 +
+                                      48 + (slot % 5) * 160 + 32) * 2)[0]
+                  for slot in range(2)]
+        print("W8_SYNC_FRAME " + json.dumps({
+            "first_frame_icon_pixels_ready": sum(pixel == 0xF81F for pixel in pixels),
+            "first_frame_slow_card_io_ms": round(
+                sum(2.0 + row[2] * 1000.0 / 65536.0 for row in app_reads), 3),
+            "pmccntr_virtual_elapsed_ms": round(
+                int(state["frame_cycle_delta"]) * 1000.0 / 5879110.0, 3),
+            "first_frame_fread_calls": len(app_reads),
+            "first_frame_read_bytes": sum(row[2] for row in app_reads),
+        }, sort_keys=True))
+        self._u4_assert_page_icons(self, state["page_frame"], 11, 1)
+        self.assertGreaterEqual(len(app_reads), 6,
+                                "An unready two-icon page must load both icons before presenting.")
+        self.assertEqual(sum(row[2] for row in app_reads), 2 * (16 + 12288))
+        self.assertGreater(int(state["frame_cycle_delta"]), 0,
+                           "Synchronous completion must account for SD reads before the frame.")
+        del m
+        gc.collect()
+
+    def test_85_w8_continuous_touch_yields_to_background_prefetch(self) -> None:
+        m = R9Machine(skip_splash=True)
+        m.enable_pmccntr_io_model()
+        template = cached_file_bytes(SD_APP / "FREQHUD.FXA")
+        m.vfs = {"SWAP.BIN": cached_file_bytes(SD_APP / "SWAP.BIN")}
+        m.vfs.update({f"APP{i:02d}.FXA": template for i in range(19)})
+        old_snapshot_mode = R9Machine._ALLOW_DESKTOP_SNAPSHOT
+        R9Machine._ALLOW_DESKTOP_SNAPSHOT = False
+        try:
+            m.run_from_root_hook(max_ticks=8)
+        finally:
+            R9Machine._ALLOW_DESKTOP_SNAPSHOT = old_snapshot_mode
+        m.fread_calls.clear()
+        m.touch_queue.clear()
+        m.touch_queue.append((3, 100, 150))
+        start = m.delay_count
+        previous_reads = [0]
+        app_read_bytes = [0]
+
+        def on_delay(machine: R9Machine, count: int) -> None:
+            machine.touch_queue.append((3, 100, 150))
+            rows = [row for row in machine.fread_calls[previous_reads[0]:]
+                    if row[4].upper().endswith((".FXA", ".FTX1APP"))]
+            previous_reads[0] = len(machine.fread_calls)
+            app_read_bytes[0] += sum(row[2] for row in rows)
+            if count >= start + 24:
+                machine.mu.emu_stop()
+
+        self._w8_resume_desktop(m, on_delay, start + 26)
+        self.assertEqual(app_read_bytes[0], 0,
+                         "Continuous touch input must immediately yield icon background reads.")
+        self.assertEqual(m.open_files_without_system_font(), {},
+                         "Yielding to touch must close the background icon file handle.")
+        self.assertEqual(m.read_u32(m.syms["fsx"] + 0x68), 0)
+
+        for flag_offset, label in ((0x120, "animation"), (0x110, "SWAP I/O")):
+            m.touch_queue.clear()
+            m.write_u32(m.syms["fsx"] + 0x78, 0)
+            m.write_u32(m.syms["fsx"] + flag_offset, 1)
+            m.fread_calls.clear()
+            gate_start = m.delay_count
+
+            def hold_gate(machine: R9Machine, count: int) -> None:
+                if count >= gate_start + 8:
+                    machine.mu.emu_stop()
+
+            self._w8_resume_desktop(m, hold_gate, gate_start + 10)
+            gated_reads = [row for row in m.fread_calls
+                           if row[4].upper().endswith((".FXA", ".FTX1APP"))]
+            self.assertEqual(gated_reads, [],
+                             f"Background prefetch must yield during {label}.")
+            self.assertEqual(m.open_files_without_system_font(), {},
+                             f"The {label} gate must close the icon file handle.")
+            m.write_u32(m.syms["fsx"] + flag_offset, 0)
+        del m
+        gc.collect()
+
     def _u4_page_trace(self, app_count: int, dial_delta: int, *, warm_secondary: bool,
-                       stop_after_frames: int | None = None) -> tuple[R9Machine, bytes, list[dict[str, object]], list[tuple[int, int]]]:
+                       stop_after_frames: int | None = None,
+                       swap_pending: bool = False,
+                       start_page: int | None = None,
+                       measure_page_io: bool = False,
+                       page_deltas_after_first: tuple[int, ...] = (),
+                       anim_io_mode_state: int | None = None,
+                       swap_ready_state: int | None = None,
+                       swap_restore_pending: bool = False) -> tuple[R9Machine, bytes, list[dict[str, object]], list[tuple[int, int]]]:
         template = (SD_APP / "FREQHUD.FXA").read_bytes()
         machine = R9Machine(skip_splash=True)
         machine.vfs = {"SWAP.BIN": (SD_APP / "SWAP.BIN").read_bytes()}
@@ -5794,6 +6187,49 @@ int app_main(const fsx_v3_ctx *k) {
                          "The timeline fixture did not scan the requested app count.")
         self.assertEqual(machine.read_u32(machine.syms["fsx"] + 0x68), 0,
                          "The measured desktop must start on page zero.")
+        if start_page is not None:
+            self.assertLess(start_page, machine.read_u32(machine.syms["fsx"] + 0x64),
+                            "The requested initial page must exist in the fixture.")
+            machine.write_u32(machine.syms["fsx"] + 0x68, start_page)
+            first_idx = 0 if start_page == 0 else 9 + (start_page - 1) * 10
+            machine.write_u32(machine.mod_syms["g_selected_idx"], first_idx)
+            sig_addr = machine.syms["fsx"] + 0x9C
+            machine.write_u32(sig_addr, machine.read_u32(sig_addr) ^ 1)
+
+        swap_ctx_addr = machine.syms["swap_ctx"]
+        normal_swap_state = {
+            "mode": machine.read_u32(swap_ctx_addr + 248),
+            "ready": machine.read_u32(machine.syms["fsx"] + 0x10C),
+        }
+        self.assertEqual(normal_swap_state, {"mode": 0, "ready": 1},
+                         "Desktop entry must wait until the initial SWAP save completes.")
+        swap_io_state = {"steps": 0}
+        if measure_page_io:
+            machine.enable_pmccntr_io_model()
+        if swap_pending or swap_restore_pending:
+            self.assertEqual(os.environ.get("FSX_SWAP_LEAN", "1"), "0",
+                             "The pending-SWAP page trace must use a full-SWAP build.")
+            machine.enable_pmccntr_io_model()
+            machine.write_u32(swap_ctx_addr + 248, 2 if swap_restore_pending else 1)
+            machine.write_u32(swap_ctx_addr + 252, 0)
+            machine.write_u32(swap_ctx_addr + 268, 0)
+            machine.write_u32(machine.syms["fsx"] + 0x10C, 1 if swap_restore_pending else 0)
+            machine.write_u32(machine.syms["fsx"] + 0x110, 1)
+
+            # Keep the modeled full-SWAP I/O pending while charging one I/O block per step.
+            def pending_swap_step(uc, _address: int, _size: int, _user_data: object) -> None:
+                swap_io_state["steps"] += 1
+                machine.pmccntr_virtual_cycles += PMCCNTR_TICK_CYCLES // 2
+                uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+            swap_step_addr = machine.syms["swap_anim_io_step"] & ~1
+            machine.mu.hook_add(UC_HOOK_CODE, pending_swap_step,
+                                begin=swap_step_addr, end=swap_step_addr)
+
+        if anim_io_mode_state is not None:
+            machine.write_u32(swap_ctx_addr + 248, anim_io_mode_state)
+        if swap_ready_state is not None:
+            machine.write_u32(machine.syms["fsx"] + 0x10C, swap_ready_state)
 
         timeline = VdcDisplayTimeline(machine)
         state: dict[str, object] = {"capture": False, "stop": False}
@@ -5804,12 +6240,44 @@ int app_main(const fsx_v3_ctx *k) {
         def capture_frame() -> dict[str, object]:
             visible = timeline.read_ptrs[5]
             raw = bytes(machine.mu.mem_read(visible, FB_BYTES))
-            return {
+            frame: dict[str, object] = {
                 "page": machine.read_u32(machine.syms["fsx"] + 0x68),
                 "front": visible,
                 "digest": hashlib.blake2s(raw, digest_size=12).hexdigest(),
                 "raw": raw,
+                "swap_mode": machine.read_u32(swap_ctx_addr + 248),
+                "swap_ready": machine.read_u32(machine.syms["fsx"] + 0x10C),
+                "anim_io_mode": machine.read_u32(swap_ctx_addr + 248),
             }
+            page = int(frame["page"])
+            first_idx = 0 if page == 0 else 9 + (page - 1) * 10
+            page_slots = 9 if page == 0 else 10
+            visible_indices = range(
+                first_idx, min(machine.read_u32(machine.syms["fsx"] + 0x5C),
+                               first_idx + page_slots))
+            owner_addr = machine.mod_syms["icon_cache_owner"]
+            active_apps = set()
+            for fd, key in machine.file_key_by_fd.items():
+                if fd not in machine.open_files:
+                    continue
+                stem = Path(key).stem
+                if stem.startswith("APP") and stem[3:].isdigit():
+                    active_apps.add(int(stem[3:]))
+            ready_count = 0
+            for idx in visible_indices:
+                primary_ready = (machine.read_u32(owner_addr + (idx % 10) * 4) == idx and
+                                 idx not in active_apps)
+                secondary_ready = machine.mu.mem_read(
+                    machine.mod_syms["icon_secondary_valid"] + idx, 1)[0] != 0
+                ready_count += 1 if primary_ready or secondary_ready else 0
+            icon_reads = [row for row in machine.fread_calls[page_io_baseline["reads"]:]
+                          if row[4].upper().endswith((".FXA", ".FTX1APP"))]
+            frame["ready_icon_count"] = ready_count
+            frame["page_icon_reads"] = len(icon_reads)
+            frame["page_icon_read_bytes"] = sum(row[2] for row in icon_reads)
+            frame["page_io_cycles"] = (
+                machine.pmccntr_virtual_cycles - page_io_baseline["cycles"])
+            return frame
 
         def on_vdc_event(_machine: R9Machine, kind: str, layer: int, value: int) -> None:
             if kind == "read" and layer in (4, 5):
@@ -5825,11 +6293,14 @@ int app_main(const fsx_v3_ctx *k) {
 
         machine.on_vdc_event_cb = on_vdc_event
         visible_writes: list[tuple[int, int]] = []
+        secondary_writes: list[tuple[int, int]] = []
 
         def on_mem_write(uc, _access: int, address: int, size: int, _value: int, _ud: object) -> None:
             current_front = timeline.read_ptrs[5]
             if current_front <= address < current_front + FB_BYTES:
                 visible_writes.append((address, size))
+            if FB1_ADDR <= address < FB1_ADDR + FB_BYTES:
+                secondary_writes.append((address, size))
 
         machine.mu.hook_add(UC_HOOK_MEM_WRITE, on_mem_write,
                             begin=FB0_ADDR, end=FB4_ADDR + FB_BYTES - 1)
@@ -5846,7 +6317,14 @@ int app_main(const fsx_v3_ctx *k) {
         state["capture"] = True
         machine.mu.mem_write(machine.syms["fsx_enc_accum"] + 12, struct.pack("<i", dial_delta))
 
+        next_delta_index = 0
+
         def on_delay(mach: R9Machine, _count: int) -> None:
+            nonlocal next_delta_index
+            if len(frames) > next_delta_index and next_delta_index < len(page_deltas_after_first):
+                delta = page_deltas_after_first[next_delta_index]
+                next_delta_index += 1
+                mach.mu.mem_write(mach.syms["fsx_enc_accum"] + 12, struct.pack("<i", delta))
             if stop_after_frames is not None and len(frames) >= stop_after_frames:
                 state["stop"] = True
                 mach.mu.emu_stop()
@@ -5854,9 +6332,16 @@ int app_main(const fsx_v3_ctx *k) {
         machine.on_delay_cb = on_delay
         machine.max_delays = machine.delay_count + (64 if stop_after_frames is not None else 8)
         machine._ret(0)
+        page_io_baseline = {
+            "reads": len(machine.fread_calls),
+            "cycles": machine.pmccntr_virtual_cycles,
+        }
         pc = machine.mu.reg_read(UC_ARM_REG_PC) | (
             1 if (machine.mu.reg_read(UC_ARM_REG_CPSR) & 0x20) else 0)
         machine.mu.emu_start(pc, SENTINEL_RET, count=1_500_000_000)
+        machine._w10_swap_io_steps = swap_io_state["steps"]
+        machine._w10_secondary_writes = secondary_writes
+        machine._w10_normal_swap_state = normal_swap_state
         return machine, before, frames, visible_writes
 
     @staticmethod
@@ -5940,20 +6425,65 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertEqual(launch_args, [9], "SUB DIAL press must launch the selected app.")
 
     def test_77_u4_background_icon_refill_changes_only_its_grid_cell(self) -> None:
-        machine, _before, frames, visible_writes = self._u4_page_trace(
-            11, 1, warm_secondary=False, stop_after_frames=2)
-        self.assertTrue(machine.read_u32(machine.syms["fsx"] + 0x68) == 1,
-                        "Background refill did not remain on the selected page.")
+        machine = R9Machine(skip_splash=True)
+        template = cached_file_bytes(SD_APP / "FREQHUD.FXA")
+        machine.vfs = {"SWAP.BIN": cached_file_bytes(SD_APP / "SWAP.BIN")}
+        machine.vfs.update({f"APP{i:02d}.FXA": template for i in range(11)})
+        old_snapshot_mode = R9Machine._ALLOW_DESKTOP_SNAPSHOT
+        R9Machine._ALLOW_DESKTOP_SNAPSHOT = False
+        try:
+            machine.run_from_root_hook(max_ticks=8)
+        finally:
+            R9Machine._ALLOW_DESKTOP_SNAPSHOT = old_snapshot_mode
+        machine.write_u32(machine.mod_syms["g_selected_idx"], 9)
+        machine.write_u32(machine.syms["fsx"] + 0x68, 1)
+        machine.write_u32(machine.syms["fsx"] + 0x54, 1)
+        timeline = VdcDisplayTimeline(machine)
+        frames: list[bytes] = []
+        original_vdc_event = timeline.on_vdc_event
+
+        def capture_vdc_event(guest: R9Machine, kind: str, layer: int, value: int) -> None:
+            original_vdc_event(guest, kind, layer, value)
+            if kind == "read" and layer == 5:
+                frames.append(bytes(guest.mu.mem_read(value, FB_BYTES)))
+
+        machine.on_vdc_event_cb = capture_vdc_event
+        visible_writes: list[tuple[int, int]] = []
+
+        def on_mem_write(uc, _access: int, address: int, size: int, _value: int, _ud: object) -> None:
+            current_front = timeline.read_ptrs[5]
+            if current_front <= address < current_front + FB_BYTES:
+                visible_writes.append((address, size))
+
+        machine.mu.hook_add(UC_HOOK_MEM_WRITE, on_mem_write,
+                            begin=FB0_ADDR, end=FB4_ADDR + FB_BYTES - 1)
+        machine.fread_calls.clear()
+        read_start = 0
+
+        def on_delay(guest: R9Machine, _count: int) -> None:
+            if len(frames) >= 2:
+                guest.mu.emu_stop()
+
+        self._w8_resume_desktop(machine, on_delay, machine.delay_count + 100)
+        self.assertEqual(machine.read_u32(machine.syms["fsx"] + 0x68), 1,
+                         "Background refill did not remain on the selected page.")
         self.assertEqual(len(frames), 2,
                          "Expected one complete page frame and one single-icon refill frame.")
-        before = np.frombuffer(bytes(frames[0]["raw"]), dtype="<u2").reshape(480, 800)
-        after = np.frombuffer(bytes(frames[1]["raw"]), dtype="<u2").reshape(480, 800)
-        changed_y, changed_x = np.nonzero(before != after)
+        before, after = frames
+        before_pixels = np.frombuffer(before, dtype="<u2").reshape(480, 800)
+        after_pixels = np.frombuffer(after, dtype="<u2").reshape(480, 800)
+        changed_y, changed_x = np.nonzero(before_pixels != after_pixels)
         self.assertGreater(changed_x.size, 0,
                            "The completed background icon did not change the presented frame.")
         self.assertTrue(np.all((changed_x >= 0) & (changed_x < 160) &
                                (changed_y >= 88) & (changed_y < 264)),
                         "Background icon completion changed pixels outside the single grid cell.")
+        reads = machine.fread_calls[read_start:]
+        app_reads = [row for row in reads
+                     if row[4].upper().endswith((".FXA", ".FTX1APP"))]
+        self.assertTrue(app_reads)
+        self.assertTrue(all(row[2] <= 512 for row in app_reads),
+                        "The current-page incremental reader must retain its 512 B chunks.")
         self.assertEqual(visible_writes, [],
                          "Launcher drawing wrote directly into the visible framebuffer.")
 
@@ -5965,6 +6495,188 @@ int app_main(const fsx_v3_ctx *k) {
                       "Background icon completion must use the single-cell renderer.")
         self.assertIn("ICON_SLOT_DIRTY_HEIGHT, 1u", shell_source,
                       "Background icon completion must present only the icon row band.")
+
+    def test_105_w8_top_strip_redraw_restores_background_without_accumulation(self) -> None:
+        machine = R9Machine(skip_splash=True)
+        machine.run_from_root_hook(max_ticks=8)
+        machine.enable_pmccntr_io_model()
+        render = machine.mod_syms["render_and_present_launcher"]
+        radio_snapshot = 0x608AE9E0
+        radio_snapshot_size = 0x313
+        initial_radio = bytes(machine.mu.mem_read(radio_snapshot, radio_snapshot_size))
+        self.assertIn(initial_radio[0], (0x20, 0x24, 0x2A, 0x2B, 0x30, 0x31, 0x33, 0x37,
+                                         0x39, 0x3A, 0x40, 0x41, 0x50, 0x62, 0x70),
+                      "The desktop fixture must start with a valid radio status opcode.")
+
+        band_bytes = 800 * 78 * 2
+
+        def read_band() -> np.ndarray:
+            return np.frombuffer(bytes(machine.mu.mem_read(B0_START, band_bytes)),
+                                 dtype="<u2").reshape(78, 800).copy()
+
+        def render_band(top_only: int) -> np.ndarray:
+            machine.call_thumb(render, top_only, count=100_000_000)
+            return read_band()
+
+        def pixel_diff(left: np.ndarray, right: np.ndarray) -> int:
+            return int(np.count_nonzero(left != right))
+
+        fsx_state = machine.syms["fsx"]
+        original_vfp_enabled = machine.read_u32(fsx_state + 0x44)
+        vfp_modes = (0, 1) if original_vfp_enabled != 0 else (0,)
+        alternate_radio = bytearray(initial_radio)
+        struct.pack_into(">I", alternate_radio, 0x0A, 7074000)
+        results = []
+
+        for vfp_enabled in vfp_modes:
+            machine.write_u32(fsx_state + 0x44, vfp_enabled)
+            machine.mu.mem_write(radio_snapshot, initial_radio)
+            baseline = render_band(0)
+            before_full = bytes(machine.mu.mem_read(B0_START, FB_BYTES))
+
+            machine.mu.mem_write(radio_snapshot, bytes(alternate_radio))
+            alternate_first = render_band(1)
+            alternate_second = render_band(1)
+            repeated_diff = pixel_diff(alternate_first, alternate_second)
+
+            machine.mu.mem_write(radio_snapshot, initial_radio)
+            restored = render_band(1)
+            restored_diff = pixel_diff(baseline, restored)
+            changed_rows = np.flatnonzero(np.any(baseline != alternate_first, axis=1)).tolist()
+            after_full = np.frombuffer(bytes(machine.mu.mem_read(B0_START, FB_BYTES)),
+                                       dtype="<u2").reshape(480, 800)
+            before_pixels = np.frombuffer(before_full, dtype="<u2").reshape(480, 800)
+            outside_diff = int(np.count_nonzero(before_pixels[78:] != after_full[78:]))
+            results.append({
+                "vfp_enabled": vfp_enabled,
+                "radio_change_pixels": pixel_diff(baseline, alternate_first),
+                "radio_change_rows": [changed_rows[0], changed_rows[-1]] if changed_rows else [],
+                "repeated_refresh_diff_pixels": repeated_diff,
+                "restored_refresh_diff_pixels": restored_diff,
+                "outside_top_strip_diff_pixels": outside_diff,
+            })
+
+        machine.write_u32(fsx_state + 0x44, original_vfp_enabled)
+        print("W8_TOP_STRIP_PIXEL_DIFF " + json.dumps(results, sort_keys=True))
+        self.assertTrue(all(item["radio_change_pixels"] > 0 for item in results),
+                        "Changing the radio frequency must change visible top-strip pixels.")
+        self.assertTrue(all(item["repeated_refresh_diff_pixels"] == 0 for item in results),
+                        "Repeated top-only refreshes must not accumulate translucent pixels.")
+        self.assertTrue(all(item["restored_refresh_diff_pixels"] == 0 for item in results),
+                        "Returning to the original radio state must reproduce the full-rendered top strip.")
+        self.assertTrue(all(item["outside_top_strip_diff_pixels"] == 0 for item in results),
+                        "A top-only refresh must not change pixels below its dirty rows.")
+
+    def test_100_w10_full_swap_pending_page_flip_presents_one_complete_frame(self) -> None:
+        machine, _before, frames, visible_writes = self._u4_page_trace(
+            11, 1, warm_secondary=False, stop_after_frames=3, swap_pending=True)
+        print("W10_SWAP_PENDING_PAGE " + json.dumps({
+            "normal_swap_state": machine._w10_normal_swap_state,
+            "frames": [{
+                "page": frame["page"],
+                "digest": frame["digest"],
+                "ready_icons": frame.get("ready_icon_count"),
+                "swap_mode": frame["swap_mode"],
+                "swap_ready": frame["swap_ready"],
+            } for frame in frames],
+            "swap_io_steps": machine._w10_swap_io_steps,
+            "secondary_fb1_writes": len(machine._w10_secondary_writes),
+        }, sort_keys=True))
+        self.assertEqual(len(frames), 1,
+                         "A page turn during full SWAP must produce exactly one present.")
+        self.assertEqual([frame["page"] for frame in frames], [1],
+                         "The full-SWAP page turn did not present page 2.")
+        self.assertEqual([frame["ready_icon_count"] for frame in frames], [2],
+                         "The pending-SWAP frame must contain all visible page icons.")
+        self.assertTrue(all(frame["swap_mode"] == 1 for frame in frames),
+                        "Each page-turn present must happen while full SWAP remains active.")
+        self.assertTrue(all(frame["swap_ready"] == 0 for frame in frames),
+                        "Each page-turn present must happen before SWAP becomes ready.")
+        self.assertGreater(machine._w10_swap_io_steps, 0,
+                           "The pending full-SWAP writer did not make modeled I/O progress.")
+        self.assertEqual(machine._w10_secondary_writes, [],
+                         "The launcher must not borrow FB1 before full SWAP saves it.")
+        self.assertEqual(visible_writes, [],
+                         "Launcher drawing wrote directly into the visible framebuffer.")
+
+    def test_102_w10_full_swap_pending_back_and_forth_pages_are_atomic(self) -> None:
+        machine, _before, frames, visible_writes = self._u4_page_trace(
+            11, 1, warm_secondary=False, stop_after_frames=3, swap_pending=True,
+            page_deltas_after_first=(-1, 1))
+        print("W10_SWAP_PENDING_ROUNDTRIP " + json.dumps({
+            "pages": [frame["page"] for frame in frames],
+            "ready_icons": [frame["ready_icon_count"] for frame in frames],
+            "swap_modes": [frame["swap_mode"] for frame in frames],
+            "swap_ready": [frame["swap_ready"] for frame in frames],
+            "secondary_fb1_writes": len(machine._w10_secondary_writes),
+        }, sort_keys=True))
+        self.assertEqual([frame["page"] for frame in frames], [1, 0, 1])
+        self.assertEqual([frame["ready_icon_count"] for frame in frames], [2, 9, 2],
+                         "Every back-and-forth page turn must present a complete page.")
+        self.assertTrue(all(frame["swap_mode"] == 1 for frame in frames))
+        self.assertTrue(all(frame["swap_ready"] == 0 for frame in frames))
+        self.assertEqual(machine._w10_secondary_writes, [],
+                         "The launcher must not borrow FB1 before full SWAP saves it.")
+        self.assertEqual(visible_writes, [])
+
+    def test_103_w10_fb1_not_borrowed_when_swap_is_not_ready(self) -> None:
+        machine, _before, frames, visible_writes = self._u4_page_trace(
+            11, 1, warm_secondary=False, stop_after_frames=3,
+            anim_io_mode_state=0, swap_ready_state=0)
+        self.assertEqual(len(frames), 1,
+                         "A page turn without a saved SWAP must present one complete frame.")
+        self.assertEqual(frames[0]["ready_icon_count"], 2,
+                         "The page turn must present both visible icons ready.")
+        self.assertEqual(frames[0]["anim_io_mode"], 0)
+        self.assertEqual(frames[0]["swap_ready"], 0)
+        self.assertEqual(machine._w10_secondary_writes, [],
+                         "FB1 was written while SWAP was not ready, including the page turn and background prefetch.")
+        self.assertEqual(visible_writes, [],
+                         "Launcher drawing wrote directly into the visible framebuffer.")
+
+    def test_104_w10_fb1_not_borrowed_during_async_restore(self) -> None:
+        machine, _before, frames, visible_writes = self._u4_page_trace(
+            11, 1, warm_secondary=False, stop_after_frames=3,
+            swap_restore_pending=True)
+        self.assertEqual(len(frames), 1,
+                         "A page turn during asynchronous restore must present one complete frame.")
+        self.assertEqual(frames[0]["ready_icon_count"], 2,
+                         "The page turn must present both visible icons ready.")
+        self.assertEqual(frames[0]["anim_io_mode"], 2)
+        self.assertEqual(frames[0]["swap_ready"], 1)
+        self.assertEqual(machine.read_u32(machine.syms["swap_ctx"] + 248), 2)
+        self.assertEqual(machine.read_u32(machine.syms["fsx"] + 0x10C), 1)
+        self.assertEqual(machine._w10_secondary_writes, [],
+                         "FB1 was written while animation I/O was active, including the page turn and background prefetch.")
+        self.assertEqual(visible_writes, [],
+                         "Launcher drawing wrote directly into the visible framebuffer.")
+
+    def test_101_w10_cold_page_flip_presents_complete_frame_after_swap(self) -> None:
+        machine, _before, frames, visible_writes = self._u4_page_trace(
+            11, 1, warm_secondary=False, stop_after_frames=3, measure_page_io=True)
+        print("W10_COLD_PAGE " + json.dumps({
+            "normal_swap_state": machine._w10_normal_swap_state,
+            "frames": [{
+                "page": frame["page"],
+                "digest": frame["digest"],
+                "ready_icons": frame.get("ready_icon_count"),
+                "page_icon_reads": frame.get("page_icon_reads"),
+                "page_icon_read_bytes": frame.get("page_icon_read_bytes"),
+                "page_io_cycles": frame.get("page_io_cycles"),
+                "swap_mode": frame["swap_mode"],
+                "swap_ready": frame["swap_ready"],
+            } for frame in frames],
+        }, sort_keys=True))
+        self.assertEqual(len(frames), 1,
+                         "A cold page turn after SWAP must produce exactly one present.")
+        self.assertEqual(frames[0]["page"], 1,
+                         "The cold page turn did not present page 2.")
+        self.assertEqual(frames[0]["ready_icon_count"], 2,
+                         "The first visible frame must contain both page-2 icons.")
+        self.assertEqual(frames[0]["swap_mode"], 0)
+        self.assertEqual(frames[0]["swap_ready"], 1)
+        self.assertEqual(visible_writes, [],
+                         "Launcher drawing wrote directly into the visible framebuffer.")
 
     def test_60_launcher_displays_only_first_10_plugins(self) -> None:
         m = R9Machine(skip_splash=True)

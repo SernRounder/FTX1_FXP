@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the isolated bilingual V31TEST package for v3.1a device testing."""
+"""Build the isolated bilingual V31TEST package for v3.1.4 device testing."""
 from __future__ import annotations
 
 import hashlib
