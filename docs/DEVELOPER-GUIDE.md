@@ -2,7 +2,7 @@
 
 ## 目标与版本
 
-本指南面向 FSX **v3.1.3**（`FSX_V3_PLATFORM_VERSION = 0x00030103`，应用 ABI `0x0301`）。v3.1.3 在原位修订的 `fsx_v3_ctx` 中直接提供文件系统扩展、按键透传与 `set_back_mode`、4 槽 RTOS 同步（信号量/事件标志）、VFPv3-D32/NEON 多任务切换、`radio.get_live_state` / `radio.cat_rpc` 以及 `scope` 频谱采集环。[证据：`apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_PLATFORM_VERSION/fsx_v3_ctx`；A]
+本指南面向 FSX **v3.1.5**（`FSX_V3_PLATFORM_VERSION = 0x00030105`，应用 ABI `0x0301`）。v3.1.5 在原位修订的 `fsx_v3_ctx` 中直接提供文件系统扩展、按键透传与 `set_back_mode`、4 槽 RTOS 同步（信号量/事件标志）、VFPv3-D32/NEON 多任务切换、`radio.get_live_state` / `radio.cat_rpc` 以及 `scope` 频谱采集环。[证据：`apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_PLATFORM_VERSION/fsx_v3_ctx`；A]
 
 ---
 
@@ -34,9 +34,9 @@ python3 tools/gen_api_reference.py --lang en
 ## 从空白应用开始
 
 1. **包含头文件并校验版本**：在 `.c` 源码中包含 `"fsx_v3_api.h"`，实现 `int app_main(const fsx_v3_ctx *k)`。入口先检查 `k->abi_version == FSX_V3_ABI_VERSION`、`k->struct_size >= sizeof(*k)`、`k->platform_version` 以及所用子表的 `struct_size` 与 `version`。[证据：`apps/fsx_v3_api.h:fsx_v3_ctx`；A]
-2. **只声明所需能力**：通过 `sdk/tools/build_app.py --capabilities ... --min-platform 0x00030103` 打包（若仅使用 v3.0.1 或 v3.0 基础能力也可指定 `0x00030001` 或 `0x00030000`）。需要读取 `tx`、`radio` 控制或 `cat_rpc` 等可选链路能力的接收类应用（如 CW/FT8），建议不在包头强制声明 `FSX_V3_CAPS_TX_GROUP`，而在运行时通过 `k->capabilities` 动态探测，以便在未连接配套 MAIN 固件时以纯接收模式启动。[证据：`apps/cw_skimmer/build_cw_v3.py`；`apps/ft8/build_ft8_v3.py`；A]
+2. **只声明所需能力**：通过 `sdk/tools/build_app.py --capabilities ... --min-platform 0x00030105` 打包（若仅使用 v3.0.1 或 v3.0 基础能力也可指定 `0x00030001` 或 `0x00030000`）。需要读取 `tx`、`radio` 控制或 `cat_rpc` 等可选链路能力的接收类应用（如 CW/FT8），建议不在包头强制声明 `FSX_V3_CAPS_TX_GROUP`，而在运行时通过 `k->capabilities` 动态探测，以便在未连接配套 MAIN 固件时以纯接收模式启动。[证据：`apps/cw_skimmer/build_cw_v3.py`；`apps/ft8/build_ft8_v3.py`；A]
 3. **画布与内存边界**：调用 `gfx.canvas_acquire()` 获取 `0x607ED340` 离屏画布，再用 `gfx.present(y, height)` 局部或整屏刷新。若需完整画布，应用代码+BSS 总长不能超过 18 KiB（否则 `canvas_acquire()` 返回 `NULL`，可改用 `gfx.backbuffer()` 或 `mem.lease()` 租借未激活帧缓冲）。[证据：`impl/fsx_api.h:FXA_OFFSCREEN_B0_ADDR/FXA_OFFSCREEN_B0_MAX`；`impl/fsx_v3_module.c:api_gfx_canvas`；A]
-4. **文件与 2 句柄配额**：应用路径以 `I:\FTX-1\APP` 为基准；平台继续检查路径归一、盘符、根目录边界、格式和长度，但不拦截对系统路径的写入。应用必须自行保护 `UI/`、`SWAP.BIN`、`BUILD.ID`、`FSX.LOG`、`*.SFL` 等系统资源。v3.1.3（自 v3.0.1 起）支持同时打开 **2 个**文件（打开第 2 个时平台自动临时让出 `FONT.FXF` 句柄，退出时双重挂起并在回桌面时恢复）；`mkdir` 对已存在目录返回 `FSX_V3_OK`；`stat` 对打开中的文件直接读取 RAM 长度且不消耗文件句柄；`rename` 支持同目录和跨目录移动；`remove` 拒绝删除打开中文件并支持删除空目录。[证据：`impl/fsx_v3_module.c:api_fs_open/api_fs_stat/api_fs_remove/v3_normalize_path_pair`；`impl/fsx.c:api_sd_rename/api_sd_rmdir`；A]
+4. **文件与 2 句柄配额**：应用路径以 `I:\FTX-1\APP` 为基准；平台继续检查路径归一、盘符、根目录边界、格式和长度，但不拦截对系统路径的写入。应用必须自行保护 `UI/`、`SWAP.BIN`、`BUILD.ID`、`FSX.LOG`、`*.SFL` 等系统资源。v3.1.5（自 v3.0.1 起）支持同时打开 **2 个**文件（打开第 2 个时平台自动临时让出 `FONT.FXF` 句柄，退出时双重挂起并在回桌面时恢复）；`mkdir` 对已存在目录返回 `FSX_V3_OK`；`stat` 对打开中的文件直接读取 RAM 长度且不消耗文件句柄；`rename` 支持同目录和跨目录移动；`remove` 拒绝删除打开中文件并支持删除空目录。[证据：`impl/fsx_v3_module.c:api_fs_open/api_fs_stat/api_fs_remove/v3_normalize_path_pair`；`impl/fsx.c:api_sd_rename/api_sd_rmdir`；A]
 5. **读取电台状态、频谱与音频**：
    - 使用 `radio.get_live_state(&live)` 并检查 `live.valid_mask`（见 `enum fsx_v31_radio_valid`）；不要把有效位为 0 或当前恒为 0 的字段（如 `filter_hz`、`cw_pitch_hz`、`af_vol`、`sql_level`、`gps_*`）当作实读值。
    - 若应用使用 `radio.cat_rpc()`，请注意平台直接转发 ASCII CAT 命令给 MAIN，不拦截修改菜单或 EEPROM 的命令，由应用自行保证操作安全性。

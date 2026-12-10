@@ -1,4 +1,19 @@
-# Release Notes: FSX v3.1.4b
+# Release Notes: FSX v3.1.5c
+
+FSX v3.1.5 updates the DISPLAY platform version to `0x00030105`; application and module ABI `0x0301` and every table offset are unchanged. The about page and BUILD.ID show `v3.1.5c`. Passed real-device testing on 2026-12-10 (entry/exit, spectrum and waterfall history, spectrum grid, ATT/IPO/DNF/AGC panel, filter window, stock SD features).
+
+With the scope on, entry no longer saves all five framebuffers (about 5 MB in v3.1.4b). It saves B0/B1 plus display row bands: GR1 rows y=146..420 (440,000 B, function panel and spectrum/waterfall history) and FB2 rows y=215..420 (329,600 B, spectrum grid). The stock scope draws only one new line per frame and never replays history, and the grid and function panel are only drawn on state changes, so the platform must keep these rows. They are written back after the first stock frame and before the layers are re-enabled, followed by a D-cache clean. SWAP.BIN stays 5,120,000 B with unchanged region offsets.
+
+Device timing (v3.1.5a log): SD write about 0.5–0.7 s, read about 0.19 s; entry/exit time is dominated by the enter/exit animations (about 3.3 s / 4.8 s).
+
+## v3.1.5 changes
+
+- SWAP mask: ordinary lean pages `0x103` (B0/B1 + GR1 band), scope pages `0x303` (plus the FB2 grid band); unsupported pages and ROM signature mismatches still use full. `0x103`/`0x303` headers written by earlier builds remain readable.
+- A failed band write-back (bad address, read or CRC error) no longer reboots; the band is dropped for that exit and `W_SWAP_BAND` is logged in `FSX.LOG`.
+- Tests: DUMP stock/v17 cases for scope, non-scope and legacy headers; mutations for missing band, one row short, early write-back, missing clean and wrong panel start row; verify_pipeline now checks the `build_release.py` hash locks against the release SFLs. verify_pipeline 447/447, all 79 mutations caught.
+- Platform version `0x00030105`; apps declaring minimum `0x00030104` remain compatible.
+
+# Historical Release Notes: FSX v3.1.4b
 
 v3.1.4b updates the DISPLAY platform version to `0x00030104` while keeping application and module ABI `0x0301`. First-page icons still load synchronously before the first desktop frame. Idle background work starts immediately, prefetches the next page first, then the previous and remaining pages, using 1,024-byte chunks with an 18 ms slow-card read budget. Touch, key, or encoder activity cancels the background read and closes its handle. A page turn synchronously completes the visible page before presenting, preventing icons from appearing one at a time.
 

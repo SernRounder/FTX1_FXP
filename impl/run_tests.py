@@ -311,12 +311,9 @@ def _cache_eligible(case: str, suite: str) -> bool:
     return not (suite == "quick" and case.startswith("test_verify_pipeline."))
 
 
-def _quick_baseline(impl_dir: Path, changed_since: str | None) -> Path | None:
-    if changed_since:
-        return Path(changed_since).resolve()
-    configured = os.environ.get("FSX_TEST_BASELINE_DIR")
-    candidate = Path(configured).resolve() if configured else impl_dir.parent / "release-root"
-    return candidate.resolve() if candidate.is_dir() else None
+def _quick_baseline(changed_since: str | None) -> Path | None:
+    """Only an explicit directory snapshot enables quick impact selection."""
+    return Path(changed_since).resolve() if changed_since else None
 
 
 def _rss_kb() -> int:
@@ -1230,7 +1227,7 @@ def _run_suite(args: argparse.Namespace) -> int:
         print(f"WARNING expected {EXPECTED_UNITTEST_CASES} unittest methods, discovered {len(full_cases)}",
               file=sys.stderr)
     impact = _load_impact(impl_dir)
-    baseline_root = (_quick_baseline(impl_dir, args.changed_since)
+    baseline_root = (_quick_baseline(args.changed_since)
                      if args.suite == "quick" else
                      (Path(args.changed_since).resolve() if args.changed_since else None))
     plan = _plan_impact(impl_dir, baseline_root, impact, full_cases)
@@ -1582,7 +1579,7 @@ def main() -> int:
         planned_cases = [case for case in SMOKE_CASES if case != "audit_r9.py"]
     else:
         if args.suite == "quick":
-            baseline = _quick_baseline(impl_dir, args.changed_since)
+            baseline = _quick_baseline(args.changed_since)
             impact = _load_impact(impl_dir)
             planned_cases = list(_plan_impact(impl_dir, baseline, impact, full_cases)["selected_cases"])
         else:

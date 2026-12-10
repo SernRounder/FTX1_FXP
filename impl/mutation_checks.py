@@ -283,9 +283,45 @@ TARGETS = {
         "test_fsx_r9.FSXR9FullTests.test_104_w10_fb1_not_borrowed_during_async_restore",
         "MX2: remove the animation-I/O idle gate from FB1 secondary-cache use",
     ),
+    "w11-no-band-save": (
+        "test_fsx_r9.FSXR9FullTests.test_95_w11_scope_mode_40_saves_history_band",
+        "drop the extended GR1 panel rows while retaining the old scope band",
+    ),
+    "w11-no-fb2-band-save": (
+        "test_fsx_r9.FSXR9FullTests.test_95_w11_scope_mode_40_saves_history_band",
+        "omit the FB2 spectrum-grid band while retaining the legacy GR1 history band",
+    ),
+    "w11-band-one-row-short": (
+        "test_fsx_r9.FSXR9FullTests.test_95_w11_scope_mode_40_saves_history_band",
+        "shorten the saved scope history band by one row",
+    ),
+    "w11-panel-band-y0": (
+        "test_fsx_r9.FSXR9FullTests.test_109_w11_plain_lean_preserves_top_panel_band",
+        "move the top-panel band start back to y=215",
+    ),
+    "w11-no-gr1-band-clean": (
+        "test_fsx_r9.FSXR9FullTests.test_109_w11_plain_lean_preserves_top_panel_band",
+        "skip D-cache clean for the restored GR1 extended band",
+    ),
+    "w11-no-fb2-band-clean": (
+        "test_fsx_r9.FSXR9FullTests.test_95_w11_scope_mode_40_saves_history_band",
+        "skip D-cache clean for the restored FB2 grid band",
+    ),
+    "w11-restore-before-frame": (
+        "test_fsx_r9.FSXR9FullTests.test_95_w11_scope_mode_40_saves_history_band",
+        "restore the saved spectrum band before the first stock frame completes",
+    ),
+    "w11-band-failure-reboots": (
+        "test_fsx_r9.FSXR9FullTests.test_105_w11_scope_band_bad_front_drops_band_without_reboot",
+        "restore the reboot fallback when deferred scope-band restoration fails",
+    ),
     "pipeline-release-sums-hash": (
         "test_verify_pipeline.ReleaseSumsValidationTests.test_release_sums_rejects_hash_mismatch",
         "corrupt one SHA256SUMS hash and require release verification to reject it",
+    ),
+    "pipeline-release-hash-lock-one-char": (
+        "test_verify_pipeline.ReleaseSumsValidationTests.test_build_release_hash_locks_reject_one_character_change",
+        "change one character in a strict build_release.py SFL lock and require release verification to reject it",
     ),
     "pipeline-dependency": (
         "test_verify_pipeline.UnifiedSchedulerTests.test_dependencies_wait_for_success_and_block_descendants",
@@ -303,7 +339,7 @@ TARGETS = {
 
 INFRASTRUCTURE_MUTATIONS = {
     "pipeline-dependency", "pipeline-order", "resource-jobs-floor",
-    "pipeline-release-sums-hash",
+    "pipeline-release-sums-hash", "pipeline-release-hash-lock-one-char",
 }
 
 
@@ -326,11 +362,14 @@ FIRMWARE_MUTATIONS = {
     "w8-old-prefetch-pacing", "w8-no-sync-page-turn",
     "w10-fb1-pending-borrow", "w10-page-flip-no-sync",
     "w10-fb1-mx1-no-swap-ready", "w10-fb1-mx2-no-anim-idle",
+    "w11-no-band-save", "w11-no-fb2-band-save", "w11-band-one-row-short",
+    "w11-panel-band-y0", "w11-no-gr1-band-clean", "w11-no-fb2-band-clean",
+    "w11-restore-before-frame", "w11-band-failure-reboots",
 }
 
 EXPECTED_ASSERTIONS = {
     "root-register": "self.assertEqual(m.mu.reg_read(UC_ARM_REG_R1), 0x22222222)",
-    "swap-byte": "self.assertEqual(bytes(m.mu.mem_read(B0_START, B0_SIZE)), p_b0)",
+    "swap-byte": "One-byte SWAP corruption must be detected by exact B0 restoration.",
     "nor-write": "DMRDIAG must never issue NOR erase/write services",
     "ram-write": "FSX wrote outside SWAP-covered regions:",
     "app-file-leak": "v3 app return leaked a filesystem handle",
@@ -346,7 +385,7 @@ EXPECTED_ASSERTIONS = {
     "w6-no-stock-refresh": "Unsupported stock screen and redraw timeout must force one full page refresh.",
     "w6-no-reenable": "All radio layers must reopen after the page refresh or timeout.",
     "w6-crc-combine": "crc32_combine must equal the CRC of the streamed concatenated regions.",
-    "w6b-ma": "Compatibility failure, overlay, or active scope history must select full SWAP and save all regions.",
+    "w6b-ma": "Compatibility failure or overlay must select full SWAP and save all regions.",
     "w6b-mb": "Lean exit must clear RADIO_INIT_BUF before the first stock frame.",
     "w6b-mc": "Full async SWAP region",
     "w6c-a-tail-pool-boundary": "A-tail pool must start at or beyond the 64-byte-aligned cold extension end.",
@@ -360,6 +399,14 @@ EXPECTED_ASSERTIONS = {
         "FB1 was written while SWAP was not ready, including the page turn and background prefetch."),
     "w10-fb1-mx2-no-anim-idle": (
         "FB1 was written while animation I/O was active, including the page turn and background prefetch."),
+    "w11-no-band-save": "GR1 history must cover the panel rows and the 215..420 scope band.",
+    "w11-no-fb2-band-save": "Scope lean must save B1, B0, both history bands, and the top panel band.",
+    "w11-band-one-row-short": "GR1 history must cover the panel rows and the 215..420 scope band.",
+    "w11-panel-band-y0": "The GR1 band must include the panel rows y=146..214 on every lean page.",
+    "w11-no-gr1-band-clean": "CACHE_CLEAN_DCACHE must cover the GR1 front extended-band writeback.",
+    "w11-no-fb2-band-clean": "CACHE_CLEAN_DCACHE must cover the FB2 grid writeback range.",
+    "w11-restore-before-frame": "Framebuffer history must not be restored before the first completed stock frame.",
+    "w11-band-failure-reboots": "A failed scope history writeback must never reboot the radio.",
 }
 
 
@@ -682,9 +729,54 @@ def _run_release_sums_mutation(name: str) -> dict[str, object]:
     return record
 
 
+def _run_build_release_hash_lock_mutation(name: str) -> dict[str, object]:
+    from verify_pipeline import validate_build_release_sha256_locks
+
+    case, description = TARGETS[name]
+    task_tmp = Path(os.environ.get("FSX_TASK_TMPDIR", HERE.parent.parent / "tmp")).resolve()
+    task_tmp.mkdir(parents=True, exist_ok=True)
+    failure = "validator accepted a one-character-corrupted build_release.py lock"
+    caught = False
+    with tempfile.TemporaryDirectory(prefix="mutation-release-lock-", dir=task_tmp) as temp:
+        root = Path(temp)
+        release = root / "release"
+        mapping = {
+            "ZH_MAIN_RELEASE_SHA256": "zh/FTX-1/FTX-1_MAIN_V0113.SFL",
+            "ZH_DISPLAY_RELEASE_SHA256": "zh/FTX-1/FTX-1_DISPLAY_V0110.SFL",
+            "EN_MAIN_RELEASE_SHA256": "en/FTX-1/FTX-1_MAIN_V0113.SFL",
+            "EN_DISPLAY_RELEASE_SHA256": "en/FTX-1/FTX-1_DISPLAY_V0110.SFL",
+        }
+        locks: dict[str, str] = {}
+        for index, (name_key, relative) in enumerate(mapping.items()):
+            path = release / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(f"release lock mutation fixture {index}".encode("ascii"))
+            locks[name_key] = hashlib.sha256(path.read_bytes()).hexdigest()
+        build_release = root / "build_release.py"
+        source = "\n".join(f'{name_key} = "{digest}"'
+                            for name_key, digest in locks.items()) + "\n"
+        build_release.write_text(source, encoding="utf-8")
+        validate_build_release_sha256_locks(release, build_release)
+
+        first_hash = next(iter(locks.values()))
+        wrong_hash = ("0" if first_hash[0] != "0" else "1") + first_hash[1:]
+        build_release.write_text(source.replace(first_hash, wrong_hash, 1), encoding="utf-8")
+        try:
+            validate_build_release_sha256_locks(release, build_release)
+        except ValueError as exc:
+            failure = str(exc)
+            caught = "SHA-256 lock mismatch" in failure
+    record = {"mutation": name, "description": description, "case": case,
+              "injected": True, "caught": caught, "failure_excerpt": failure}
+    print("MUTATION_RESULT " + json.dumps(record, sort_keys=True), flush=True)
+    return record
+
+
 def _run_infrastructure_mutation(name: str) -> dict[str, object]:
     if name == "pipeline-release-sums-hash":
         return _run_release_sums_mutation(name)
+    if name == "pipeline-release-hash-lock-one-char":
+        return _run_build_release_hash_lock_mutation(name)
     case, description = TARGETS[name]
     copy_root = HERE.parent / "tmp" / "mutation-checks" / f"infrastructure-{name}-{os.getpid()}"
     if copy_root.exists():
@@ -992,16 +1084,72 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
         _replace_once(shell,
                       "            preload_current_page_icons_sync();\n            redraw = 1u;",
                       "            /* injected: omit synchronous page icon completion */\n            redraw = 1u;")
+    elif name == "w11-no-band-save":
+        _replace_once(fsx,
+                      "        h->regions[2].size = SCOPE_BAND_EXT_BYTES;",
+                      "        h->regions[2].size = SCOPE_BAND_BYTES; "
+                      "/* injected: omit panel rows */")
+    elif name == "w11-no-fb2-band-save":
+        _replace_once(
+            fsx,
+            "    uint32_t mask = use_scope_band != 0u ?\n"
+            "                    (SWAP_REGION_LEAN_MASK | SWAP_REGION_SCOPE_BAND |\n"
+            "                     SWAP_REGION_FB2_GRID_BAND) :\n",
+            "    uint32_t mask = use_scope_band != 0u ?\n"
+            "                    (SWAP_REGION_LEAN_MASK | SWAP_REGION_SCOPE_BAND) "
+            "/* injected: omit FB2 grid band */ :\n",
+        )
+    elif name == "w11-band-one-row-short":
+        _replace_once(fsx,
+                      "#define SCOPE_BAND_Y1       421u /* exclusive; keep the stock refresh margin */",
+                      "#define SCOPE_BAND_Y1       420u /* injected one-row-short band */")
+    elif name == "w11-panel-band-y0":
+        _replace_once(fsx,
+                      "#define PANEL_BAND_Y0       146u /* ATT/IPO/DNF/AGC and filter-panel rows */",
+                      "#define PANEL_BAND_Y0       215u /* injected panel-band-start fault */")
+    elif name == "w11-no-gr1-band-clean":
+        _replace_once(
+            fsx,
+            "    CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(\n"
+            "        (void *)(uintptr_t)(front + row_offset), r->size);\n",
+            "    /* injected: omit GR1 front-band D-cache clean */\n",
+        )
+    elif name == "w11-no-fb2-band-clean":
+        _replace_once(
+            fsx,
+            "        CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(\n"
+            "            (void *)(uintptr_t)swap_ctx.hdr.regions[3].ram_addr, SCOPE_BAND_BYTES);\n",
+            "        /* injected: omit FB2 grid-band D-cache clean */\n",
+        )
+    elif name == "w11-restore-before-frame":
+        _replace_once(fsx,
+                      "    if (swap_ctx.anim_io_error == 0u && swap_ctx.async_region >= 7u)\n"
+                      "        swap_ctx.anim_io_mode = 0u;",
+                      "    if (swap_ctx.anim_io_error == 0u && swap_ctx.async_region >= 7u) {\n"
+                      "        swap_ctx.anim_io_mode = 0u;\n"
+                      "        (void)swap_restore_scope_band_after_frame();\n"
+                      "    }")
+    elif name == "w11-band-failure-reboots":
+        _replace_once(
+            fsx,
+            "    append_fsx_log(swap_band_log_level, swap_band_log_code,\n"
+            "                   swap_band_log_subsystem, swap_band_log_target,\n"
+            "                   swap_band_log_detail);\n"
+            "    return 0u;",
+            "    append_fsx_log(swap_band_log_level, swap_band_log_code,\n"
+            "                   swap_band_log_subsystem, swap_band_log_target,\n"
+            "                   swap_band_log_detail);\n"
+            "    swap_restore_reboot_fallback();")
     elif name.startswith("w6b-"):
         if name == "w6b-ma":
             source = fsx.read_text(encoding="utf-8")
-            start = "    return (fsx_rom_sig_equal(STOCK_REDRAW_ENTRY, stock_redraw_entry_sig) ||"
+            start = "    uint32_t stock_ok =\n"
             end = "fsx_rom_sig_equal(VDC5_CHANGE_READ, vdc_change_read_sig);"
             if source.count(start) != 1:
                 raise RuntimeError(f"{fsx}: expected one lean ROM signature check block")
             lo = source.index(start)
             hi = source.index(end, lo) + len(end)
-            fsx.write_text(source[:lo] + "    return 1u;" + source[hi:], encoding="utf-8")
+            fsx.write_text(source[:lo] + "    uint32_t stock_ok = 1u;" + source[hi:], encoding="utf-8")
         elif name == "w6b-mb":
             _replace_once(
                 fsx,
@@ -1179,7 +1327,7 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
         "u4-fast-dial": "The first presented frame was not the final page.",
         "u4-full-icon-redraw": "Background icon completion must use the single-cell renderer.",
         "u5-no-icon-default": "No-icon app must render default icon pixels in the first frame.",
-        "w6b-ma": "Compatibility failure, overlay, or active scope history must select full SWAP and save all regions.",
+        "w6b-ma": "Compatibility failure or overlay must select full SWAP and save all regions.",
         "w6b-mb": "Lean exit must clear RADIO_INIT_BUF before the first stock frame.",
         "w6b-mc": "Full async SWAP region",
         "w6c-a-tail-pool-boundary": "A-tail pool must start at or beyond the 64-byte-aligned cold extension end.",
@@ -1195,6 +1343,14 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
             "FB1 was written while SWAP was not ready, including the page turn and background prefetch."),
         "w10-fb1-mx2-no-anim-idle": (
             "FB1 was written while animation I/O was active, including the page turn and background prefetch."),
+        "w11-no-band-save": "GR1 history must cover the panel rows and the 215..420 scope band.",
+        "w11-no-fb2-band-save": "Scope lean must save B1, B0, both history bands, and the top panel band.",
+        "w11-band-one-row-short": "GR1 history must cover the panel rows and the 215..420 scope band.",
+        "w11-panel-band-y0": "The GR1 band must include the panel rows y=146..214 on every lean page.",
+        "w11-no-gr1-band-clean": "CACHE_CLEAN_DCACHE must cover the GR1 front extended-band writeback.",
+        "w11-no-fb2-band-clean": "CACHE_CLEAN_DCACHE must cover the FB2 grid writeback range.",
+        "w11-restore-before-frame": "Framebuffer history must not be restored before the first completed stock frame.",
+        "w11-band-failure-reboots": "A failed scope history writeback must never reboot the radio.",
     }[name]
     caught = proc.returncode != 0 and expected in output
     record = {"mutation": name, "description": description, "case": case,

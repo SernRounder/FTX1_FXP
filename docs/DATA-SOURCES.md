@@ -1,6 +1,6 @@
 # 数据源、字段格式与测量边界
 
-本文描述 FSX v3.1.3 中第三方应用可读的数据路径，并区分源码契约、推算值与待实机测量值。`[A]` 为接口/实现静态证据，`[B]` 为离线仿真验证结果，`[I]` 为推算或尚待实测。设备硬件、MAIN 固件版本和使用状态均会影响运行数据；应用应结合 `get_live_state().valid_mask`、返回码与时间戳使用。[证据：`apps/fsx_v3_api.h:fsx_v31_radio_state_t`；`impl/TEST_TIERS.md`；A/B]
+本文描述 FSX v3.1.5 中第三方应用可读的数据路径，并区分源码契约、推算值与待实机测量值。`[A]` 为接口/实现静态证据，`[B]` 为离线仿真验证结果，`[I]` 为推算或尚待实测。设备硬件、MAIN 固件版本和使用状态均会影响运行数据；应用应结合 `get_live_state().valid_mask`、返回码与时间戳使用。[证据：`apps/fsx_v3_api.h:fsx_v31_radio_state_t`；`impl/TEST_TIERS.md`；A/B]
 
 ## 电台状态与 MAIN 链路
 

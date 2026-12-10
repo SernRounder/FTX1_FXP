@@ -4,7 +4,7 @@ Status: v3 ABI and loader contract. The interface runs trusted native code in th
 
 ## Entry point and dispatch
 
-The v3 entry point is `int app_main(const fsx_v3_ctx *k)`. The context contains versioned operation groups including `gfx`, `fs`, `input`, `time`, `mem`, `rtos`, `dsp`, `audio`, `radio`, `sys`, `tx`, `utc`, and `scope`. Each group starts with `struct_size` and `version` and reserves trailing `reserved[]` slots for minor forward extensions; an app must check both before using optional operations. FSX v3.1.3 (ABI `0x0301`) uses in-place table slots with `offsetof(fsx_v3_ctx, sys) == 556` and `offsetof(fsx_v3_ctx, scope) == 784`; `tx` uses `FSX_V3_TX_API_VERSION == 4`. The context also contains `abi_version`, `struct_size`, the capability bitmap, the active language, and the platform version (`0x00030103`). [I]
+The v3 entry point is `int app_main(const fsx_v3_ctx *k)`. The context contains versioned operation groups including `gfx`, `fs`, `input`, `time`, `mem`, `rtos`, `dsp`, `audio`, `radio`, `sys`, `tx`, `utc`, and `scope`. Each group starts with `struct_size` and `version` and reserves trailing `reserved[]` slots for minor forward extensions; an app must check both before using optional operations. FSX v3.1.5 (ABI `0x0301`) uses in-place table slots with `offsetof(fsx_v3_ctx, sys) == 556` and `offsetof(fsx_v3_ctx, scope) == 784`; `tx` uses `FSX_V3_TX_API_VERSION == 4`. The context also contains `abi_version`, `struct_size`, the capability bitmap, the active language, and the platform version (`0x00030105`). [I]
 
 Applications continue to use the `.ftx1app` extension. The dispatcher reads the first four bytes and then dispatches by the full magic and ABI:
 
@@ -29,7 +29,7 @@ All integers are little-endian. The fixed header is 272 bytes. CRC-32 uses the I
 | 8 | u32 | `abi_version` | `0x0301` |
 | 12 | u32 | `flags` | bit 0 Thumb entry, bit 1 fixed load, bit 2 trusted diagnostic; reject other bits |
 | 16 | u64 | `required_capabilities` | Must be a subset of capabilities actually provided |
-| 24 | u32 | `min_platform_version` | Must be ≤ `0x00030103` (`0x00030001`/`0x00030000` compatible) |
+| 24 | u32 | `min_platform_version` | Must be ≤ `0x00030105` (`0x00030001`/`0x00030000` compatible) |
 | 28 | u32 | `load_addr` | Fixed at B0 `0x607E8B40`; relocation records are unsupported |
 | 32 | u32 | `entry_offset` | Must point inside the code image |
 | 36 | u32 | `code_offset` | At least 272; points to the flat code/data image |
@@ -62,7 +62,7 @@ The module loads from the SD card independently, but its expected checksum is bo
 
 ## Operation groups
 
-| Group | v3.1.3 (ABI `0x0301`) contract |
+| Group | v3.1.5 (ABI `0x0301`) contract |
 |---|---|
 | `gfx` | Provides cacheable canvas acquire/present, an uncached backbuffer address, blit, fill/gradient/antialiased primitives, text, and synchronous screenshot requests. After an app acquires the canvas, `gfx.present()` copies from `0x607ED340` (`FXA_OFFSCREEN_B0_ADDR`) to the backbuffer and flips. If the app draws directly to `gfx.backbuffer()` or blits into it first, present flips without copying over it from B0. Screenshots run on the foreground app thread, serialize with v3 file operations, and complete before the callback returns. |
 | `fs` | Files use `fsx_v3_file_t` (`open`/`read`/`write`/`seek`/`close`/`tell`); directories use `fsx_v3_dir_t` (`opendir`/`readdir`/`closedir`); plus `mkdir`, `remove`, `rename`, and `stat`. Paths are normalized and checked for drive, format, root boundary, and length. The plugin API does not protect platform system-file paths from writes; callers must preserve resources such as `UI/` and `SWAP.BIN`. Apps may hold up to two files concurrently: stock MiSPO NORTi FAT allows two handles, so the runtime lazily suspends `UI/FONT.FXF` for a second app file and verifies/recovers it on app exit. Exceeding two files returns `0` with `FSX_V3_E_TOO_MANY_OPEN` (`-9`). The runtime tracks and closes file and directory handles on exit. |
@@ -78,7 +78,7 @@ The module loads from the SD card independently, but its expected checksum is bo
 | `utc` | Monotonic microsecond/millisecond clock and Seqlock UTC synchronization (`now_ms`/`now_us`/`get_utc_sync`/`adjust_utc_ms`). V3.0.1 subtracts the stock timezone offset (`0x607C01C4`) and throttles I2C RTC polling to ~1 Hz for lock-free `get_utc_sync()` reads. [A] |
 | `scope` | V3.0.1 RSPI2 800-bin RF spectrum capture ring (`rx_enable`/`rx_read`/`stream_info`, gated by `FSX_V3_CAP_SCOPE` bit 17) in the reserved `AD` area; stops automatically on app exit or emergency stop. [A] |
 
-### v3.1.3 capabilities and transmit safety contract
+### v3.1.5 capabilities and transmit safety contract
 
 1. **Capability definitions:**
    - `bit 12` (`FSX_V3_CAP_RADIO_CONTROL`): radio frequency, mode, filter, power, and split controls.

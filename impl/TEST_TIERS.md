@@ -112,11 +112,11 @@
 | `test_fsx_r9.FSXR9FullTests.test_92_w6b_bad_stock_rom_signatures_force_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_92_w6b_bad_stock_rom_signatures_force_full_swap 直接检查（F4） |
 | `test_fsx_r9.FSXR9FullTests.test_93_w6b_overlay_screen_forces_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_93_w6b_overlay_screen_forces_full_swap 直接检查（F4） |
 | `test_fsx_r9.FSXR9FullTests.test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit` | platform | 平台门槛：验证契约 R5 的平台边界；由 test_fsx_r9.test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit 直接检查（R5） |
-| `test_fsx_r9.FSXR9FullTests.test_95_w9_scope_mode_40_forces_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_95_w9_scope_mode_40_forces_full_swap 直接检查（F4） |
-| `test_fsx_r9.FSXR9FullTests.test_96_w9_scope_mode_80_forces_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_96_w9_scope_mode_80_forces_full_swap 直接检查（F4） |
-| `test_fsx_r9.FSXR9FullTests.test_97_w9_scope_mode_c0_forces_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_97_w9_scope_mode_c0_forces_full_swap 直接检查（F4） |
-| `test_fsx_r9.FSXR9FullTests.test_98_w9_live_scope_mode_alone_forces_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_98_w9_live_scope_mode_alone_forces_full_swap 直接检查（F4） |
-| `test_fsx_r9.FSXR9FullTests.test_99_w9_cached_scope_mode_alone_forces_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_99_w9_cached_scope_mode_alone_forces_full_swap 直接检查（F4） |
+| `test_fsx_r9.FSXR9FullTests.test_95_w11_scope_mode_40_saves_history_band` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_95_w11_scope_mode_40_saves_history_band 直接检查（F4） |
+| `test_fsx_r9.FSXR9FullTests.test_96_w11_scope_mode_80_saves_history_band` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_96_w11_scope_mode_80_saves_history_band 直接检查（F4） |
+| `test_fsx_r9.FSXR9FullTests.test_97_w11_scope_mode_c0_saves_history_band` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_97_w11_scope_mode_c0_saves_history_band 直接检查（F4） |
+| `test_fsx_r9.FSXR9FullTests.test_98_w11_live_scope_mode_alone_saves_history_band` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_98_w11_live_scope_mode_alone_saves_history_band 直接检查（F4） |
+| `test_fsx_r9.FSXR9FullTests.test_99_w11_cached_scope_mode_alone_saves_history_band` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_99_w11_cached_scope_mode_alone_saves_history_band 直接检查（F4） |
 | `test_dmrdiag.DMRDiagTests.test_01_dmrdiag_v3_metadata_and_payload_checks` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
 | `test_dmrdiag.DMRDiagTests.test_02_desktop_launch_render_back_and_nor_safety` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
 | `test_dmrdiag.DMRDiagTests.test_03_v16_sample_equivalence_and_structural_negative_logs` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
@@ -207,7 +207,7 @@
 | `test_v3_runtime.V3RuntimeTests.test_freqhud_v3_runtime_lifecycle` | apps | 验证指定随包应用的运行时行为 |
 | `test_v3_runtime.V3RuntimeTests.test_loader_rejects_module_file_crc_mismatch` | platform | 平台门槛：验证 FAT 句柄、挂载状态及 SD 故障后的清理；由 test_v3_runtime.test_loader_rejects_module_file_crc_mismatch 直接检查（R1/F5） |
 | `test_v3_runtime.V3RuntimeTests.test_migrated_apps_present_draw_and_return_on_back` | platform | 平台门槛：验证 BACK 通知、软卡死宽限、硬卡死恢复或退出屏障；由 test_v3_runtime.test_migrated_apps_present_draw_and_return_on_back 直接检查（T2/T3/T4） |
-| `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v314_platform` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_min_platform_v301_package_accepted_on_v314_platform 直接检查（P1/P2/P3） |
+| `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v315_platform` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_min_platform_v301_package_accepted_on_v315_platform 直接检查（P1/P2/P3） |
 | `test_v3_runtime.V3RuntimeTests.test_module_calls_app_and_returns_result` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_module_calls_app_and_returns_result 直接检查（P1/P2/P3） |
 | `test_v3_runtime.V3RuntimeTests.test_module_rejects_unavailable_task_capability_before_app` | platform | 平台门槛：验证后台任务创建、停止、join 或能力降级；由 test_v3_runtime.test_module_rejects_unavailable_task_capability_before_app 直接检查（R2） |
 | `test_v3_runtime.V3RuntimeTests.test_packaged_demo3_runs_presents_and_returns_on_back` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_packaged_demo3_runs_presents_and_returns_on_back 直接检查（P1/P2/P3） |
@@ -311,7 +311,7 @@
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_P1_launch_magic_rejection_is_logged` | platform | 平台门槛：正式回归验证契约 P1 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths` | platform | 平台门槛：正式回归验证契约 T3 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_hard_hang_reboots` | platform | 平台门槛：正式回归验证契约 T3 的第 1 批平台行为 |
-| `test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v314` | platform | 平台门槛：正式回归验证契约 V1 的第 1 批平台行为 |
+| `test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v315` | platform | 平台门槛：正式回归验证契约 V1 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_V5_fsx_log_format_path_and_rotation` | platform | 平台门槛：正式回归验证契约 V5 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_V5_reproducible_build_identity` | platform | 平台门槛：正式回归验证契约 V5 的第 1 批平台行为 |
 | `test_verify_pipeline.PipelineDefinitionTests.test_build_and_test_work_items_form_the_unified_dag` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |

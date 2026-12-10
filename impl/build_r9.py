@@ -1069,7 +1069,7 @@ def main() -> None:
     out_sfl.write_bytes(result_sfl)
     sfl_hash = sha256(result_sfl)
     build_date = resolve_build_date()
-    variant = f"FSX-v3.1.4b-{BUILD_LANG.upper()}"
+    variant = f"FSX-v3.1.5c-{BUILD_LANG.upper()}"
     build_id_path = SD_UI / "BUILD.ID"
     build_id = f"{sfl_hash}\n{variant} {build_date}\n".encode("ascii")
     build_id_path.write_bytes(build_id)
@@ -1124,7 +1124,7 @@ def main() -> None:
         "exact_diff_vs_v2_dev": diff_ranges,
         "font_atlas": fxf_meta,
         "v3": {
-            "platform_version": "0x00030104",
+            "platform_version": "0x00030105",
             "abi_version": "0x0301",
             "runtime_module": runtime_meta,
             "demo_app": demo3_meta,

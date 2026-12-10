@@ -4,14 +4,17 @@
 
 ## 日常开发：quick/dev
 
-在仓库根目录运行 `run_tests.py quick`。它先构建中英文 DISPLAY，再依据 `impl/test_impact.json` 选择受影响用例；结果缓存默认开启，未登记或危险改动会回退到全量用例。
+在仓库根目录运行 `run_tests.py quick --changed-since <基线目录>`。基线必须是改动前的完整仓库快照；quick 先构建中英文 DISPLAY，再依据 `impl/test_impact.json` 选择受影响用例，结果缓存默认开启，未登记或危险改动会回退到全量用例。未提供 `--changed-since` 时，改动无法分析，quick 会按全量用例运行。
 
 ```sh
 export TMPDIR="$PWD/tmp"
 export FSX_TASK_TMPDIR="$PWD/tmp"
 export FSX_TEST_TIER=dev
-bash -c 'ulimit -v 16000000; exec python3 impl/run_tests.py quick'
+cp -a release-root tmp/quick-baseline-v315
+bash -c 'ulimit -v 16000000; exec python3 impl/run_tests.py quick --changed-since tmp/quick-baseline-v315'
 ```
+
+基线快照应在本轮修改前创建并保留。没有基线时仍可运行 `quick`，但它会选择所有用例。本项目刻意不支持 `FSX_QUICK_BASELINE` 或其他默认基线环境变量；基线由命令显式指定，可避免误用过期快照，也让本次影响分析可复现。
 
 不要用一个 `python -m unittest` 进程串行执行多条用例。需要挑选多条用例时使用 `run_tests.py` 的并行调度器，或让每条用例在各自的独立进程中运行。调度器、资源规划和 manifest 单测归入 `platform`，并始终加入 `quick` 且绕过结果缓存执行，以便测试基础设施改动能在日常验证中及时发现。
 

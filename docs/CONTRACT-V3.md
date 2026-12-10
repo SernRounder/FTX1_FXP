@@ -1,7 +1,7 @@
 # FSX v3 平台契约（CONTRACT-V3）
 
-- **平台版本**：`FSX_V3_PLATFORM_VERSION = 0x00030103`（FSX v3.1.3，ABI `0x0301`）。
-- **适用基线**：FSX v3.1.3 发布源码（平台源码、应用 SDK 头文件及已登记的测试）。
+- **平台版本**：`FSX_V3_PLATFORM_VERSION = 0x00030105`（FSX v3.1.5，ABI `0x0301`）。
+- **适用基线**：FSX v3.1.5 发布源码（平台源码、应用 SDK 头文件及已登记的测试）。
 - **证据等级**：`[A]` 为源码、头文件、静态断言或构建清单直接证实；`[B]` 为源码与平台仿真测试互证；`[I]` 为代码边界或未完成实机确认的判断。
 - **状态含义**：**已实现**表示文档保证在当前基线中有实现；**部分实现**表示存在本文指出的边界或执行缺口；**未实现**表示接口或功能当前不可用。平台测试在仿真中通过不等于实机验证。
 - **应用通则**：应用必须按 `abi_version`、`platform_version`、能力位和各接口表的 `struct_size` / `version` 检查兼容性；不得依赖标为“实现细节”的内存布局，不得向平台接口传入无效指针。
@@ -121,7 +121,7 @@
 
 ### P2：FXV3 包头与能力门控
 
-- 包头为 272 B 小端结构，格式版本 2、ABI `0x0301`；固定加载标志必须设置，平台最小版本不得高于 `0x00030103`（`0x00030001` 与 `0x00030000` 等历史下限兼容包仍可通过）。平台验证包头 CRC、标志、地址、能力位、语言字段、保留字段及相关偏移；无效包不会进入 `app_main()`。[A]
+- 包头为 272 B 小端结构，格式版本 2、ABI `0x0301`；固定加载标志必须设置，平台最小版本不得高于 `0x00030105`（`0x00030001` 与 `0x00030000` 等历史下限兼容包仍可通过）。平台验证包头 CRC、标志、地址、能力位、语言字段、保留字段及相关偏移；无效包不会进入 `app_main()`。[A]
 - 包头元数据先用于扫描；完整兼容性检查在应用加载时执行。当前加载流程会先将代码暂存到 B0，再由运行时模块拒绝无效包；因此“拒绝执行”有保证，“拷贝前拒绝”不作保证。[A]
 - **状态：已实现**（加载执行门控；提前到 B0 拷贝前的预检未承诺）。依据：`impl/fsx_v3_format.h` 的格式常量，`impl/fsx_v3_module.c` 的 `v3_app_header_valid()`。
 - **验证方式**：`test_v3.V3FormatTests.test_bad_magic_and_header_crc_rejected`；`test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`；`test_v3.V3FormatTests.test_fixed_load_flag_is_required`。[B]
@@ -225,7 +225,7 @@
 ### A7：`dsp` 接口
 
 - DSP 表保留供兼容使用，`version` 为 0、保留指针为空，平台不声明 `FSX_V3_CAP_DSP`；当前没有可调用的 DSP 服务。[A]
-- 应用只有在能力位和表版本均指示可用时才能调用 DSP；在 v3.1.3 中不得使用保留槽。
+- 应用只有在能力位和表版本均指示可用时才能调用 DSP；在 v3.1.5 中不得使用保留槽。
 - **状态：已实现**（契约目标是明确报告 DSP 不可用）。依据：`apps/fsx_v3_api.h` 的 `fsx_v3_dsp_api_t`，`impl/fsx_v3_module.c` 的 `populate_context()`。
 - **验证方式**：`test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`。[B]
 
@@ -279,8 +279,8 @@
 
 ### F4：SWAP 缺失、损坏或校验失败
 
-- SWAP 文件大小、192 B 头和 8 项区域表固定不变；`entry_id` 高位记录模式与区域掩码。lean 保存完整 B0/B1，省略 FB0–FB4 和 A-tail；无标志的 v3.1.2 头按 full 解释，编译开关或运行时签名/页面检查失败也使用 full。[A]
-- 保存时每个已保存区域单独计算 CRC，并由 `crc32_combine` 合成数据 CRC；恢复按区域顺序读取与校验，交还原厂前再次校验 B0/B1。恢复校验失败时平台不继续使用半恢复内存，而调用原厂重启路径。lean 返回前关闭 VDC 图层并清零五块帧缓冲；原厂根循环完成首帧后重新开层，超时也会开层并记录超时。[A]
+- SWAP 文件大小、192 B 头、8 项区域表及所有文件偏移固定不变；`entry_id` 高位记录模式与区域掩码。lean 保存完整 B0/B1，省略 FB0–FB4 和 A-tail；频谱/瀑布页使用 `lean+scope-band`（`0x303`：lean `0x03` + GR1 行带 `0x100` + FB2 网格带 `0x200`），另保存 GR1 和 FB2 在 y=215..420 的 206 行（各 329,600 B）。GR1 行带复用 region 2 文件槽，静态 FB2 网格复用 region 3 文件槽；历史 W11b `0x103` 头仍有效并只恢复 GR1 行带。无标志的 v3.1.2 头按 full 解释，编译开关或运行时签名/页面检查失败也使用 full。[A]
+- 保存时每个已保存区域单独计算 CRC，并由 `crc32_combine` 合成数据 CRC；恢复按区域顺序读取与校验，交还原厂前再次校验 B0/B1。常规 SWAP 恢复校验失败时平台不继续使用半恢复内存，而调用原厂重启路径。lean 返回前关闭 VDC 图层并清零五块帧缓冲；原厂根循环完成首帧后，TID 64 休眠返回钩子把行带恢复到两个 GR1 缓冲再开层。GR1 前景不是 FB1/FB4、行带 seek/read 失败或 CRC 不符时，关闭并清零 SWAP 句柄、记录 `W_SWAP_BAND`、丢弃历史行带并继续图层及退出清理，不重启电台；重绘超时也会开层并记录超时。[A]
 - 进入和退出各写一行结构化 PMCCNTR 计时到 `FSX.LOG`，只在 SWAP I/O 安全点写入。SWAP 无效时非活动帧缓冲池不可用。[A]
 - **状态：已实现。** 依据：`impl/fsx.c` 的 `swap_restore_on_temp()` / `swap_restore_reboot_fallback()` / SWAP 区域 CRC 检查。
 - **验证方式**：`test_fsx_r9.FSXR9FullTests.test_55_t7_1_swap_roundtrip_entry0_0x60443ae8`；`test_fsx_r9.FSXR9FullTests.test_57_t7_1_swap_fault_fallbacks`；`test_fsx_r9.FSXR9FullTests.test_65_r13c_bad_cold_code_crc_fails_closed_as_missing_swap`。[B]
@@ -294,7 +294,7 @@
 
 ### F6：返回电台与硬件异常边界
 
-- 正常退出经 SWAP 校验后恢复原厂显示与运行状态；不可恢复的 SWAP、任务或句柄错误通过原厂重启路径返回电台。物理电源键按原厂路径传递。[A]
+- 正常退出经 SWAP 校验后恢复原厂显示与运行状态；不可恢复的常规 SWAP、任务或句柄错误通过原厂重启路径返回电台。单独的 GR1/FB2 scope-band 历史写回失败会记录 `W_SWAP_BAND` 并继续返回，不触发重启。物理电源键按原厂路径传递。[A]
 - 目前没有动态切换异常向量。应用导致的未定义指令或数据/指令异常中止可能无法被平台恢复；实际硬件看门狗行为未由平台仿真证明。[I]
 - **状态：部分实现。** 依据：`impl/fsx.c` 的 `swap_restore_and_return_to_root()` / `reboot_after_plugin_hang()` / 电源键处理。
 - **验证方式**：`test_fsx_r9.FSXR9FullTests.test_54_root_and_restore_ram_write_watch`；`test_fsx_r9.FSXR9FullTests.test_57_t7_1_swap_fault_fallbacks`；实机层：异常向量与看门狗恢复。[B/I]
@@ -332,7 +332,7 @@
 
 ### V1：平台版本
 
-- 平台版本号为 `0x00030103`，即 FSX v3.1.3。`min_platform_version` 不大于 `0x00030103`（包括 `0x00030001` 与 `0x00030000`）且 ABI 为 `0x0301` 的包均可兼容运行；高于 `0x00030103` 的包不兼容并被拒绝。[A]
+- 平台版本号为 `0x00030105`，即 FSX v3.1.5。`min_platform_version` 不大于 `0x00030105`（包括 `0x00030001` 与 `0x00030000`）且 ABI 为 `0x0301` 的包均可兼容运行；高于 `0x00030105` 的包不兼容并被拒绝。[A]
 - **状态：已实现。** 依据：`impl/fsx_v3_format.h`、`apps/fsx_v3_api.h` 的 `FSX_V3_PLATFORM_VERSION`，`impl/fsx_v3_module.c` 的 `v3_app_header_valid()`。
 - **验证方式**：`impl/contract_checks/verify_06_version_v20.py`；`test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v312_platform`。[B]
 
@@ -345,7 +345,7 @@
 
 ### V3：契约修订规则
 
-- 本契约定义 FSX v3.1.3 的保证。保持 ABI 不变时，契约修订不得收紧既有应用义务或撤销既有保证；若必须作不兼容修改，应升级 ABI，并由包头校验拒绝不兼容应用。[A/I]
+- 本契约定义 FSX v3.1.5 的保证。保持 ABI 不变时，契约修订不得收紧既有应用义务或撤销既有保证；若必须作不兼容修改，应升级 ABI，并由包头校验拒绝不兼容应用。[A/I]
 - 应用应使用平台版本、ABI 和能力位判断可用功能，不得从构建日期或未公开内存特征推断兼容性。
 - **状态：已实现**（兼容门控已实现；治理规则由发布审查执行）。依据：`impl/fsx_v3_module.c` 的 `v3_app_header_valid()` / `fsx_v3_module_entry()`。
 - **验证方式**：`test_v3.V3FormatTests.test_oversize_and_unsupported_capability_rejected`；`impl/contract_checks/verify_06_version_v20.py`。[B]
@@ -366,7 +366,7 @@
 
 ---
 
-## 9｜v3.1.3 已知限制与后续批次
+## 9｜v3.1.5 已知限制与后续批次
 
 - **受控发射与 CAT RPC 接口**：能力位和 `tx` 表版本由 MAIN E8/F8 握手状态门控。平台每 400 ms 发送心跳，并按 `max_lease_ms` 自动续租；通用 `tx.start()` 传入 0 时使用 30,000 ms 默认值，非零值在 30,000 ms 硬上限内运行。`radio.cat_rpc()`（仅屏蔽 `PB`）直接转发至原厂 `stock_cat_dispatch()`，平台不对 `EX` 等写配置/EEPROM 指令作过滤。实机链路行为尚待验证，调用方法见 `docs/TX-API.md`。[A/I]
 - **无 MMU 隔离**：平台没有为应用切换隔离页表；X2/X3 的运行期保护依赖审核，无法约束任意原生代码。[A]

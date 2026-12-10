@@ -165,6 +165,16 @@ RADIO_INIT_READY_ADDR = 0x607C07B4
 RADIO_INIT_PAGE_SIZE = 0x313
 SCOPE_MODE_OFFSET = 0x22
 SCOPE_MODE_MASK = 0xC0
+DISPLAY_W = 800
+PANEL_BAND_Y0 = 146
+PANEL_BAND_Y1 = 215
+PANEL_BAND_OFFSET = PANEL_BAND_Y0 * DISPLAY_W * 2
+PANEL_BAND_BYTES = (PANEL_BAND_Y1 - PANEL_BAND_Y0) * DISPLAY_W * 2
+SCOPE_BAND_Y0 = 215
+SCOPE_BAND_Y1 = 421
+SCOPE_BAND_OFFSET = SCOPE_BAND_Y0 * DISPLAY_W * 2
+SCOPE_BAND_BYTES = (SCOPE_BAND_Y1 - SCOPE_BAND_Y0) * DISPLAY_W * 2
+SCOPE_BAND_EXT_BYTES = (SCOPE_BAND_Y1 - PANEL_BAND_Y0) * DISPLAY_W * 2
 UI_SCREEN_GUARD = 0x60939942
 B0_START = 0x607E8B40
 B0_SIZE = 0x000C0000
@@ -190,6 +200,9 @@ COLD_META_VERSION = 2
 SWAP_HEADER_MODE_LEAN = 0x40000000
 SWAP_HEADER_FLAGS_VALID = 0x80000000
 SWAP_HEADER_MASK_SHIFT = 16
+SWAP_REGION_SCOPE_BAND = 0x100
+SWAP_REGION_FB2_GRID_BAND = 0x200
+SWAP_REGION_MASK_VALID = 0x3FF
 B2_START = 0x609682C0
 B2_END = 0x609682C0 + 531251
 
@@ -479,6 +492,8 @@ class R9Machine:
         self.fflush_calls: list[int] = []
         self.fwrite_calls: list[tuple[int, int, int, str, int]] = []
         self.fread_calls: list[tuple[int, int, int, int, str]] = []
+        self.fail_fread_at: tuple[str, int] | None = None
+        self.fread_failures = 0
         self.fseek_calls: list[tuple[str, int, int, int, int]] = []
         self.open_modes: list[tuple[str, str]] = []
         self.wup_tsk_rc = 0
@@ -1282,6 +1297,10 @@ class R9Machine:
             self.io_events.append(("read", _key, pos))
             want = sz * nmemb
             self.fread_calls.append((fd, pos, want, sp, _key))
+            if self.fail_fread_at == (_key.upper(), pos):
+                self.fread_failures += 1
+                self._ret(0)
+                return
             chunk = bytes(data[pos : pos + want])
             if chunk:
                 uc.mem_write(dst, chunk)
@@ -3323,20 +3342,38 @@ class FSXR9FullTests(unittest.TestCase):
     def test_93_w6b_overlay_screen_forces_full_swap(self) -> None:
         self._run_swap_roundtrip("overlay-screen")
 
-    def test_95_w9_scope_mode_40_forces_full_swap(self) -> None:
+    def test_95_w11_scope_mode_40_saves_history_band(self) -> None:
         self._run_swap_roundtrip("scope-history-40")
 
-    def test_96_w9_scope_mode_80_forces_full_swap(self) -> None:
+    def test_96_w11_scope_mode_80_saves_history_band(self) -> None:
         self._run_swap_roundtrip("scope-history-80")
 
-    def test_97_w9_scope_mode_c0_forces_full_swap(self) -> None:
+    def test_97_w11_scope_mode_c0_saves_history_band(self) -> None:
         self._run_swap_roundtrip("scope-history-c0")
 
-    def test_98_w9_live_scope_mode_alone_forces_full_swap(self) -> None:
+    def test_98_w11_live_scope_mode_alone_saves_history_band(self) -> None:
         self._run_swap_roundtrip("scope-live-only-40")
 
-    def test_99_w9_cached_scope_mode_alone_forces_full_swap(self) -> None:
+    def test_99_w11_cached_scope_mode_alone_saves_history_band(self) -> None:
         self._run_swap_roundtrip("scope-cache-only-80")
+
+    def test_105_w11_scope_band_bad_front_drops_band_without_reboot(self) -> None:
+        self._run_swap_roundtrip("scope-fault-front")
+
+    def test_106_w11_scope_band_read_failure_drops_band_without_reboot(self) -> None:
+        self._run_swap_roundtrip("scope-fault-read")
+
+    def test_107_w11_scope_band_crc_failure_drops_band_without_reboot(self) -> None:
+        self._run_swap_roundtrip("scope-fault-crc")
+
+    def test_108_w11_legacy_scope_header_remains_valid(self) -> None:
+        self._run_swap_roundtrip("scope-legacy-header")
+
+    def test_109_w11_plain_lean_preserves_top_panel_band(self) -> None:
+        self._run_swap_roundtrip("plain-panel")
+
+    def test_110_w11_legacy_scope_grid_header_remains_valid(self) -> None:
+        self._run_swap_roundtrip("scope-legacy-header-303")
 
     def _run_swap_roundtrip(self, compatibility_case: str | None = None) -> None:
         m = R9Machine(load_d1=True, use_shadow=True, use_flm2=True, skip_splash=True)
@@ -3364,11 +3401,40 @@ class FSXR9FullTests(unittest.TestCase):
         elif compatibility_case == "scope-cache-only-80":
             m.mu.mem_write(SNAPSHOT + SCOPE_MODE_OFFSET, b"\x00")
             m.mu.mem_write(RADIO_INIT_BUF + SCOPE_MODE_OFFSET, b"\x80")
+        elif compatibility_case in ("scope-fault-front", "scope-fault-read", "scope-fault-crc",
+                                     "scope-legacy-header", "scope-legacy-header-303"):
+            m.mu.mem_write(SNAPSHOT + SCOPE_MODE_OFFSET, b"\x40")
+            m.mu.mem_write(RADIO_INIT_BUF + SCOPE_MODE_OFFSET, b"\x40")
+        elif compatibility_case == "plain-panel":
+            m.mu.mem_write(SNAPSHOT + SCOPE_MODE_OFFSET, b"\x00")
+            m.mu.mem_write(RADIO_INIT_BUF + SCOPE_MODE_OFFSET, b"\x00")
         elif compatibility_case is not None:
             raise ValueError(f"unknown SWAP compatibility probe: {compatibility_case}")
-        expect_lean = lean_build and compatibility_case is None
+        scope_band_case = compatibility_case is not None and (
+            compatibility_case.startswith("scope-history-") or
+            compatibility_case in ("scope-live-only-40", "scope-cache-only-80",
+                                   "scope-fault-front", "scope-fault-read", "scope-fault-crc",
+                                   "scope-legacy-header", "scope-legacy-header-303")
+        )
+        plain_panel_case = compatibility_case == "plain-panel"
+        expect_scope_band = lean_build and scope_band_case
+        expect_fb2_grid_band = expect_scope_band and compatibility_case != "scope-legacy-header"
+        expect_lean = lean_build and (compatibility_case is None or scope_band_case or plain_panel_case)
+        expect_panel_band = expect_lean
+        expect_panel_restore = expect_panel_band and compatibility_case not in (
+            "scope-legacy-header", "scope-legacy-header-303")
         fallback_state: list[tuple[object, ...]] = []
         swap_ctx_addr = m.syms["swap_ctx"]
+        frame_completed = False
+        scope_restore_order: list[bool] = []
+        if expect_scope_band or expect_panel_band:
+            scope_restore_addr = m.syms["swap_restore_scope_band_after_frame"] & ~1
+
+            def mark_scope_restore(uc, _address, _size, _ud) -> None:
+                scope_restore_order.append(frame_completed)
+
+            m.mu.hook_add(UC_HOOK_CODE, mark_scope_restore,
+                          begin=scope_restore_addr, end=scope_restore_addr)
 
         def capture_restore_fallback(uc, _address, _size, _ud) -> None:
             ctx_words = tuple(
@@ -3452,20 +3518,35 @@ class FSXR9FullTests(unittest.TestCase):
         m.max_delays = 600  # SWAP chunks are interleaved with each animation frame delay.
         m.mu.emu_start(ROOT_SITE, 0, count=3_000_000_000)
         self.assertEqual(len(first_splash_data_bytes), 1, "SPLASH entry was not observed.")
-        if compatibility_case is not None:
+        if compatibility_case is not None and not scope_band_case and not plain_panel_case:
             probe_hdr = m.vfs["SWAP.BIN"][:192]
             probe_entry_id = struct.unpack_from("<I", probe_hdr, 48)[0]
-            probe_mask = ((probe_entry_id >> SWAP_HEADER_MASK_SHIFT) & 0xFF
+            probe_mask = ((probe_entry_id >> SWAP_HEADER_MASK_SHIFT) & SWAP_REGION_MASK_VALID
                           if probe_entry_id & 0x80000000 else 0xFF)
             self.assertEqual(
                 (bool(probe_entry_id & SWAP_HEADER_MODE_LEAN), probe_mask),
                 (False, 0xFF),
-                "Compatibility failure, overlay, or active scope history must select full SWAP and save all regions.",
+                "Compatibility failure or overlay must select full SWAP and save all regions.",
             )
             if lean_build:
                 probe_log = m.vfs.get("FSX.LOG", b"").decode("utf-8", errors="replace")
                 self.assertIn("swap_mode=full fallback=compat", probe_log,
                               "Compatibility fallback must be recorded in the SWAP timing log.")
+        elif expect_scope_band:
+            probe_entry_id = struct.unpack_from("<I", m.vfs["SWAP.BIN"][:192], 48)[0]
+            probe_mask = ((probe_entry_id >> SWAP_HEADER_MASK_SHIFT) & SWAP_REGION_MASK_VALID
+                          if probe_entry_id & SWAP_HEADER_FLAGS_VALID else 0xFF)
+            self.assertEqual((bool(probe_entry_id & SWAP_HEADER_MODE_LEAN), probe_mask),
+                             (True, 0x03 | SWAP_REGION_SCOPE_BAND |
+                              SWAP_REGION_FB2_GRID_BAND),
+                             "Scope lean must save B1, B0, both history bands, and the top panel band.")
+        elif expect_panel_band:
+            probe_entry_id = struct.unpack_from("<I", m.vfs["SWAP.BIN"][:192], 48)[0]
+            probe_mask = ((probe_entry_id >> SWAP_HEADER_MASK_SHIFT) & SWAP_REGION_MASK_VALID
+                          if probe_entry_id & SWAP_HEADER_FLAGS_VALID else 0xFF)
+            self.assertEqual((bool(probe_entry_id & SWAP_HEADER_MODE_LEAN), probe_mask),
+                             (True, 0x03 | SWAP_REGION_SCOPE_BAND),
+                             "Plain lean must save the extended GR1 band in region 2.")
         self.assertLessEqual(first_splash_data_bytes[0], 2_000_000,
                              "SWAP data synchronously written before first SPLASH frame exceeded 2 MB.")
         cold_magic, cold_ver, cold_size, cold_crc, cold_ext_size, cold_ext_crc = struct.unpack_from(
@@ -3498,7 +3579,9 @@ class FSXR9FullTests(unittest.TestCase):
         entry_timing = [line for line in m.vfs["FSX.LOG"].decode("utf-8", errors="replace").splitlines()
                         if "I_SWAP_TIMING" in line]
         self.assertEqual(len(entry_timing), 1)
-        expected_log_mode = "swap_mode=lean" if expect_lean else "swap_mode=full"
+        expected_log_mode = ("swap_mode=lean+scope-band"
+                             if expect_scope_band or expect_panel_band else
+                             "swap_mode=lean" if expect_lean else "swap_mode=full")
         for field in ("swap_save_ms=", "swap_restore_ms=", "sd_read_ms=", "sd_write_ms=",
                       "crc_ms=", "seek_count=", "read_bytes=", "write_bytes=",
                       "anim_validate_ms=", "anim_play_ms=", "module_load_ms=", "cold_load_ms=",
@@ -3565,16 +3648,121 @@ class FSXR9FullTests(unittest.TestCase):
         data_crc, hdr_crc = struct.unpack_from("<2I", hdr_raw, 184)
         self.assertEqual(hdr_crc, zlib.crc32(hdr_raw[:188]) & 0xFFFFFFFF)
         entry_id = struct.unpack_from("<I", hdr_raw, 48)[0]
-        region_mask = ((entry_id >> SWAP_HEADER_MASK_SHIFT) & 0xFF
+        region_mask = ((entry_id >> SWAP_HEADER_MASK_SHIFT) & SWAP_REGION_MASK_VALID
                        if entry_id & 0x80000000 else 0xFF)
         lean_mode = bool(entry_id & SWAP_HEADER_MODE_LEAN)
-        self.assertEqual(region_mask, 0x03 if lean_mode else 0xFF)
+        self.assertEqual(region_mask, (0x03 | SWAP_REGION_SCOPE_BAND |
+                                       SWAP_REGION_FB2_GRID_BAND)
+                         if expect_scope_band else
+                         (0x03 | SWAP_REGION_SCOPE_BAND) if expect_panel_band else
+                         0x03 if lean_mode else 0xFF)
+        scope_saved_band = None
+        fb2_saved_band = None
+        panel_saved_band = None
+        if expect_scope_band:
+            band_addr, band_size, band_offset, band_crc = struct.unpack_from("<4I", hdr_raw, 56 + 2 * 16)
+            grid_addr, grid_size, grid_offset, grid_crc = struct.unpack_from("<4I", hdr_raw, 56 + 3 * 16)
+            saved_gr1_front = m.read_u32(swap_ctx_addr + 200)
+            saved_gr1_back = m.read_u32(swap_ctx_addr + 204)
+            self.assertEqual(band_addr, saved_gr1_back + PANEL_BAND_OFFSET)
+            self.assertEqual(band_size, SCOPE_BAND_EXT_BYTES,
+                             "GR1 history must cover the panel rows and the 215..420 scope band.")
+            self.assertEqual(band_offset, SWAP_DATA_OFFSET + B1_SIZE + B0_SIZE)
+            self.assertEqual(grid_addr, FB2_ADDR + SCOPE_BAND_OFFSET)
+            self.assertEqual(grid_size, SCOPE_BAND_BYTES)
+            self.assertEqual(grid_offset, SWAP_DATA_OFFSET + B1_SIZE + B0_SIZE + FB_BYTES)
+            self.assertEqual(region_mask & (1 << 2), 0,
+                             "GR1 history uses the extension mask bit, not a full-framebuffer bit.")
+            self.assertEqual(region_mask & (1 << 3), 0,
+                             "FB2 grid uses its extension flag, not a full GR2-front bit.")
+            self.assertEqual(region_mask & SWAP_REGION_SCOPE_BAND, SWAP_REGION_SCOPE_BAND)
+            self.assertEqual(region_mask & SWAP_REGION_FB2_GRID_BAND,
+                             SWAP_REGION_FB2_GRID_BAND)
+            scope_saved_band = m.vfs["SWAP.BIN"][band_offset:band_offset + band_size]
+            fb2_saved_band = m.vfs["SWAP.BIN"][grid_offset:grid_offset + grid_size]
+            source = p_fb1 if saved_gr1_front == FB1_ADDR else p_fb4 if saved_gr1_front == FB4_ADDR else None
+            self.assertIsNotNone(source, f"Unexpected saved GR1 front {saved_gr1_front:#x}.")
+            self.assertEqual(scope_saved_band,
+                             source[PANEL_BAND_OFFSET:PANEL_BAND_OFFSET + SCOPE_BAND_EXT_BYTES],
+                             "SWAP must save the exact 275-row band from the entry GR1 front buffer.")
+            self.assertEqual(fb2_saved_band,
+                             p_fb2[SCOPE_BAND_OFFSET:SCOPE_BAND_OFFSET + SCOPE_BAND_BYTES],
+                             "SWAP must save the exact 206-row band from FB2 in its fixed slot.")
+            self.assertEqual(band_crc, zlib.crc32(scope_saved_band) & 0xFFFFFFFF)
+            self.assertEqual(grid_crc, zlib.crc32(fb2_saved_band) & 0xFFFFFFFF)
+        if expect_panel_band:
+            if scope_saved_band is None:
+                band_addr, band_size, band_offset, band_crc = struct.unpack_from(
+                    "<4I", hdr_raw, 56 + 2 * 16)
+                saved_gr1_front = m.read_u32(swap_ctx_addr + 200)
+                saved_gr1_back = m.read_u32(swap_ctx_addr + 204)
+                self.assertEqual(
+                    band_addr, saved_gr1_back + PANEL_BAND_OFFSET,
+                    "The GR1 band must include the panel rows y=146..214 on every lean page.",
+                )
+                self.assertEqual(band_size, SCOPE_BAND_EXT_BYTES,
+                                 "The GR1 band must include the panel rows y=146..214 on every lean page.")
+                self.assertEqual(band_offset, SWAP_DATA_OFFSET + B1_SIZE + B0_SIZE)
+                scope_saved_band = m.vfs["SWAP.BIN"][band_offset:band_offset + band_size]
+                source = p_fb1 if saved_gr1_front == FB1_ADDR else p_fb4 if saved_gr1_front == FB4_ADDR else None
+                self.assertIsNotNone(source, f"Unexpected saved GR1 front {saved_gr1_front:#x}.")
+                self.assertEqual(scope_saved_band,
+                                 source[PANEL_BAND_OFFSET:PANEL_BAND_OFFSET + SCOPE_BAND_EXT_BYTES])
+                self.assertEqual(band_crc, zlib.crc32(scope_saved_band) & 0xFFFFFFFF)
+            panel_saved_band = scope_saved_band[:PANEL_BAND_BYTES]
+            self.assertEqual(panel_saved_band,
+                             source[PANEL_BAND_OFFSET:PANEL_BAND_OFFSET + PANEL_BAND_BYTES],
+                             "The 146..214 panel rows must be present in every lean GR1 history band.")
+            self.assertLessEqual(SCOPE_BAND_EXT_BYTES, FB_BYTES,
+                                 "The extended GR1 band must fit the unchanged region 2 framebuffer slot.")
+            self.assertEqual(region_mask & SWAP_REGION_SCOPE_BAND, SWAP_REGION_SCOPE_BAND)
         saved_bytes = b"".join(
             m.vfs["SWAP.BIN"][offset:offset + size]
             for i, (offset, size) in enumerate(swap_file_ranges)
-            if region_mask & (1 << i)
+            if (region_mask & (1 << i)) or
+               (i == 2 and region_mask & SWAP_REGION_SCOPE_BAND) or
+               (i == 3 and region_mask & SWAP_REGION_FB2_GRID_BAND)
         )
         self.assertEqual(data_crc, zlib.crc32(saved_bytes) & 0xFFFFFFFF)
+
+        if compatibility_case in ("scope-legacy-header", "scope-legacy-header-303"):
+            # Re-encode a valid W11b/W11c record with its original GR1 band length.
+            # Keep the W11c FB2 extension only for the legacy 0x303 header.
+            legacy_swap = bytearray(m.vfs["SWAP.BIN"])
+            legacy_header = bytearray(legacy_swap[:192])
+            region2 = 56 + 2 * 16
+            legacy_offset = SCOPE_BAND_OFFSET - PANEL_BAND_OFFSET
+            legacy_band = scope_saved_band[legacy_offset:legacy_offset + SCOPE_BAND_BYTES]
+            legacy_swap[band_offset:band_offset + SCOPE_BAND_BYTES] = legacy_band
+            struct.pack_into("<II", legacy_header, region2,
+                             saved_gr1_back + SCOPE_BAND_OFFSET, SCOPE_BAND_BYTES)
+            struct.pack_into("<I", legacy_header, region2 + 12,
+                             zlib.crc32(legacy_band) & 0xFFFFFFFF)
+            legacy_entry_id = struct.unpack_from("<I", legacy_header, 48)[0]
+            legacy_mask = ((legacy_entry_id >> SWAP_HEADER_MASK_SHIFT) & SWAP_REGION_MASK_VALID)
+            if compatibility_case == "scope-legacy-header":
+                legacy_mask &= ~SWAP_REGION_FB2_GRID_BAND
+                struct.pack_into("<II", legacy_header, 56 + 3 * 16,
+                                 m.read_u32(swap_ctx_addr + 208), FB_BYTES)
+                struct.pack_into("<I", legacy_header, 56 + 3 * 16 + 12, 0)
+                struct.pack_into("<II", legacy_header, 56 + 4 * 16, FB2_ADDR, FB_BYTES)
+                struct.pack_into("<I", legacy_header, 56 + 4 * 16 + 12, 0)
+            legacy_entry_id = ((legacy_entry_id & ~(SWAP_REGION_MASK_VALID << SWAP_HEADER_MASK_SHIFT)) |
+                               (legacy_mask << SWAP_HEADER_MASK_SHIFT))
+            struct.pack_into("<I", legacy_header, 48, legacy_entry_id)
+            legacy_saved = b"".join(
+                legacy_swap[offset:offset + (
+                    SCOPE_BAND_BYTES if i == 2 or
+                    (i == 3 and legacy_mask & SWAP_REGION_FB2_GRID_BAND) else size)]
+                for i, (offset, size) in enumerate(swap_file_ranges)
+                if (legacy_mask & (1 << i)) or
+                   (i == 2 and legacy_mask & SWAP_REGION_SCOPE_BAND) or
+                   (i == 3 and legacy_mask & SWAP_REGION_FB2_GRID_BAND)
+            )
+            struct.pack_into("<I", legacy_header, 184, zlib.crc32(legacy_saved) & 0xFFFFFFFF)
+            struct.pack_into("<I", legacy_header, 188, zlib.crc32(legacy_header[:188]) & 0xFFFFFFFF)
+            legacy_swap[:192] = legacy_header
+            m.vfs["SWAP.BIN"] = legacy_swap
 
         swap_writes = [event for event in m.io_events if event[0] == "write" and event[1] == "SWAP.BIN"]
         if lean_mode:
@@ -3621,12 +3809,17 @@ class FSXR9FullTests(unittest.TestCase):
         h_ret = m.mu.hook_add(UC_HOOK_CODE, lambda uc, _a, _s, _d: uc.emu_stop(),
                               begin=0x60443AEC, end=0x60443AEC)
         m.delay_count = 0
+        # Full compatibility fallback renders the same EXIT sequence while
+        # carrying five saved framebuffers; let its asynchronous I/O pacing finish.
         m.max_delays = 100
         m._ret(0)
         pc = m.mu.reg_read(UC_ARM_REG_PC) | (1 if (m.mu.reg_read(UC_ARM_REG_CPSR) & 0x20) else 0)
         m.mu.emu_start(pc, SENTINEL_RET, count=3_000_000_000)
         m.mu.hook_del(h_ret)
 
+        if expect_scope_band or expect_panel_band:
+            self.assertEqual(scope_restore_order, [],
+                             "Framebuffer history must not be restored before the first completed stock frame.")
         self.assertFalse(m.shutdown_called,
                          f"SWAP restore fallback diagnostics={fallback_state}")
         if lean_mode:
@@ -3650,7 +3843,18 @@ class FSXR9FullTests(unittest.TestCase):
         self.assertTrue(injected_restore_touch, "No touch was injected during the EXIT animation.")
         self.assertGreaterEqual(sum(path.endswith("EXIT.ftx1off") for path, _mode in m.open_modes), 1,
                                 f"EXIT animation did not play. opens={m.open_modes[-8:]}")
-        self.assertEqual(m.root_original_calls, 1)
+        self.assertEqual(
+            m.root_original_calls, 1,
+            f"SWAP return did not reach the original root; mode={(entry_timing[0] if entry_timing else 'unknown')}; "
+            f"PC={m.mu.reg_read(UC_ARM_REG_PC):#x}; fallback={fallback_state}; "
+            f"delay_count={m.delay_count}; delay_ticks={m.delay_ticks_total}; "
+            f"anim_io_mode={m.read_u32(swap_ctx_addr + 248)}; "
+            f"async_region={m.read_u32(swap_ctx_addr + 252)}; "
+            f"async_offset={m.read_u32(swap_ctx_addr + 256)}; "
+            f"anim_io_error={m.read_u32(swap_ctx_addr + 260)}; "
+            f"reads={m.fread_calls[-8:]}; log={m.vfs.get('FSX.LOG', b'')[-1024:]!r}; "
+            f"opens={m.open_modes[-10:]}",
+        )
         self.assertEqual(m.mu.reg_read(UC_ARM_REG_PC), 0x60443AEC)
         if lean_mode:
             self.assertEqual(
@@ -3658,7 +3862,6 @@ class FSXR9FullTests(unittest.TestCase):
                 [("disable", 3, 0), ("disable", 4, 0), ("disable", 5, 0)],
                 "Lean mode must close all radio layers before returning.",
             )
-
         # Verify SP during B1 restore is inside the dedicated map-defined stack.
         b1_reads = [(pos, tot, sp) for _fd, pos, tot, sp, file_key in m.fread_calls
                     if file_key == "SWAP.BIN"
@@ -3670,7 +3873,8 @@ class FSXR9FullTests(unittest.TestCase):
                             f"fsx_restore_stack [{restore_stack_start:#x}, {restore_stack_end:#x}]")
 
         # Verify byte-exact restoration of all 8 SWAP regions, shadows, FLM2, and CPU context.
-        self.assertEqual(bytes(m.mu.mem_read(B0_START, B0_SIZE)), p_b0)
+        self.assertEqual(bytes(m.mu.mem_read(B0_START, B0_SIZE)), p_b0,
+                         "One-byte SWAP corruption must be detected by exact B0 restoration.")
         self.assertEqual(bytes(m.mu.mem_read(B1_START, B1_SIZE)), p_b1)
         if lean_mode:
             for addr in (FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR):
@@ -3718,10 +3922,113 @@ class FSXR9FullTests(unittest.TestCase):
         m.pmccntr_virtual_cycles = (m.pmccntr_virtual_cycles + 40 * 5879) & 0xFFFFFFFF
         m.mu.reg_write(UC_ARM_REG_SP, root_sp)
         m.mu.reg_write(UC_ARM_REG_CPSR, 0x1F)
+        frame_completed = True
+        if compatibility_case == "scope-fault-front":
+            m.write_u32(GR1_SHADOW_PTR, FB2_ADDR)
+        elif compatibility_case in ("scope-fault-read", "scope-fault-crc"):
+            band_offset = m.read_u32(swap_ctx_addr + 56 + 2 * 16 + 8)
+            if compatibility_case == "scope-fault-read":
+                m.fail_fread_at = ("SWAP.BIN", band_offset)
+            else:
+                swap_fp = m.read_u32(swap_ctx_addr + 192)
+                self.assertIn(swap_fp, m.open_files,
+                              "The deferred scope restore must retain its SWAP handle until the band read.")
+                swap_entry = m.open_files[swap_fp]
+                self.assertEqual(swap_entry[1].upper(), "SWAP.BIN")
+                swap_entry[2][band_offset] ^= 0x01
         m.mu.emu_start(ROOT_SLEEP_RETURN, SENTINEL_RET, count=3_000_000_000)
         m.mu.hook_del(h_frame_return)
+        if compatibility_case in ("scope-fault-front", "scope-fault-read", "scope-fault-crc"):
+            self.assertFalse(m.shutdown_called,
+                             "A failed scope history writeback must never reboot the radio.")
         self.assertEqual(m.mu.reg_read(UC_ARM_REG_PC), STOCK_ROOT_SLEEP_TARGET,
                          "The stock root must finish one frame before the VDC layers reopen.")
+        if compatibility_case in ("scope-fault-front", "scope-fault-read", "scope-fault-crc"):
+            expected_reason = "GR1 front/read/CRC fail"
+            self.assertEqual(m.read_u32(swap_ctx_addr + 192), 0,
+                             "Failed scope restore must clear the SWAP file pointer.")
+            self.assertFalse(any(entry[1].upper() == "SWAP.BIN" for entry in m.open_files.values()),
+                             "Failed scope restore must close its SWAP file handle.")
+            self.assertEqual(
+                m.vdc_layer_calls[frame_layer_start:frame_layer_start + 3],
+                [("enable", 3, 2), ("enable", 4, 3), ("enable", 5, 3)],
+                "A failed scope restore must reopen all radio layers.",
+            )
+            self.assertEqual(scope_restore_order, [True],
+                             "Failure handling must run after the completed stock frame.")
+            log = m.vfs.get("FSX.LOG", b"").decode("utf-8", errors="replace")
+            self.assertIn("W_SWAP_BAND", log)
+            self.assertIn(expected_reason, log)
+            if compatibility_case == "scope-fault-front":
+                self.assertEqual(m.read_u32(GR1_SHADOW_PTR), FB2_ADDR)
+            elif compatibility_case == "scope-fault-read":
+                self.assertEqual(m.fread_failures, 1,
+                                 "The read-failure case must fail the deferred band read.")
+            else:
+                self.assertTrue(any(row[1] == band_offset and row[4].upper() == "SWAP.BIN"
+                                    for row in m.fread_calls),
+                                "The CRC case must read the corrupted band bytes.")
+            self.assertEqual(bytes(m.mu.mem_read(COLD_REGION_START,
+                                                 COLD_REGION_END - COLD_REGION_START)),
+                             b"\xFF" * (COLD_REGION_END - COLD_REGION_START),
+                             "Failed scope restore must continue through cold-code cleanup.")
+            return
+        def cache_clean_covers(address: int, size: int) -> bool:
+            return any(start <= address and start + length >= address + size
+                       for start, length in m.dcache_clean_calls)
+
+        if expect_scope_band:
+            self.assertEqual(scope_restore_order, [True],
+                             "FB2 and GR1 history must restore after the first completed stock frame.")
+            if expect_fb2_grid_band:
+                self.assertEqual(bytes(m.mu.mem_read(FB2_ADDR + SCOPE_BAND_OFFSET,
+                                                     SCOPE_BAND_BYTES)),
+                                 fb2_saved_band,
+                                 "The FB2 grid band must be restored after the first stock frame.")
+                self.assertTrue(cache_clean_covers(FB2_ADDR + SCOPE_BAND_OFFSET, SCOPE_BAND_BYTES),
+                                "CACHE_CLEAN_DCACHE must cover the FB2 grid writeback range.")
+        if expect_panel_restore:
+            if not expect_scope_band:
+                self.assertEqual(scope_restore_order, [True],
+                                 "Plain-lean framebuffer rows must restore after the first stock frame.")
+            self.assertIsNotNone(scope_saved_band)
+            self.assertIsNotNone(panel_saved_band)
+            for addr in (FB1_ADDR, FB4_ADDR):
+                self.assertEqual(bytes(m.mu.mem_read(addr + PANEL_BAND_OFFSET,
+                                                     SCOPE_BAND_EXT_BYTES)),
+                                 scope_saved_band,
+                                 f"The extended GR1 band must restore to both buffers ({addr:#x}).")
+                self.assertEqual(bytes(m.mu.mem_read(addr, PANEL_BAND_OFFSET)),
+                                 b"\x00" * PANEL_BAND_OFFSET,
+                                 "The extended band must not restore pixels above y=146.")
+                band_end = PANEL_BAND_OFFSET + SCOPE_BAND_EXT_BYTES
+                self.assertEqual(bytes(m.mu.mem_read(addr + band_end, FB_BYTES - band_end)),
+                                 b"\x00" * (FB_BYTES - band_end),
+                                 "The extended band must not restore pixels below y=420.")
+            live_front = m.read_u32(GR1_SHADOW_PTR)
+            self.assertIn(live_front, (FB1_ADDR, FB4_ADDR))
+            live_back = FB4_ADDR if live_front == FB1_ADDR else FB1_ADDR
+            self.assertTrue(cache_clean_covers(live_front + PANEL_BAND_OFFSET,
+                                               SCOPE_BAND_EXT_BYTES),
+                            "CACHE_CLEAN_DCACHE must cover the GR1 front extended-band writeback.")
+            self.assertTrue(cache_clean_covers(live_back + PANEL_BAND_OFFSET,
+                                               SCOPE_BAND_EXT_BYTES),
+                            "CACHE_CLEAN_DCACHE must cover the GR1 back extended-band writeback.")
+        elif expect_scope_band:
+            legacy_offset = SCOPE_BAND_OFFSET - PANEL_BAND_OFFSET
+            legacy_band = scope_saved_band[legacy_offset:legacy_offset + SCOPE_BAND_BYTES]
+            for addr in (FB1_ADDR, FB4_ADDR):
+                self.assertEqual(bytes(m.mu.mem_read(addr + SCOPE_BAND_OFFSET, SCOPE_BAND_BYTES)),
+                                 legacy_band,
+                                 f"The legacy GR1 scope band must restore to both buffers ({addr:#x}).")
+                self.assertEqual(bytes(m.mu.mem_read(addr, SCOPE_BAND_OFFSET)),
+                                 b"\x00" * SCOPE_BAND_OFFSET)
+            live_front = m.read_u32(GR1_SHADOW_PTR)
+            live_back = FB4_ADDR if live_front == FB1_ADDR else FB1_ADDR
+            self.assertTrue(cache_clean_covers(live_front + SCOPE_BAND_OFFSET, SCOPE_BAND_BYTES),
+                            "CACHE_CLEAN_DCACHE must cover the legacy GR1 front scope writeback.")
+            self.assertTrue(cache_clean_covers(live_back + SCOPE_BAND_OFFSET, SCOPE_BAND_BYTES),
+                            "CACHE_CLEAN_DCACHE must cover the legacy GR1 back scope writeback.")
         if lean_mode:
             self.assertEqual(
                 m.vdc_layer_calls[frame_layer_start:frame_layer_start + 3],
@@ -3755,15 +4062,30 @@ class FSXR9FullTests(unittest.TestCase):
         self.assertGreater(timing_value("swap_restore_ms"), 0)
         self.assertGreater(timing_value("sd_read_ms"), 0)
         self.assertGreater(timing_value("sd_write_ms"), 0)
-        self.assertEqual(timing_value("exit_redraw_ms"), 40,
-                         "The simulated first stock frame must contribute 40 ms to redraw timing.")
+        if expect_scope_band:
+            expected_band_ms = (170 if expect_panel_restore else 152) if expect_fb2_grid_band else 96
+            self.assertEqual(timing_value("exit_redraw_ms"), expected_band_ms,
+                             "The stock frame and deferred GR1/FB2 history restore must be timed.")
+        else:
+            expected_plain_redraw_ms = 114 if expect_panel_restore else 40
+            self.assertEqual(timing_value("exit_redraw_ms"), expected_plain_redraw_ms,
+                             "The plain lean stock frame and panel-band restore must be timed.")
         swap_ctx = m.syms["swap_ctx"]
         swap_read_bytes = m.read_u32(swap_ctx + 292)
         swap_write_bytes = m.read_u32(swap_ctx + 296)
-        expected_data_bytes = B1_SIZE + B0_SIZE if lean_mode else SWAP_TOTAL_DATA
-        self.assertEqual(swap_read_bytes, expected_data_bytes + 192,
+        expected_gr1_read_bytes = (SCOPE_BAND_EXT_BYTES if expect_panel_restore else
+                                   SCOPE_BAND_BYTES if expect_scope_band else 0)
+        expected_fb2_read_bytes = SCOPE_BAND_BYTES if expect_fb2_grid_band else 0
+        expected_read_data_bytes = (B1_SIZE + B0_SIZE + expected_gr1_read_bytes +
+                                    expected_fb2_read_bytes if lean_mode else SWAP_TOTAL_DATA)
+        expected_gr1_write_bytes = (SCOPE_BAND_EXT_BYTES if expect_panel_band else
+                                    SCOPE_BAND_BYTES if expect_scope_band else 0)
+        expected_fb2_write_bytes = SCOPE_BAND_BYTES if expect_scope_band else 0
+        expected_write_data_bytes = (B1_SIZE + B0_SIZE + expected_gr1_write_bytes +
+                                     expected_fb2_write_bytes if lean_mode else SWAP_TOTAL_DATA)
+        self.assertEqual(swap_read_bytes, expected_read_data_bytes + 192,
                          "SWAP read bytes must equal the selected saved regions plus one header.")
-        self.assertEqual(swap_write_bytes, expected_data_bytes + (384 if lean_mode else 388),
+        self.assertEqual(swap_write_bytes, expected_write_data_bytes + (384 if lean_mode else 388),
                          "SWAP write bytes must include selected data and the exact invalid/final headers.")
         self.assertEqual(timing_value("read_bytes"), swap_read_bytes)
         self.assertEqual(timing_value("write_bytes"), swap_write_bytes)
@@ -3771,10 +4093,19 @@ class FSXR9FullTests(unittest.TestCase):
             data_seek_offsets = [off for key, off, whence, _old, _new in m.fseek_calls
                                  if key == "SWAP.BIN" and whence == 0 and
                                  SWAP_DATA_OFFSET <= off < SWAP_DATA_OFFSET + SWAP_TOTAL_DATA]
-            self.assertEqual(sorted(data_seek_offsets), sorted((
+            expected_seek_offsets = [
                 SWAP_DATA_OFFSET, SWAP_DATA_OFFSET, SWAP_DATA_OFFSET + 0x57000,
                 SWAP_DATA_OFFSET + B1_SIZE, SWAP_DATA_OFFSET + B1_SIZE,
-            )), "Lean save/restore must seek once per sequential region pass, not once per chunk.")
+            ]
+            if expect_scope_band or expect_panel_band:
+                expected_seek_offsets.extend((SWAP_DATA_OFFSET + B1_SIZE + B0_SIZE,) * 2)
+            if expect_scope_band:
+                grid_seek = SWAP_DATA_OFFSET + B1_SIZE + B0_SIZE + FB_BYTES
+                expected_seek_offsets.append(grid_seek)
+                if expect_fb2_grid_band:
+                    expected_seek_offsets.append(grid_seek)
+            self.assertEqual(sorted(data_seek_offsets), sorted(expected_seek_offsets),
+                             "Lean save/restore must seek once per selected region pass, not once per chunk.")
         else:
             for idx in (2, 3, 4, 6):
                 region_offset, region_size = swap_file_ranges[idx]
@@ -4018,9 +4349,10 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertEqual(platform_return.get("tail_crc_after_app"), cold_ext_crc,
                          "The app must not change the cold extension before SWAP restore begins.")
         entry_id = struct.unpack_from("<I", app_machine.vfs["SWAP.BIN"], 48)[0]
-        mask = (entry_id >> SWAP_HEADER_MASK_SHIFT) & 0xFF
-        self.assertEqual((bool(entry_id & SWAP_HEADER_MODE_LEAN), mask), (True, 0x03),
-                         "This exit exercise must use lean SWAP with B1+B0 only.")
+        mask = (entry_id >> SWAP_HEADER_MASK_SHIFT) & SWAP_REGION_MASK_VALID
+        self.assertEqual((bool(entry_id & SWAP_HEADER_MODE_LEAN), mask),
+                         (True, 0x03 | SWAP_REGION_SCOPE_BAND),
+                         "This lean exit must save B1, B0, and the extended GR1 band only.")
         self.assertEqual(bytes(app_machine.mu.mem_read(A_TAIL_START, cold_ext_size)), cold_ext,
                          "Cold extension bytes must remain intact after app lease/pool exhaustion.")
         self.assertEqual(zlib.crc32(bytes(app_machine.mu.mem_read(A_TAIL_START, cold_ext_size))) & 0xFFFFFFFF,
@@ -4035,7 +4367,17 @@ int app_main(const fsx_v3_ctx *k) {
             f"log={app_machine.vfs.get('FSX.LOG', b'')[-512:]!r}")
         self.assertEqual(app_machine.root_original_calls, 1,
                          "The platform must complete SWAP restore and return to the stock root.")
-        self.assertEqual(app_machine.open_files_without_system_font(), {})
+        redraw_ctx = app_machine.syms["swap_ctx"]
+        self.assertEqual(app_machine.read_u32(redraw_ctx + 328), 1,
+                         "The deferred GR1 band must remain pending until the first stock frame.")
+        open_files = app_machine.open_files_without_system_font()
+        self.assertEqual({app_machine.file_key_by_fd.get(fd) for fd in open_files}, {"SWAP.BIN"},
+                         "Only the deferred SWAP handle may remain open before the stock redraw.")
+        app_machine.call_thumb(app_machine.syms["fsx_root_redraw_progress"], count=3_000_000_000)
+        self.assertEqual(app_machine.read_u32(redraw_ctx + 328), 0,
+                         "The first stock frame must complete deferred GR1 band restoration.")
+        self.assertEqual(app_machine.open_files_without_system_font(), {},
+                         "Deferred SWAP must close after the stock frame restores the panel band.")
         cache_fetch_regions = {row["region"] for row in app_machine.cache_exec_fetches}
         self.assertEqual(
             cache_fetch_regions,
@@ -6821,14 +7163,19 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertEqual((magic, version, region_count), (0x50575346, 2, 8))
         saved_regions = []
         entry_id = struct.unpack_from("<I", swap, 48)[0]
-        region_mask = ((entry_id >> SWAP_HEADER_MASK_SHIFT) & 0xFF
+        region_mask = ((entry_id >> SWAP_HEADER_MASK_SHIFT) & SWAP_REGION_MASK_VALID
                        if entry_id & SWAP_HEADER_FLAGS_VALID else 0xFF)
+        expect_scope_band = bool(region_mask & SWAP_REGION_SCOPE_BAND)
+        expect_fb2_grid_band = bool(region_mask & SWAP_REGION_FB2_GRID_BAND)
+        swap_ctx_addr = m.syms["swap_ctx"]
         cold_ext_size = m.read_u32(m.syms["cold_expected_ext_size"])
         for i in range(region_count):
-            if (region_mask & (1 << i)) == 0:
+            if ((region_mask & (1 << i)) == 0 and
+                    not (i == 2 and region_mask & SWAP_REGION_SCOPE_BAND) and
+                    not (i == 3 and region_mask & SWAP_REGION_FB2_GRID_BAND)):
                 continue
             addr, size, offset, _crc = struct.unpack_from("<4I", swap, 56 + i * 16)
-            saved_regions.append((addr, size, swap[offset:offset + size]))
+            saved_regions.append((i, addr, size, swap[offset:offset + size]))
             if addr == B1_START:
                 continue
             if addr == A_TAIL_START:
@@ -6836,6 +7183,12 @@ int app_main(const fsx_v3_ctx *k) {
                 # remainder is still dirtied and must be restored in full mode.
                 self.assertLess(cold_ext_size, size)
                 m.mu.mem_write(addr + cold_ext_size, bytes((0xA5,)) * (size - cold_ext_size))
+            elif expect_scope_band and i == 2:
+                saved_gr1_front = m.read_u32(swap_ctx_addr + 200)
+                m.mu.mem_write(saved_gr1_front + SCOPE_BAND_OFFSET,
+                               bytes((0xA5,)) * SCOPE_BAND_BYTES)
+            elif expect_fb2_grid_band and i == 3:
+                m.mu.mem_write(addr, bytes((0xA5,)) * size)
             else:
                 m.mu.mem_write(addr, bytes((0xA5,)) * size)
         m.write_u32(GR1_SHADOW_PTR, FB4_ADDR)
@@ -6852,11 +7205,14 @@ int app_main(const fsx_v3_ctx *k) {
 
         def verify_restored_regions(uc, _address, _size, _ud) -> None:
             restore_state["complete"] = True
-            for addr, size, expected in saved_regions:
+            for idx, addr, size, expected in saved_regions:
                 # B1 是 FSX 自身工作区，在 swap_finish_restore_on_temp 内部才恢复，
                 # 返回 root 时再比对（见下方 b1_after_return）。
                 if addr == B1_START:
                     continue
+                if ((expect_scope_band and idx == 2) or
+                        (expect_fb2_grid_band and idx == 3)):
+                    continue  # Scope bands are deferred until the first stock frame completes.
                 if bytes(uc.mem_read(addr, size)) != expected:
                     restore_mismatches.append(addr)
 
@@ -6897,15 +7253,31 @@ int app_main(const fsx_v3_ctx *k) {
                          "Touch interrupted an EXIT animation cycle before its final frame.")
         self.assertTrue(restore_state["complete"], "SWAP did not reach its final restore phase.")
         self.assertEqual(restore_mismatches, [], "A SWAP region was not restored byte-for-byte.")
-        b1_after_return = [addr for addr, size, expected in saved_regions
+        b1_after_return = [addr for idx, addr, size, expected in saved_regions
                            if addr == B1_START and bytes(m.mu.mem_read(addr, size)) != expected]
         self.assertEqual(b1_after_return, [], "B1 was not restored byte-for-byte at root return.")
+        saved_scope = {idx: data for idx, _addr, _size, data in saved_regions}
+        if expect_scope_band:
+            for addr in (m.read_u32(swap_ctx_addr + 200), m.read_u32(swap_ctx_addr + 204)):
+                self.assertEqual(
+                    bytes(m.mu.mem_read(addr + SCOPE_BAND_OFFSET, SCOPE_BAND_BYTES)),
+                    saved_scope[2],
+                    "GR1 scope history must be restored to both framebuffers after the first stock frame.",
+                )
+        if expect_fb2_grid_band:
+            self.assertEqual(
+                bytes(m.mu.mem_read(FB2_ADDR + SCOPE_BAND_OFFSET, SCOPE_BAND_BYTES)),
+                saved_scope[3],
+                "FB2 spectrum grid must be restored after the first stock frame.",
+            )
         self.assertFalse(m.shutdown_called, "Valid SWAP state must return to the stock root.")
         self.assertEqual(m.root_original_calls, 1)
         self.assertEqual(bytes(m.mu.mem_read(B2_START, 256)), b2_probe_before,
                          "B2 waterfall history must remain untouched by lean/full SWAP.")
         if entry_id & SWAP_HEADER_MODE_LEAN:
-            for addr in (FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR):
+            transient_buffers = ((FB0_ADDR, FB3_ADDR) if expect_scope_band else
+                                 (FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR, FB4_ADDR))
+            for addr in transient_buffers:
                 self.assertEqual(bytes(m.mu.mem_read(addr, FB_BYTES)), b"\x00" * FB_BYTES,
                                  f"Lean restore must clear transient framebuffer {addr:#x}.")
         self.assertEqual(m.read_u32(GR1_SHADOW_PTR), FB1_ADDR)

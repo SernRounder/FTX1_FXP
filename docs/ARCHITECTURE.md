@@ -1,8 +1,8 @@
-# FSX v3.1.3 架构说明
+# FSX v3.1.5 架构说明
 
 ## 版本与证据级别
 
-本文按 FSX v3.1.3（`FSX_V3_PLATFORM_VERSION = 0x00030103`）源码说明 DISPLAY 侧平台架构与第三方应用接口。应用 ABI 与模块 ABI 均为 `0x0301`，所有子表采用就地修订布局并在末尾预留 `reserved[]` 槽位（`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`）。[证据：`apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_PLATFORM_VERSION`、`fsx_v3_ctx`、静态 ABI 断言；A]
+本文按 FSX v3.1.5（`FSX_V3_PLATFORM_VERSION = 0x00030105`）源码说明 DISPLAY 侧平台架构与第三方应用接口。应用 ABI 与模块 ABI 均为 `0x0301`，所有子表采用就地修订布局并在末尾预留 `reserved[]` 槽位（`offsetof(fsx_v3_ctx, sys) == 556`、`offsetof(fsx_v3_ctx, scope) == 784`）。[证据：`apps/fsx_v3_api.h:FSX_V3_ABI_VERSION/FSX_V3_API_VERSION/FSX_V3_PLATFORM_VERSION`、`fsx_v3_ctx`、静态 ABI 断言；A]
 
 `[A]` 表示直接由源码、头文件或构建清单确认；`[B]` 表示离线仿真验证结果；`[I]` 表示按源码推算或仍需实机验证的解释。本文不把模拟结果当作实机测量。[证据：`impl/TEST_TIERS.md`；B]
 
@@ -54,12 +54,12 @@ DISPLAY 构建清单登记 **23 处**写入/挂接位置，涵盖：
 3. 启动应用前，运行时使 FB1 二级图标缓存全部失效，再校验容器/CRC、将代码复制到 B0、清零 BSS 并调用 `app_main()`。通过 `rtos.task_create()` 创建的 NORTi 子任务可安全使用完整 VFPv3-D32/NEON 上下文。[证据：`impl/fsx_shell.c:launch_v3_plugin_with_anim`、`icon_secondary_invalidate`；`impl/fsx_v3_task.S`；`impl/fsx_v3_module.c:fsx_v3_module_entry`；A]
 4. 应用退出时，模块先主动置位唤醒所有等待信号量/事件标志的阻塞任务（`release_all_sync_waiters()`），再对未结束任务执行协同停止与最长 5 s join 屏障；随后清理同步对象、停止受控发射/频谱/CW/SWR、复位 `back_mode` 与 `key_passthrough`、双重挂起 `UI/FONT.FXF` 句柄（`fsx_v3_font_suspend_file_locked()` / `suspend_file()`）、关闭遗留文件/目录句柄、释放内存租约，并在回到桌面之前通过 `desktop_recover_resources()` 校验恢复系统字库与同步补齐当前页主缓存图标。[证据：`impl/fsx_v3_module.c:release_all_sync_waiters`、`cleanup_all_sync_objects`、`fsx_v3_module_entry`；`impl/fsx_shell.c:launch_v3_plugin_with_anim`、`finish_plugin_exit_prepare`、`desktop_recover_resources`；A]
 5. BACK 处理：未切至 `FSX_V3_BACK_MODE_KEY` 时短按 BACK 触发 200 tick（2.0 s）退出宽限；`KEY` 模式下短按 `KEY_BACK` 投递给应用按键环；无论何种模式，长按 BACK 始终由平台保留，健康应用（心跳在走）经宽限强制回到桌面不重启，硬卡死（心跳停滞）经紧急停发后进入原厂重启兜底。收到 BACK 时仅停止受控 TX/CW/SWR，不关闭 RX 音频环。[证据：`impl/fsx.c:fsx_key_event`、`fsx_tx_stop_for_back`；A]
-6. SWAP 文件大小、192 B 头和 8 项区域表保持不变。`entry_id` 保留位记录模式和保存掩码；lean 只保存完整 B1、B0，省略 FB0–FB4 与 A-tail，历史无标志头和 full 模式仍保存全部区域。保存时按区域生成 CRC 并用 `crc32_combine` 合成总 CRC；恢复按区域校验，交还原厂前再校验 B0/B1，任一区域错误都进入原厂关机/重启兜底。[证据：`impl/fsx.c:swap_setup_region_layout`、`swap_header_regions_crc`、`swap_read_region_range`、`swap_finish_restore_on_temp`；A]
-7. lean 返回时先关 VDC 图层、清零五个帧缓冲并使原厂页面状态失效；原厂根循环完成首帧后，TID 64 休眠返回钩子重新打开图层。入口签名或屏幕状态不兼容时本次选 full；重绘超时也会重新开层并记录超时。进入和退出的结构化时序行都在 SWAP I/O 安全点写入 `FSX.LOG`。[证据：`impl/fsx.c:swap_lean_runtime_ok`、`swap_finish_restore_on_temp`、`fsx_root_redraw_progress`、`append_swap_timing`；A]
+6. SWAP 文件大小、192 B 头、8 项区域表与所有文件偏移保持不变。`entry_id` 保留位记录模式和保存掩码：频谱/瀑布页使用 `lean+scope-band`（`0x303`，lean `0x03` + GR1 行带 `0x100` + FB2 网格带 `0x200`），在 B1、B0 外分别保存 GR1 与 FB2 的 y=215..420 共 206 行（每段 329,600 B）；GR1 行带使用 region 2 文件槽，FB2 静态网格行带使用 region 3 文件槽。历史 W11b `0x103` 头仍有效并只恢复 GR1 行带；普通页使用纯 lean（`0x03`），历史无标志头、签名不兼容和 full 模式仍保存全部区域。保存时按区域生成 CRC 并用 `crc32_combine` 合成总 CRC；恢复按区域校验，交还原厂前再校验 B0/B1。[证据：`impl/fsx.c:swap_setup_region_layout`、`swap_header_regions_crc`、`swap_read_region_range`、`swap_finish_restore_on_temp`；A]
+7. lean 返回时先关 VDC 图层、清零五个帧缓冲并使原厂页面状态失效；原厂根循环完成首帧后，TID 64 休眠返回钩子恢复行带到两个 GR1 缓冲，再重新打开图层。GR1 前景不是 FB1/FB4、行带 seek/read 失败或 CRC 不符时，平台关闭并清零 SWAP 句柄、记录 `W_SWAP_BAND`，丢弃历史行带并继续恢复图层和退出清理，不重启电台；其他不可恢复的 SWAP 校验错误仍走原厂重启兜底。入口签名或屏幕状态不兼容时本次选 full；重绘超时也会重新开层并记录超时。进入和退出的结构化时序行都在 SWAP I/O 安全点写入 `FSX.LOG`。[证据：`impl/fsx.c:swap_lean_runtime_ok`、`swap_finish_restore_on_temp`、`swap_restore_scope_band_after_frame`、`fsx_root_redraw_progress`、`append_swap_timing`；A]
 
 ## 内存布局
 
-以下是 v3.1.3 静态布局；实际可用空间会随图层和资源占用变化，应用应在运行时调用 `mem.regions()` / `mem.lease()` 查询。[证据：`impl/fsx.c:api_mem_regions`；`impl/fsx_v3_module.c:api_mem_lease`；A]
+以下是 v3.1.5 静态布局；实际可用空间会随图层和资源占用变化，应用应在运行时调用 `mem.regions()` / `mem.lease()` 查询。[证据：`impl/fsx.c:api_mem_regions`；`impl/fsx_v3_module.c:api_mem_lease`；A]
 
 | 区域 | 地址 / 大小 | 用途与边界 |
 |---|---|---|
@@ -76,7 +76,7 @@ DISPLAY 构建清单登记 **23 处**写入/挂接位置，涵盖：
 
 `app_main()` 是同步前台入口；根任务使用 NORTi 优先级 6，API 创建的后台任务（最多 4 个槽位）使用优先级 4–8 且需提供租赁栈。FSX 系统 tick 为 100 Hz（10 ms/tick），不代表音频采样时钟或 UART 帧周期。[证据：`impl/fsx_v3_module.c:fsx_v3_module_entry`、`api_task_create`；`impl/fsx_shell_abi.h:PMCCNTR_TICK_HZ`；A]
 
-同步原语：v3.1.3 提供 4 个信号量槽位（按需调用 `cre_sem`/`del_sem`）与 4 个事件标志槽位（懒创建跨重载复用 `kernel_flg_ids[4]`），仅在 8 个对应 ROM 服务序言校验通过后启用 `FSX_V3_CAP_RTOS_SYNC`。[证据：`impl/fsx_v3_module.c:V3_MAX_SEMS/V3_MAX_FLGS/check_sync_rom_signatures`；`impl/fsx_v3_rom_signatures.json`；A]
+同步原语：v3.1.5 提供 4 个信号量槽位（按需调用 `cre_sem`/`del_sem`）与 4 个事件标志槽位（懒创建跨重载复用 `kernel_flg_ids[4]`），仅在 8 个对应 ROM 服务序言校验通过后启用 `FSX_V3_CAP_RTOS_SYNC`。[证据：`impl/fsx_v3_module.c:V3_MAX_SEMS/V3_MAX_FLGS/check_sync_rom_signatures`；`impl/fsx_v3_rom_signatures.json`；A]
 
 ## SD 卡目录与 2 并发文件配额
 

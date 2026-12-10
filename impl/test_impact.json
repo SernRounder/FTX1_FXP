@@ -23,7 +23,7 @@
     "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths",
     "test_batch1_regressions.Batch1RegressionTests.test_contract_V5_fsx_log_format_path_and_rotation",
     "test_batch1_regressions.Batch1RegressionTests.test_contract_V5_reproducible_build_identity",
-    "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v314",
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v315",
     "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_hard_hang_reboots",
     "test_v31_contract.V31ControlledTransmitTests.test_v31_e8_f8_protocol_uart_and_heartbeat",
     "test_v31_contract.V31ControlledTransmitTests.test_v31_fsm_all_states_faults_and_clear",
@@ -2174,7 +2174,7 @@
       "test-code",
       "v3-platform"
     ],
-    "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v314_platform": [
+    "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v315_platform": [
       "build-image",
       "cold-code",
       "swap",

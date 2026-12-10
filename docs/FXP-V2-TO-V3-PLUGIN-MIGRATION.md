@@ -2,7 +2,7 @@
 
 > **供 BD8DIN（SernRounder）或其 agent 使用。FSX 维护方不修改 FXP 插件；迁移由插件作者自行完成。**
 
-本文按上游 `src/fxp/plugins/` 和 `src/fxp/docs/FEATURES.md` 列出插件清单，并给出 FXP2 到 FXV3 的接口对应关系。当前 `v3.1.3`（ABI `0x0301`，兼容自 `v3.0.1` 起构建的包）已完成 **CW Skimmer**（`apps/cw_skimmer/`）与 **FT8 / FT4 / JS8**（`apps/ft8/`）迁移；FXP v2 的 `FXP2` 插件不会由 FSX v3 桌面加载。
+本文按上游 `src/fxp/plugins/` 和 `src/fxp/docs/FEATURES.md` 列出插件清单，并给出 FXP2 到 FXV3 的接口对应关系。当前 `v3.1.5`（ABI `0x0301`，兼容自 `v3.0.1` 起构建的包）已完成 **CW Skimmer**（`apps/cw_skimmer/`）与 **FT8 / FT4 / JS8**（`apps/ft8/`）迁移；FXP v2 的 `FXP2` 插件不会由 FSX v3 桌面加载。
 
 ## 插件清单
 
@@ -66,7 +66,7 @@ TMPDIR="$PWD/tmp" python3 sdk/tools/build_app.py path/to/plugin_entry.c \
 
 > **For BD8DIN (SernRounder) or his agent. FSX maintainers do not modify FXP plugins; the plugin author performs the migration.**
 
-This checklist follows the upstream `src/fxp/plugins/` tree and `src/fxp/docs/FEATURES.md`. FSX v3.1.3 (ABI `0x0301`, compatible with packages targeting `v3.0.1`+) includes migrated source ports for **CW Skimmer** (`apps/cw_skimmer/`) and **FT8 / FT4 / JS8** (`apps/ft8/`). FSX v3 does not load legacy FXP2 containers.
+This checklist follows the upstream `src/fxp/plugins/` tree and `src/fxp/docs/FEATURES.md`. FSX v3.1.5 (ABI `0x0301`, compatible with packages targeting `v3.0.1`+) includes migrated source ports for **CW Skimmer** (`apps/cw_skimmer/`) and **FT8 / FT4 / JS8** (`apps/ft8/`). FSX v3 does not load legacy FXP2 containers.
 
 ### Plugin inventory
 

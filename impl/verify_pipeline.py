@@ -171,6 +171,56 @@ def validate_release_sha256sums(release_dir: Path) -> dict[str, Any]:
             "sha256sums_sha256": hashlib.sha256(sums_path.read_bytes()).hexdigest()}
 
 
+def validate_build_release_sha256_locks(release_dir: Path,
+                                        build_release_path: Path) -> dict[str, Any]:
+    """Require the four strict build_release.py locks to match the published SFLs."""
+    import ast
+
+    release_dir = Path(release_dir)
+    build_release_path = Path(build_release_path)
+    mapping = {
+        "ZH_MAIN_RELEASE_SHA256": "zh/FTX-1/FTX-1_MAIN_V0113.SFL",
+        "ZH_DISPLAY_RELEASE_SHA256": "zh/FTX-1/FTX-1_DISPLAY_V0110.SFL",
+        "EN_MAIN_RELEASE_SHA256": "en/FTX-1/FTX-1_MAIN_V0113.SFL",
+        "EN_DISPLAY_RELEASE_SHA256": "en/FTX-1/FTX-1_DISPLAY_V0110.SFL",
+    }
+    if build_release_path.is_symlink() or not build_release_path.is_file():
+        raise ValueError(f"{build_release_path}: build_release.py is missing or is a symlink")
+    tree = ast.parse(build_release_path.read_text(encoding="utf-8"),
+                     filename=str(build_release_path))
+    locks: dict[str, str] = {}
+    for node in tree.body:
+        if not isinstance(node, ast.Assign) or len(node.targets) != 1:
+            continue
+        target = node.targets[0]
+        if not isinstance(target, ast.Name) or target.id not in mapping:
+            continue
+        try:
+            value = ast.literal_eval(node.value)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"{build_release_path}: invalid SHA-256 lock {target.id}") from exc
+        if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
+            raise ValueError(f"{build_release_path}: invalid SHA-256 lock {target.id}")
+        locks[target.id] = value
+
+    missing = sorted(set(mapping) - set(locks))
+    if missing:
+        raise ValueError(f"{build_release_path}: missing release SHA-256 locks {missing}")
+    checked: dict[str, str] = {}
+    for name, relative in mapping.items():
+        path = release_dir / relative
+        if path.is_symlink() or not path.is_file():
+            raise ValueError(f"{path}: release SFL is missing or is a symlink")
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        if locks[name] != actual:
+            raise ValueError(
+                f"{build_release_path}: SHA-256 lock mismatch for {relative}: "
+                f"{locks[name]} != {actual}")
+        checked[relative] = actual
+    return {"path": str(build_release_path), "release_dir": str(release_dir),
+            "checked_file_count": len(checked), "files": checked}
+
+
 def _prepare_copy(copy_root: Path) -> None:
     if copy_root.exists():
         for directory, names, filenames in os.walk(copy_root):
@@ -228,6 +278,11 @@ def _internal(action: str, copy_root: Path) -> int:
         result = {
             "merge_release": validate_release_sha256sums(ROOT / "release"),
             "release_root": validate_release_sha256sums(ROOT / "release-root" / "release"),
+            "merge_release_build_locks": validate_build_release_sha256_locks(
+                ROOT / "release", ROOT / "tools" / "build_release.py"),
+            "release_root_build_locks": validate_build_release_sha256_locks(
+                ROOT / "release-root" / "release",
+                ROOT / "release-root" / "tools" / "build_release.py"),
         }
         _atomic_json(ROOT / "tmp/pipeline/release-sums-check.json", result)
         print(json.dumps(result, ensure_ascii=False, indent=2))

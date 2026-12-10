@@ -15,6 +15,7 @@
 #define FSX_COLD   __attribute__((noinline, section(".second_code")))
 #define FSX_COLD_EXT __attribute__((noinline, section(".second_code_ext")))
 #define FSX_COLD_RODATA __attribute__((section(".second_rodata")))
+#define FSX_COLD_EXT_RODATA __attribute__((section(".second_rodata_ext")))
 #define FSX_DATA   __attribute__((used, section(".stub_data_ext")))
 #define FSX_RODATA
 #define CALL(type, address) ((type)(uintptr_t)(address))
@@ -79,6 +80,14 @@ volatile uint32_t cold_expected_ext_crc FSX_DATA = 0u;
 #define RADIO_PAGE_SIZE     0x13Au
 #define SCOPE_MODE_OFFSET   0x22u
 #define SCOPE_MODE_MASK     0xC0u
+#define PANEL_BAND_Y0       146u /* ATT/IPO/DNF/AGC and filter-panel rows */
+#define PANEL_BAND_OFFSET   (PANEL_BAND_Y0 * DISPLAY_W * sizeof(uint16_t))
+#define SCOPE_BAND_Y0       215u
+#define SCOPE_BAND_Y1       421u /* exclusive; keep the stock refresh margin */
+#define SCOPE_BAND_ROW_BYTES (DISPLAY_W * sizeof(uint16_t))
+#define SCOPE_BAND_OFFSET   (SCOPE_BAND_Y0 * SCOPE_BAND_ROW_BYTES)
+#define SCOPE_BAND_BYTES    ((SCOPE_BAND_Y1 - SCOPE_BAND_Y0) * SCOPE_BAND_ROW_BYTES)
+#define SCOPE_BAND_EXT_BYTES ((SCOPE_BAND_Y1 - PANEL_BAND_Y0) * SCOPE_BAND_ROW_BYTES)
 #define UI_SCREEN_GUARD     0x60939942u
 #define STOCK_GPIO_READ     0x604008ECu
 #define STOCK_RTC_GET       0x604135D4u
@@ -127,7 +136,10 @@ typedef char fsx_b1_async_before_stack[
 #define SWAP_HEADER_FLAGS_VALID 0x80000000u
 #define SWAP_HEADER_MODE_LEAN   0x40000000u
 #define SWAP_HEADER_MASK_SHIFT  16u
-#define SWAP_HEADER_MASK_BITS   0x00FF0000u
+#define SWAP_HEADER_MASK_BITS   0x03FF0000u
+#define SWAP_REGION_SCOPE_BAND  0x00000100u
+#define SWAP_REGION_FB2_GRID_BAND 0x00000200u
+#define SWAP_REGION_MASK_VALID  0x000003FFu
 #define SWAP_ENTRY_ID_BITS      0x000000FFu
 #define SWAP_DATA_OFFSET    16384u
 #define SWAP_CHUNK_BYTES    32768u
@@ -515,6 +527,8 @@ extern uint8_t __fsx_second_end[];
 
 static void FSX_COLD_EXT swap_anim_io_step(void);
 static void FSX_COLD swap_save_finalize_on_b1(void);
+static uint32_t FSX_COLD_EXT swap_restore_scope_band_after_frame(void);
+static void FSX_COLD swap_restore_reboot_fallback(void) __attribute__((noreturn));
 static void FSX_AUX clear_cold_code(void);
 static uint32_t FSX_AUX load_cold_code(void);
 void fsx_root_redraw_progress(void);
@@ -758,8 +772,13 @@ static void FSX_COLD append_swap_timing(const char *phase)
     SWAP_LOG_FIELD("exit_redraw_ms", u32_div(swap_ctx.redraw_start_cycles, 5879u));
     if (n != 0u) log_put_c(detail, &n, sizeof(detail), ' ');
     log_put_s(detail, &n, sizeof(detail), "swap_mode=");
-    log_put_s(detail, &n, sizeof(detail),
-              (swap_ctx.hdr.entry_id & SWAP_HEADER_MODE_LEAN) ? "lean" : "full");
+    if ((swap_ctx.hdr.entry_id & SWAP_HEADER_MODE_LEAN) == 0u)
+        log_put_s(detail, &n, sizeof(detail), "full");
+    else if ((((swap_ctx.hdr.entry_id & SWAP_HEADER_MASK_BITS) >>
+                SWAP_HEADER_MASK_SHIFT) & SWAP_REGION_SCOPE_BAND) != 0u)
+        log_put_s(detail, &n, sizeof(detail), "lean+scope-band");
+    else
+        log_put_s(detail, &n, sizeof(detail), "lean");
     if (swap_ctx.swap_fallback == 1u)
         log_put_s(detail, &n, sizeof(detail), " fallback=compile");
     else if (swap_ctx.swap_fallback == 2u)
@@ -1225,11 +1244,16 @@ static uint32_t FSX_AUX load_cold_code(void)
     __asm__ volatile("dsb sy\n\tisb sy" ::: "memory");
 
 #if FSX_SWAP_LEAN
-    swap_ctx.swap_fallback = (swap_lean_runtime_ok() != 0u) ? 0u : 2u;
+    {
+        uint32_t swap_mode = swap_lean_runtime_ok();
+        swap_ctx.swap_fallback = (swap_mode == 0u) ? 2u :
+                                 (swap_mode == 2u) ? 3u : 0u;
+    }
 #else
     swap_ctx.swap_fallback = 1u;
 #endif
-    if (swap_ctx.swap_fallback != 0u && swap_presave_a_tail() == 0u) {
+    if ((swap_ctx.swap_fallback == 1u || swap_ctx.swap_fallback == 2u) &&
+        swap_presave_a_tail() == 0u) {
         clear_cold_code();
         return 0u;
     }
@@ -1400,6 +1424,7 @@ void FSX_AUX fsx_root_redraw_progress(void)
             return;
         }
 
+        (void)swap_restore_scope_band_after_frame();
         vdc_restore_radio_layers();
         __asm__ volatile("dsb sy" ::: "memory");
         swap_ctx.redraw_start_cycles = pmccntr_read() - swap_ctx.redraw_start_cycles;
@@ -1408,9 +1433,10 @@ void FSX_AUX fsx_root_redraw_progress(void)
         clear_cold_code();
     } else {
         /* The just-finished stock frame redrew the supported radio page. */
+        (void)swap_restore_scope_band_after_frame();
         vdc_restore_radio_layers();
         __asm__ volatile("dsb sy" ::: "memory");
-        swap_ctx.redraw_start_cycles = elapsed;
+        swap_ctx.redraw_start_cycles = pmccntr_read() - swap_ctx.redraw_start_cycles;
         swap_ctx.redraw_pending = 0u;
         append_swap_timing("exit");
         clear_cold_code();
@@ -3497,9 +3523,24 @@ static uint32_t FSX_COLD swap_region_mask(void)
     return (swap_ctx.hdr.entry_id & SWAP_HEADER_MASK_BITS) >> SWAP_HEADER_MASK_SHIFT;
 }
 
+static uint32_t FSX_COLD_EXT swap_scope_band_saved(void)
+{
+    return (swap_region_mask() & SWAP_REGION_SCOPE_BAND) != 0u;
+}
+
+static uint32_t FSX_COLD_EXT swap_fb2_grid_band_saved(void)
+{
+    return (swap_region_mask() & SWAP_REGION_FB2_GRID_BAND) != 0u;
+}
+
 static uint32_t FSX_COLD swap_region_is_saved(uint32_t idx)
 {
-    return (swap_region_mask() & (1u << idx)) != 0u;
+    uint32_t mask = swap_region_mask();
+    if (idx == 2u && (mask & SWAP_REGION_SCOPE_BAND) != 0u)
+        return 1u;
+    if (idx == 3u && (mask & SWAP_REGION_FB2_GRID_BAND) != 0u)
+        return 1u;
+    return idx < SWAP_MAX_REGIONS && (mask & (1u << idx)) != 0u;
 }
 
 static uint32_t FSX_COLD swap_is_lean(void)
@@ -3563,7 +3604,7 @@ static uint32_t FSX_COLD swap_crc_combine(uint32_t crc1, uint32_t crc2, uint32_t
 }
 
 /* --- T7-1 SWAP: pre-allocated fixed-size I:\FTX-1\APP\SWAP.BIN ("r+b") --- */
-static uint32_t FSX_COLD swap_write_region(void *fp, uint32_t idx, uint32_t show_ui)
+static uint32_t FSX_COLD_EXT swap_write_region(void *fp, uint32_t idx, uint32_t show_ui)
 {
     (void)show_ui;
     swap_region_t *r = &swap_ctx.hdr.regions[idx];
@@ -3577,6 +3618,9 @@ static uint32_t FSX_COLD swap_write_region(void *fp, uint32_t idx, uint32_t show
         r->crc32 = 0u;
         return 1u;
     }
+    if (idx == 2u && swap_scope_band_saved() != 0u)
+        src = (const uint8_t *)(uintptr_t)(swap_ctx.saved_gr1_front +
+              r->ram_addr - swap_ctx.saved_gr1_back);
     if (off > swap_ctx.orig_file_size || rem > swap_ctx.orig_file_size - off ||
         swap_fseek(fp, off) != 0)
         return 0u;
@@ -3693,6 +3737,71 @@ static uint32_t FSX_COLD swap_read_region_range(void *fp, uint32_t idx, uint32_t
     return (~crc == r->crc32) ? 1u : 0u;
 }
 
+/* Read the preserved rows only after one stock frame has completed, while VDC layers are hidden. */
+static const char swap_band_log_level[] FSX_COLD_EXT_RODATA = "WARN";
+static const char swap_band_log_code[] FSX_COLD_EXT_RODATA = "W_SWAP_BAND";
+static const char swap_band_log_subsystem[] FSX_COLD_EXT_RODATA = "SWAP";
+static const char swap_band_log_target[] FSX_COLD_EXT_RODATA = "-";
+static const char swap_band_log_detail[] FSX_COLD_EXT_RODATA =
+    "GR1 front/read/CRC fail";
+
+static uint32_t FSX_COLD_EXT swap_restore_scope_band_after_frame(void)
+{
+    void *fp = swap_ctx.fp;
+    uint32_t restore_fb2 = swap_fb2_grid_band_saved();
+    if (swap_scope_band_saved() == 0u)
+        return 1u;
+    if (!fp)
+        goto fail;
+
+    uint32_t front = *(const volatile uint32_t *)(uintptr_t)GR1_SHADOW_PTR;
+    if (front != FB1_ADDR && front != FB4_ADDR)
+        goto fail;
+    uint32_t back = front ^ (FB1_ADDR ^ FB4_ADDR);
+    swap_region_t *r = &swap_ctx.hdr.regions[2];
+    uint32_t row_offset;
+    if (r->size == SCOPE_BAND_EXT_BYTES)
+        row_offset = PANEL_BAND_OFFSET;
+    else if (r->size == SCOPE_BAND_BYTES)
+        row_offset = SCOPE_BAND_OFFSET;
+    else
+        goto fail;
+    r->ram_addr = front + row_offset;
+    if (swap_read_region_range(fp, 2u, 0u, 0u) == 0u)
+        goto fail;
+    if (restore_fb2 != 0u) {
+        swap_ctx.hdr.regions[3].ram_addr = FB2_ADDR + SCOPE_BAND_OFFSET;
+        swap_ctx.hdr.regions[3].size = SCOPE_BAND_BYTES;
+        if (swap_read_region_range(fp, 3u, 0u, 0u) == 0u)
+            goto fail;
+        CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(
+            (void *)(uintptr_t)swap_ctx.hdr.regions[3].ram_addr, SCOPE_BAND_BYTES);
+    }
+    copy_bytes((uint8_t *)(uintptr_t)(back + row_offset),
+               (const volatile uint8_t *)(uintptr_t)(front + row_offset), r->size);
+    CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(
+        (void *)(uintptr_t)(front + row_offset), r->size);
+    CALL(void (*)(void *, uint32_t), CACHE_CLEAN_DCACHE)(
+        (void *)(uintptr_t)(back + row_offset), r->size);
+    __asm__ volatile("dsb sy" ::: "memory");
+
+    swap_ctx.fp = 0;
+    if (CALL(int32_t (*)(void *), FAT_FCLOSE)(fp) != 0) {
+        fp = 0;
+        goto fail;
+    }
+    return 1u;
+
+fail:
+    swap_ctx.fp = 0;
+    if (fp)
+        (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
+    append_fsx_log(swap_band_log_level, swap_band_log_code,
+                   swap_band_log_subsystem, swap_band_log_target,
+                   swap_band_log_detail);
+    return 0u;
+}
+
 static uint32_t FSX_COLD_EXT swap_read_async_chunk(void *fp)
 {
     uint32_t idx = swap_ctx.async_region;
@@ -3798,32 +3907,42 @@ static uint32_t FSX_AUX swap_lean_runtime_ok(void)
         swap_screen_opcode_is_overlay(opcode) != 0u ||
         swap_screen_opcode_is_supported(opcode) == 0u)
         return 0u;
-    /* Stock waterfall/3DSS drawing advances GR1 incrementally; no complete
-       history replay was found, so preserve FBs whenever either scope mode is active. */
-    if (((live_scope_mode | cached_scope_mode) & SCOPE_MODE_MASK) != 0u)
+    /* Stock waterfall/3DSS drawing advances GR1 incrementally; preserve its
+       audited row band whenever either live or cached scope mode is active. */
+    uint32_t scope_active =
+        (((live_scope_mode | cached_scope_mode) & SCOPE_MODE_MASK) != 0u);
+    uint32_t stock_ok =
+        (fsx_rom_sig_equal(STOCK_REDRAW_ENTRY, stock_redraw_entry_sig) ||
+         fsx_rom_sig_equal(STOCK_REDRAW_ENTRY, stock_redraw_entry_v2_hook_sig)) &&
+        fsx_rom_sig_equal(STOCK_UI_DISPATCH, stock_ui_dispatch_sig) &&
+        fsx_rom_sig_equal(STOCK_PAGE_REFRESH, stock_page_refresh_sig) &&
+        fsx_rom_sig_equal(STOCK_SCALE_REFRESH, stock_scale_refresh_sig) &&
+        fsx_rom_sig_equal(VDC5_LAYER_ENABLE, vdc_layer_enable_sig) &&
+        fsx_rom_sig_equal(VDC5_LAYER_DISABLE, vdc_layer_disable_sig) &&
+        fsx_rom_sig_equal(VDC5_CHANGE_READ, vdc_change_read_sig);
+    if (stock_ok == 0u)
         return 0u;
-    return (fsx_rom_sig_equal(STOCK_REDRAW_ENTRY, stock_redraw_entry_sig) ||
-            fsx_rom_sig_equal(STOCK_REDRAW_ENTRY, stock_redraw_entry_v2_hook_sig)) &&
-           fsx_rom_sig_equal(STOCK_UI_DISPATCH, stock_ui_dispatch_sig) &&
-           fsx_rom_sig_equal(STOCK_PAGE_REFRESH, stock_page_refresh_sig) &&
-           fsx_rom_sig_equal(STOCK_SCALE_REFRESH, stock_scale_refresh_sig) &&
-           fsx_rom_sig_equal(VDC5_LAYER_ENABLE, vdc_layer_enable_sig) &&
-           fsx_rom_sig_equal(VDC5_LAYER_DISABLE, vdc_layer_disable_sig) &&
-           fsx_rom_sig_equal(VDC5_CHANGE_READ, vdc_change_read_sig);
+    /* Lean pages preserve the GR1 band; active scope also preserves the FB2 grid. */
+    return scope_active != 0u ? 2u : 1u;
 }
 
-static void FSX_COLD swap_setup_region_layout(swap_header_t *h)
+static void FSX_COLD_EXT swap_setup_region_layout(swap_header_t *h)
 {
     static const uint32_t sizes[SWAP_MAX_REGIONS] = {
         B1_SIZE, B0_SIZE, FB_BYTES, FB_BYTES, FB_BYTES, A_TAIL_SWAP_SIZE, FB_BYTES, FB_BYTES
     };
-    const uint32_t addrs[SWAP_MAX_REGIONS] = {
+    uint32_t addrs[SWAP_MAX_REGIONS] = {
         B1_START, B0_START, swap_ctx.saved_gr2_back, swap_ctx.saved_gr2_front,
         FB2_ADDR, A_TAIL_START, swap_ctx.saved_gr1_back, swap_ctx.saved_gr1_front
     };
     uint32_t foff = SWAP_DATA_OFFSET;
-    uint32_t use_lean = (swap_ctx.swap_fallback == 0u) ? 1u : 0u;
-    uint32_t mask = (use_lean != 0u) ? SWAP_REGION_LEAN_MASK : SWAP_REGION_ALL_MASK;
+    uint32_t use_scope_band = (swap_ctx.swap_fallback == 3u);
+    uint32_t use_lean = (swap_ctx.swap_fallback == 0u) | use_scope_band;
+    uint32_t mask = use_scope_band != 0u ?
+                    (SWAP_REGION_LEAN_MASK | SWAP_REGION_SCOPE_BAND |
+                     SWAP_REGION_FB2_GRID_BAND) :
+                    (use_lean != 0u ?
+                     (SWAP_REGION_LEAN_MASK | SWAP_REGION_SCOPE_BAND) : SWAP_REGION_ALL_MASK);
     uint32_t entry_id = fsx_root_ctx.entry_id & SWAP_ENTRY_ID_BITS;
     h->entry_id = entry_id | SWAP_HEADER_FLAGS_VALID |
                   (use_lean != 0u ? SWAP_HEADER_MODE_LEAN : 0u) |
@@ -3835,38 +3954,50 @@ static void FSX_COLD swap_setup_region_layout(swap_header_t *h)
         h->regions[i].crc32 = 0u;
         foff += sizes[i];
     }
+    if (use_lean != 0u) {
+        h->regions[2].ram_addr = swap_ctx.saved_gr1_back + PANEL_BAND_OFFSET;
+        h->regions[2].size = SCOPE_BAND_EXT_BYTES;
+    }
+    if (use_scope_band != 0u) {
+        h->regions[3].ram_addr = FB2_ADDR + SCOPE_BAND_OFFSET;
+        h->regions[3].size = SCOPE_BAND_BYTES;
+    }
     if (use_lean == 0u && swap_ctx.cold_a_tail_saved != 0u)
         h->regions[5].crc32 = swap_ctx.cold_a_tail_crc;
 }
 
-static uint32_t FSX_COLD swap_header_regions_crc(const swap_header_t *h, uint32_t *out_crc)
+static uint32_t FSX_COLD_EXT swap_header_regions_crc(const swap_header_t *h, uint32_t *out_crc)
 {
     uint32_t mask;
-    uint32_t have_crc = 0u;
-    uint32_t crc = 0u;
+    uint32_t saved;
+    uint32_t crc;
     if (!h || !out_crc)
         return 0u;
     if ((h->entry_id & SWAP_HEADER_FLAGS_VALID) == 0u) {
         mask = SWAP_REGION_ALL_MASK;
     } else {
         mask = (h->entry_id & SWAP_HEADER_MASK_BITS) >> SWAP_HEADER_MASK_SHIFT;
-        if (mask == 0u || (mask & SWAP_REGION_LEAN_MASK) != SWAP_REGION_LEAN_MASK ||
+        if ((mask != SWAP_REGION_ALL_MASK && mask != SWAP_REGION_LEAN_MASK &&
+             mask != (SWAP_REGION_LEAN_MASK | SWAP_REGION_SCOPE_BAND) &&
+             mask != (SWAP_REGION_LEAN_MASK | SWAP_REGION_SCOPE_BAND |
+                      SWAP_REGION_FB2_GRID_BAND)) ||
+            ((mask & SWAP_REGION_SCOPE_BAND) != 0u &&
+             (h->entry_id & SWAP_HEADER_MODE_LEAN) == 0u) ||
             (h->entry_id & ~(SWAP_HEADER_FLAGS_VALID | SWAP_HEADER_MODE_LEAN |
                              SWAP_HEADER_MASK_BITS | SWAP_ENTRY_ID_BITS)) != 0u)
             return 0u;
     }
-    for (uint32_t i = 0u; i < SWAP_MAX_REGIONS; ++i) {
-        if ((mask & (1u << i)) == 0u)
+    saved = mask == SWAP_REGION_ALL_MASK ? SWAP_REGION_ALL_MASK : SWAP_REGION_LEAN_MASK;
+    if (mask & SWAP_REGION_SCOPE_BAND)
+        saved |= 1u << 2;
+    if (mask & SWAP_REGION_FB2_GRID_BAND)
+        saved |= 1u << 3;
+    crc = h->regions[0].crc32;
+    for (uint32_t i = 1u; i < SWAP_MAX_REGIONS; ++i) {
+        if ((saved & (1u << i)) == 0u)
             continue;
-        if (have_crc == 0u) {
-            crc = h->regions[i].crc32;
-            have_crc = 1u;
-        } else {
-            crc = swap_crc_combine(crc, h->regions[i].crc32, h->regions[i].size);
-        }
+        crc = swap_crc_combine(crc, h->regions[i].crc32, h->regions[i].size);
     }
-    if (have_crc == 0u)
-        return 0u;
     *out_crc = crc;
     return 1u;
 }
@@ -3957,7 +4088,7 @@ static void FSX_COLD swap_save_begin_on_temp(void)
     swap_ctx.save_open = 1u;
 }
 
-/* Save only GR2 back synchronously before SPLASH can paint frame 0 into it. */
+/* Save the synchronous framebuffer band(s) before SPLASH reuses their slots. */
 static void FSX_COLD swap_save_finish_on_b1(void)
 {
     if (swap_ctx.save_open == 0u || !swap_ctx.fp) {
@@ -3967,6 +4098,8 @@ static void FSX_COLD swap_save_finish_on_b1(void)
     }
     void *fp = swap_ctx.fp;
     uint32_t ok = swap_write_region(fp, 2u /* GR2 back */, 0u);
+    if (ok != 0u && swap_fb2_grid_band_saved() != 0u)
+        ok = swap_write_region(fp, 3u, 0u);
     if (ok == 0u) {
         void *vol = ((uintptr_t)fp >= 0x60000000u) ? *(void * const *)fp : fp;
         (void)CALL(int32_t (*)(void *), FAT_FFLUSH)(vol);
@@ -4044,15 +4177,21 @@ static void FSX_AUX swap_zero_framebuffer(uint32_t addr)
         dst[i] = 0u;
 }
 
-static void FSX_COLD swap_finish_restore_on_temp(void *fp) __attribute__((noreturn));
-static void FSX_COLD swap_finish_restore_on_temp(void *fp)
+static void FSX_COLD swap_finish_restore_on_temp(void *fp, uint32_t keep_scope_fp_open)
+    __attribute__((noreturn));
+static void FSX_COLD swap_finish_restore_on_temp(void *fp, uint32_t keep_scope_fp_open)
 {
     if (swap_read_region_range(fp, 0u /* B1 */, 0u, swap_ctx.start_cycles) == 0u) {
         (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
         swap_restore_reboot_fallback();
     }
-    if (CALL(int32_t (*)(void *), FAT_FCLOSE)(fp) != 0) {
-        swap_restore_reboot_fallback();
+    if (keep_scope_fp_open != 0u) {
+        /* Keep the validated file open until the first root frame has drawn. */
+        swap_ctx.fp = fp;
+    } else {
+        if (CALL(int32_t (*)(void *), FAT_FCLOSE)(fp) != 0)
+            swap_restore_reboot_fallback();
+        swap_ctx.fp = 0;
     }
     /* B0 and B1 are stock-owned RAM; verify both again before returning them. */
     if (swap_crc_ieee((const uint8_t *)(uintptr_t)B1_START, B1_SIZE) !=
@@ -4227,14 +4366,20 @@ static void FSX_EXT swap_restore_on_temp(void *arg)
         }
     }
     for (uint32_t i = 0u; i < SWAP_MAX_REGIONS; ++i) {
-        if (rhdr.regions[i].ram_addr != swap_ctx.hdr.regions[i].ram_addr ||
-            rhdr.regions[i].size != swap_ctx.hdr.regions[i].size ||
-            rhdr.regions[i].file_offset != swap_ctx.hdr.regions[i].file_offset) {
+        uint32_t skip_layout = (i == 2u || i == 3u) &&
+            (rhdr.entry_id & SWAP_HEADER_MODE_LEAN) != 0u;
+        if (rhdr.regions[i].file_offset != swap_ctx.hdr.regions[i].file_offset ||
+            (skip_layout == 0u &&
+             (rhdr.regions[i].ram_addr != swap_ctx.hdr.regions[i].ram_addr ||
+              rhdr.regions[i].size != swap_ctx.hdr.regions[i].size))) {
             (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
             swap_restore_reboot_fallback();
         }
     }
     copy_bytes((uint8_t *)&swap_ctx.hdr, (const volatile uint8_t *)&rhdr, sizeof(rhdr));
+    /* Cache this while the extension is still loaded at A-tail. Full-mode
+       restore replaces A-tail and B1 before swap_finish_restore_on_temp runs. */
+    uint32_t keep_scope_fp_open = swap_scope_band_saved();
 
     swap_ctx.fp = fp;
     swap_ctx.anim_io_error = 0u;
@@ -4285,7 +4430,7 @@ static void FSX_EXT swap_restore_on_temp(void *arg)
         }
     }
 
-    swap_finish_restore_on_temp(fp);
+    swap_finish_restore_on_temp(fp, keep_scope_fp_open);
 }
 
 static void FSX_AUX swap_restore_and_return_to_root(uint32_t from_poweroff)

@@ -4,14 +4,17 @@ This guide covers daily quick verification, the pre-delivery full pipeline, adap
 
 ## Daily development: quick/dev
 
-Run `run_tests.py quick` from the repository root. It builds both DISPLAY languages, selects affected cases through `impl/test_impact.json`, and enables the result cache by default. Unmapped or dangerous changes fall back to the full case set.
+Run `run_tests.py quick --changed-since <baseline-directory>` from the repository root. The baseline must be a full repository snapshot made before the changes. Quick builds both DISPLAY languages, selects affected cases through `impl/test_impact.json`, and enables the result cache by default. Unmapped or dangerous changes fall back to the full case set. Without `--changed-since`, changes cannot be analyzed and quick selects every case.
 
 ```sh
 export TMPDIR="$PWD/tmp"
 export FSX_TASK_TMPDIR="$PWD/tmp"
 export FSX_TEST_TIER=dev
-bash -c 'ulimit -v 16000000; exec python3 impl/run_tests.py quick'
+cp -a release-root tmp/quick-baseline-v315
+bash -c 'ulimit -v 16000000; exec python3 impl/run_tests.py quick --changed-since tmp/quick-baseline-v315'
 ```
+
+Create and retain the baseline before making changes. Quick can run without one, but then it selects every case. The project intentionally does not support `FSX_QUICK_BASELINE` or another default-baseline environment variable: requiring an explicit command-line snapshot avoids stale inputs and makes impact selection reproducible.
 
 Do not run several cases serially in one `python -m unittest` process. Use the parallel `run_tests.py` scheduler for selected cases, or start each case in its own process. Scheduler, resource-planning, and manifest tests belong to `platform` and are always included in `quick` with cache reuse disabled, so test-infrastructure changes are checked during daily verification.
 

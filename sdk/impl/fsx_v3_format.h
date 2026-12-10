@@ -16,7 +16,7 @@
 #define FSX_V3_MODULE_HEADER_BYTES 40u
 #define FSX_V3_MODULE_SLOT_BYTES   0x00018000u /* 96 KiB resident runtime & shell module */
 #define FSX_V3_MODULE_LOAD_ADDR    0x60904780u /* B1 top module slot below 32 KiB FSX stack */
-#define FSX_V3_PLATFORM_VERSION    0x00030104u
+#define FSX_V3_PLATFORM_VERSION    0x00030105u
 
 #define FSX_V3_APP_FLAG_THUMB_ENTRY (1u << 0)
 #define FSX_V3_APP_FLAG_FIXED_LOAD  (1u << 1)

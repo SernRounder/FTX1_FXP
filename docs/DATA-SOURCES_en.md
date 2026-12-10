@@ -1,6 +1,6 @@
 # Data Sources, Field Formats, and Measurement Boundaries
 
-This document describes the readable data paths for third-party applications in FSX v3.1.3, distinguishing source contracts (`[A]`), offline simulation results (`[B]`), and inferred or hardware-measured items (`[I]`). Applications should always check `get_live_state().valid_mask`, status codes, and timestamps. [Evidence: `apps/fsx_v3_api.h:fsx_v31_radio_state_t`; `impl/TEST_TIERS.md`; A/B]
+This document describes the readable data paths for third-party applications in FSX v3.1.5, distinguishing source contracts (`[A]`), offline simulation results (`[B]`), and inferred or hardware-measured items (`[I]`). Applications should always check `get_live_state().valid_mask`, status codes, and timestamps. [Evidence: `apps/fsx_v3_api.h:fsx_v31_radio_state_t`; `impl/TEST_TIERS.md`; A/B]
 
 ## Radio state and MAIN link
 

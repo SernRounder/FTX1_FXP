@@ -1,8 +1,8 @@
 # FSX v3 for Yaesu FTX-1
 
-FSX v3.1.4b 是运行在 FTX-1 DISPLAY 侧的全屏应用平台，平台版本 `0x00030104`，应用与模块 ABI 仍为 `0x0301`。桌面、运行时模块和应用包从 SD 卡加载；兼容最低平台版本为 `0x00030001` / `0x00030000` 的已编译 `0x0301` 应用与插件。本目录包含构建源码、SDK、可复现测试体系、汉化与平台配方，以及中文和英文发布包。
+FSX v3.1.5 是运行在 FTX-1 DISPLAY 侧的全屏应用平台，平台版本 `0x00030105`，应用与模块 ABI 仍为 `0x0301`。桌面、运行时模块和应用包从 SD 卡加载；兼容最低平台版本为 `0x00030001` / `0x00030000` 的已编译 `0x0301` 应用与插件。本目录包含构建源码、SDK、可复现测试体系、汉化与平台配方，以及中文和英文发布包。
 
-仓库分支安排：`main` 即 FSX v3.1.4b（同时保留 `v3.1.4` 分支，2026-12-09 通过实机测试后快进）；此前的 `v3.1.3` 等分支保留。此前 FSX v3.1.2 的合并背景与用户决定见 [`RELEASE-NOTES.md`](RELEASE-NOTES.md)。原 FXP v2 `main` 保存在 `v2` 分支（另有 `v2.0` 标签）；`v3.0.1`、`v3.1.0`、`feat/v3.0.2` 等旧分支保留。CW 译码与 FT8/FT4/JS8 已由源码迁移至 `apps/cw_skimmer/` 与 `apps/ft8/`；其余 FXP v2 插件（如 SWR Scanner）迁移由插件作者负责，见 [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) 和 [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md)。
+`main` 即 FSX v3.1.5c（平台版本 `0x00030105`，同时保留 `v3.1.5` 分支，2026-12-10 通过实机测试后快进）；`v3.1.4`、`v3.1.3` 等此前分支保留。源码、SDK、可复现验证及双语 HIL 包位于本目录。此前 FSX v3.1.2 的合并背景与用户决定见 [`RELEASE-NOTES.md`](RELEASE-NOTES.md)。原 FXP v2 `main` 保存在 `v2` 分支（另有 `v2.0` 标签）；`v3.0.1`、`v3.1.0`、`feat/v3.0.2` 等旧分支保留。CW 译码与 FT8/FT4/JS8 已由源码迁移至 `apps/cw_skimmer/` 与 `apps/ft8/`；其余 FXP v2 插件（如 SWR Scanner）迁移由插件作者负责，见 [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) 和 [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md)。
 
 ## 发布内容
 
@@ -10,7 +10,7 @@ FSX v3.1.4b 是运行在 FTX-1 DISPLAY 侧的全屏应用平台，平台版本 `
 - `sdk/`：API 头文件（ABI `0x0301`）、链接脚本、打包器、应用构建器、DEMO3/CUBE3D 示例和模板。
 - `release-inputs/`：可公开的构建输入、补丁、字体许可证和哈希清单。不含 Yaesu 官方 MAIN/DISPLAY 原始 SFL，也不含字体源文件。
 - `docs/`：API 与参考手册（[`API-V3.md`](docs/API-V3.md)、[`API-REFERENCE.md`](docs/API-REFERENCE.md)）、架构与数据源说明（[`ARCHITECTURE.md`](docs/ARCHITECTURE.md)、[`DATA-SOURCES.md`](docs/DATA-SOURCES.md)、[`DEVELOPER-GUIDE.md`](docs/DEVELOPER-GUIDE.md)）、契约与测试文档（[`CONTRACT-V3.md`](docs/CONTRACT-V3.md)、[`TESTING.md`](docs/TESTING.md)），以及 FXP v2 迁移说明。
-- `apps/cw_skimmer/`、`apps/ft8/`：已迁移至 FSX ABI `0x0301`（兼容 v3.0.1 与 v3.1.4）的 CW 译码器与 FT8/FT4/JS8 应用源码及构建脚本。
+- `apps/cw_skimmer/`、`apps/ft8/`：已迁移至 FSX ABI `0x0301`（兼容 v3.0.1 与 v3.1.5）的 CW 译码器与 FT8/FT4/JS8 应用源码及构建脚本。
 
 ## 安装
 

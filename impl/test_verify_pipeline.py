@@ -27,6 +27,22 @@ def _scheduler_fixture(rows):
 
 
 class PipelineDefinitionTests(unittest.TestCase):
+    def test_quick_needs_an_explicit_changed_since_baseline(self):
+        import run_tests
+        with tempfile.TemporaryDirectory() as scratch:
+            baseline = Path(scratch)
+            with patch.dict(os.environ, {
+                    "FSX_TEST_BASELINE_DIR": str(baseline),
+                    "FSX_QUICK_BASELINE": str(baseline),
+            }):
+                self.assertIsNone(run_tests._quick_baseline(None))
+                self.assertEqual(run_tests._quick_baseline(str(baseline)), baseline.resolve())
+            cases = ["case.one", "case.two"]
+            plan = run_tests._plan_impact(
+                Path(scratch) / "impl", None, {}, cases)
+            self.assertTrue(plan["fallback_full"])
+            self.assertEqual(plan["selected_cases"], cases)
+
     def test_build_and_test_work_items_form_the_unified_dag(self):
         steps = pipeline._step_defs(Path("tmp/en-copy"), Path("tmp/pipeline"))
         self.assertEqual(steps["build-zh"]["deps"], [])
@@ -352,6 +368,37 @@ class ReleaseSumsValidationTests(unittest.TestCase):
             (release / "unlisted.bin").write_bytes(b"not in the manifest")
             with self.assertRaisesRegex(ValueError, "file list mismatch"):
                 pipeline.validate_release_sha256sums(release)
+
+    def test_build_release_hash_locks_reject_one_character_change(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp:
+            root = Path(temp)
+            release = root / "release"
+            mapping = {
+                "ZH_MAIN_RELEASE_SHA256": "zh/FTX-1/FTX-1_MAIN_V0113.SFL",
+                "ZH_DISPLAY_RELEASE_SHA256": "zh/FTX-1/FTX-1_DISPLAY_V0110.SFL",
+                "EN_MAIN_RELEASE_SHA256": "en/FTX-1/FTX-1_MAIN_V0113.SFL",
+                "EN_DISPLAY_RELEASE_SHA256": "en/FTX-1/FTX-1_DISPLAY_V0110.SFL",
+            }
+            locks = {}
+            for index, (name, relative) in enumerate(mapping.items()):
+                path = release / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(f"SFL fixture {index}".encode("ascii"))
+                locks[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+
+            build_release = root / "build_release.py"
+            source = "\n".join(f'{name} = "{digest}"'
+                                for name, digest in locks.items()) + "\n"
+            build_release.write_text(source, encoding="utf-8")
+            result = pipeline.validate_build_release_sha256_locks(release, build_release)
+            self.assertEqual(result["checked_file_count"], 4)
+
+            first_name = next(iter(mapping))
+            first_hash = locks[first_name]
+            wrong_hash = ("0" if first_hash[0] != "0" else "1") + first_hash[1:]
+            build_release.write_text(source.replace(first_hash, wrong_hash, 1), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "SHA-256 lock mismatch"):
+                pipeline.validate_build_release_sha256_locks(release, build_release)
 
 
 if __name__ == "__main__":
