@@ -9,7 +9,7 @@ FSX v3.1.5 is a full-screen application platform for the FTX-1 DISPLAY, with pla
 - `release/zh/FTX-1/` and `release/en/FTX-1/`: matching MAIN and DISPLAY firmware plus the base SD-card directory (containing the runtime module, system font, and 10 built-in platform apps; CW/FT8/FT4/JS8 plugins can be built from source as shown below).
 - `sdk/`: API headers (ABI `0x0301`), linker script, packer, app builder, DEMO3/CUBE3D examples, and a template.
 - `release-inputs/`: public build inputs, patches, font licenses, and a hash inventory. Official Yaesu MAIN and DISPLAY SFL files and font source files are not included.
-- `docs/`: API and reference guides ([`API-V3_en.md`](docs/API-V3_en.md), [`API-REFERENCE_en.md`](docs/API-REFERENCE_en.md)), architecture and data-source docs ([`ARCHITECTURE_en.md`](docs/ARCHITECTURE_en.md), [`DATA-SOURCES_en.md`](docs/DATA-SOURCES_en.md), [`DEVELOPER-GUIDE_en.md`](docs/DEVELOPER-GUIDE_en.md)), contracts and testing ([`CONTRACT-V3_en.md`](docs/CONTRACT-V3_en.md), [`TESTING_en.md`](docs/TESTING_en.md)), and the FXP v2 migration guide.
+- `docs/`: API and reference guides ([`API-V3_en.md`](docs/API-V3_en.md), [`API-REFERENCE_en.md`](docs/API-REFERENCE_en.md)), the [`APP-DEVELOPMENT_en.md`](docs/APP-DEVELOPMENT_en.md) app guide, [`DEVELOPER-GUIDE_en.md`](docs/DEVELOPER-GUIDE_en.md), [`TESTING_en.md`](docs/TESTING_en.md), [`MEMORY-MAP_en.md`](docs/MEMORY-MAP_en.md), [`PITFALLS_en.md`](docs/PITFALLS_en.md), [`DEPENDENCIES_en.md`](docs/DEPENDENCIES_en.md), architecture ([`ARCHITECTURE_en.md`](docs/ARCHITECTURE_en.md)), data sources ([`DATA-SOURCES_en.md`](docs/DATA-SOURCES_en.md)), contracts ([`CONTRACT-V3_en.md`](docs/CONTRACT-V3_en.md)), and the FXP v2 migration guide.
 - `apps/cw_skimmer/` and `apps/ft8/`: CW Skimmer and FT8/FT4/JS8 application sources and build scripts migrated to FSX ABI `0x0301` (compatible with v3.0.1 and v3.1.5).
 
 ## Install
@@ -75,6 +75,10 @@ See [`docs/TESTING_en.md`](docs/TESTING_en.md) for running the offline test suit
 ## SDK
 
 Start with `sdk/README_en.md`. The minimal template is `sdk/template/main.c`; examples are in `sdk/examples/`. `sdk/tools/build_app.py` builds and packages `.ftx1app` applications. Applications should request only the capabilities they use and validate the ABI, structure sizes, and optional function pointers.
+
+## Contributing
+
+See [`CONTRIBUTING_en.md`](CONTRIBUTING_en.md) for interface requests, app contributions, and the contribution process.
 
 ## Contributor credits
 

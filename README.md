@@ -9,7 +9,7 @@ FSX v3.1.5 是运行在 FTX-1 DISPLAY 侧的全屏应用平台，平台版本 `0
 - `release/zh/FTX-1/` 与 `release/en/FTX-1/`：配套的 MAIN、DISPLAY 固件和基础 SD 卡目录（含运行时模块、字库与 10 个平台内置应用；CW / FT8 / FT4 / JS8 插件需按下方说明另行从源码构建）。
 - `sdk/`：API 头文件（ABI `0x0301`）、链接脚本、打包器、应用构建器、DEMO3/CUBE3D 示例和模板。
 - `release-inputs/`：可公开的构建输入、补丁、字体许可证和哈希清单。不含 Yaesu 官方 MAIN/DISPLAY 原始 SFL，也不含字体源文件。
-- `docs/`：API 与参考手册（[`API-V3.md`](docs/API-V3.md)、[`API-REFERENCE.md`](docs/API-REFERENCE.md)）、架构与数据源说明（[`ARCHITECTURE.md`](docs/ARCHITECTURE.md)、[`DATA-SOURCES.md`](docs/DATA-SOURCES.md)、[`DEVELOPER-GUIDE.md`](docs/DEVELOPER-GUIDE.md)）、契约与测试文档（[`CONTRACT-V3.md`](docs/CONTRACT-V3.md)、[`TESTING.md`](docs/TESTING.md)），以及 FXP v2 迁移说明。
+- `docs/`：API 与参考手册（[`API-V3.md`](docs/API-V3.md)、[`API-REFERENCE.md`](docs/API-REFERENCE.md)）、[`APP-DEVELOPMENT.md`](docs/APP-DEVELOPMENT.md) App 开发指南、[`DEVELOPER-GUIDE.md`](docs/DEVELOPER-GUIDE.md)、[`TESTING.md`](docs/TESTING.md)、[`MEMORY-MAP.md`](docs/MEMORY-MAP.md)、[`PITFALLS.md`](docs/PITFALLS.md)、[`DEPENDENCIES.md`](docs/DEPENDENCIES.md)、架构（[`ARCHITECTURE.md`](docs/ARCHITECTURE.md)）、数据来源（[`DATA-SOURCES.md`](docs/DATA-SOURCES.md)）、契约（[`CONTRACT-V3.md`](docs/CONTRACT-V3.md)）及 FXP v2 迁移说明。
 - `apps/cw_skimmer/`、`apps/ft8/`：已迁移至 FSX ABI `0x0301`（兼容 v3.0.1 与 v3.1.5）的 CW 译码器与 FT8/FT4/JS8 应用源码及构建脚本。
 
 ## 安装
@@ -75,6 +75,10 @@ python3 apps/ft8/build_js8_dictionary.py out/plugins/zh/FTX-1/APP/DATA/js8/JSC
 ## SDK 入口
 
 从 `sdk/README_zh.md` 开始。最小应用模板在 `sdk/template/main.c`；独立示例在 `sdk/examples/`。`sdk/tools/build_app.py` 会编译并生成 `.ftx1app`。应用应只声明实际需要的能力，并检查 ABI、结构大小和可选函数指针。
+
+## 参与开发
+
+新接口、应用开发与贡献流程见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
 
 ## 贡献署名
 

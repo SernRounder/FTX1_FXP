@@ -67,6 +67,16 @@ FSX_TEST_MEM_RESERVE_GB=4 python3 impl/verify_pipeline.py run \
 
 Standalone `impl/mutation_checks.py` uses the same resource plan; `all` uses adaptive concurrency. Simulator-hook mutations reuse the built artifacts. Source mutations build in isolated copies and require the target assertion to catch each injected fault. Dependency readiness, historical-duration ordering, and the resource jobs floor are mutated in isolated test-infrastructure copies and checked by their corresponding unit tests. In the full pipeline each mutation is a single task in the shared pool.
 
+## App test scope
+
+See [`APP-DEVELOPMENT_en.md`](APP-DEVELOPMENT_en.md) for app policy scans, host API simulation, Unicorn loading tests, and the HIL checklist. This guide remains focused on the platform-wide pipeline, resource plan, mutation gate, and full-screen display comparisons.
+
+## Display layers, exit, and save-band regressions
+
+Before changing SWAP, exit cleanup, or display save bands, establish a baseline from the original dump and compare every layer over the full screen. Cover spectrum on, spectrum off, menus, and dialogs. After entering and leaving the app, capture each layer and compare it pixel-by-pixel or line-by-line with the matching original state; checking only the composited screen or a cropped screenshot is insufficient. Every difference must stay within a save band explicitly declared by the change. Without an on-radio comparison, report the result as offline-verified, not device-verified.
+
+When an input or build output changes, recheck official-input hashes, font locks, and the release inventory. Confirm SHA256SUMS matches the final files and run the full pipeline. Do not rewrite a hash inventory merely to silence a mismatch. Run mutations only in isolated copies, and require each mutation to be caught by its target assertion without altering the baseline or release output.
+
 ## Required inputs
 
 - Python packages: `unicorn`, `capstone`, `keystone-engine`, `pyelftools`, `Pillow`, `fontTools`, and `numpy`.
