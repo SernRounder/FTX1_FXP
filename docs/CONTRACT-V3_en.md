@@ -1,13 +1,20 @@
 # FSX v3 Platform Contract (CONTRACT-V3)
 
-- **Platform version:** `FSX_V3_PLATFORM_VERSION = 0x00030105` (FSX v3.1.5, ABI `0x0301`).
-- **Applicable baseline:** FSX v3.1.5 release sources (platform source, application SDK headers, and registered tests).
+- **Platform version:** `FSX_V3_PLATFORM_VERSION = 0x00030106` (FSX v3.1.6l, ABI `0x0301`; the patch suffix is not encoded in the u32 field).
+- **Applicable baseline:** FSX v3.1.6l release sources (platform source, application SDK headers, and registered tests).
 - **Evidence levels:** `[A]` is directly established by source, headers, static assertions, or build manifests; `[B]` is corroborated by source and platform simulation tests; `[I]` is an inference from code boundaries or an item not yet confirmed on hardware.
 - **Status meanings:** **Implemented** means the current baseline contains an implementation for the stated guarantee; **Partially implemented** means this document identifies a boundary or execution gap; **Not implemented** means the interface or feature is currently unavailable. A platform simulation test passing does not constitute hardware validation.
 - **General app requirements:** Apps must check compatibility using `abi_version`, `platform_version`, capability bits, and each interface table's `struct_size` / `version`. They must not depend on memory layouts marked as implementation details or pass invalid pointers to platform interfaces.
 - **Test names:** Test names below are from `impl/TEST_TIERS.md` and `impl/run_tests.py`; contract-check scripts are shown as repository-relative paths.
 
 ---
+
+## FSU1 | Web file-channel contract (v3.1.6l)
+
+- The web client executes writes, installs, and deletes directly without radio-screen confirmation (2026-12-24 user decision). The `HELLO` confirmation-required field at payload offset 10 is `0`; FSU1 framing, ABI `0x0301`, and the `CAPS` firmware-write flag remain unchanged, with no new capability bit. The platform version remains `0x00030106`; About and the build variant carry patch suffix `l`.
+- Writable and deletable paths are limited to `FTX-1/APP/*.ftx1app` and `FTX-1/APP/DATA/**`. `APP/UI/`, including platform files such as `FSX.ftx1sys` and `FONT.FXF`, plus `SWAP.BIN`, `FSX.LOG`, `BUILD.ID`, OTA staging, `.PART`, and `.TMP` files cannot be overwritten or deleted. A same-name App upload returns `FSU_BUSY(4)` and does not overwrite. Install and delete return `FSU_BUSY(4)` while an App runs.
+- Successful App-package deletion requests a desktop rescan of registrations and icon caches. An active FSU session expires after 60 seconds idle; requests using the old session return `FSU_BAD_SESSION(3)`, and clients must issue `HELLO` + `OPEN` again. Valid requests in a session refresh its idle timer.
+- **Status: Implemented.** `impl/fsu_service_core.c` enforces FSU paths and package checks; `impl/fsu_host.c` and `impl/fsx_shell.c` implement filesystem callbacks and desktop rescans. Passing offline FSU/Unicorn regressions does not replace hardware verification.
 
 ## M | Memory contract
 

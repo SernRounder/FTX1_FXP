@@ -13,7 +13,7 @@ enum {
     /* DISPLAY -> MAIN 0xE8 subcommands when pkt[2] == FXP_LINK_MAGIC_B2 */
     FXP_OP_TX_STOP           = 0x00u,
     FXP_OP_TX_START          = 0x01u,
-    FXP_OP_MODE_CTRL         = 0x02u, /* arg3: 0=exit, 1=enter, 2=heartbeat */
+    FXP_OP_MODE_CTRL         = 0x02u, /* arg3: 0=exit, 1=enter, 2=heartbeat, 3=desktop idle; value in pkt[4] */
     FXP_OP_SET_FREQ          = 0x03u, /* Legacy V3.0.0 freq setter */
     FXP_OP_SWR_CTRL          = 0x05u,
     FXP_OP_BEEP              = 0x06u,
@@ -29,6 +29,21 @@ enum {
     FXP_OP_SET_SPLIT         = 0x13u, /* "FT1;\0\0" / "FT0;\0\0" */
     FXP_OP_CW_WPM            = 0x14u, /* "KS0xx;" */
     FXP_OP_CW_KEY            = 0x15u, /* "TX1;\0\0" / "TX0;\0\0" */
+    FXP_OP_BRIDGE_CTL        = 0x16u, /* W21 HRI Z <-> E9 bridge control */
+
+    /* FXP_OP_BRIDGE_CTL arg3 sub-operations */
+    FXP_BRIDGE_CTL_OFF       = 0u,
+    FXP_BRIDGE_CTL_ON        = 1u,
+    FXP_BRIDGE_CTL_HEARTBEAT = 2u,
+    FXP_BRIDGE_CTL_CREDIT    = 3u,
+
+    FXP_BRIDGE_E9_CMD        = 0xE9u,
+    FXP_BRIDGE_RAW_MAX       = 266u,
+    FXP_BRIDGE_LINK_BYTES    = 270u,
+    FXP_BRIDGE_ERR_CLOSED    = 1u,
+    FXP_BRIDGE_ERR_BUSY      = 2u,
+    FXP_BRIDGE_ERR_TOO_LARGE = 3u,
+    FXP_BRIDGE_ERR_RAM_CORRUPT = 5u,
 
     /* FXP_OP_CW_CTRL arg3 sub-operations */
     FXP_CW_SUB_TEXT_CHUNK    = 2u,    /* 1..4 ASCII chars in pkt[4..7], zero-padded */
@@ -91,6 +106,8 @@ enum {
     FXP_LINK_MODE_MASK       = (3u << FXP_LINK_MODE_SHIFT),
     FXP_LINK_MODE_NONE       = 0u,
     FXP_LINK_MODE_FXP        = (1u << FXP_LINK_MODE_SHIFT),
+    FXP_LINK_MODE_PRECHECK   = (3u << FXP_LINK_MODE_SHIFT),
+    FXP_LINK_BRIDGE_RAM_FAULT = 0x01u,
 
     FXP_LINK_STATUS_MASK     = 0xc0u,
     FXP_LINK_STATUS_TAG      = 0x80u,

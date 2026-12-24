@@ -7,7 +7,7 @@
      data-format validation for the entry/exit files.
   4. signature_policy_scan.py negative scan on all 5 Wave 2 app ELFs
   5. FONT.FXF CRC32 & header validation, SWAP.BIN size/alignment, and DMR sample SUMS.TXT SHA-256 check
-  6. ARM / Thumb bidirectional decode audit on all 9 hook sites (verified against ELF symbols)
+  6. ARM / Thumb bidirectional decode audit on registered and reused hook sites (verified against ELF symbols)
 """
 from __future__ import annotations
 
@@ -283,6 +283,8 @@ def bidirectional_decode_audit(disp_sfl: Path, elf_path: Path) -> list[dict[str,
         (0x604452B4, 4, "A32", "b", "fsx_dma_tx_source", "fsx_dma_tx_source"),
         (0x60463DBC, 4, "A32", "b", "fsx_dma_tx_done", "fsx_dma_tx_done"),
         (0x604C9D00, 4, "A32", "bl", "fsx_uart_readback", "fsx_uart_readback"),
+        (0x604146B4, 4, "A32", "b", "fsx_proto_claim_hook", "PROTO_CLAIM shared E9 TX"),
+        (0x604C98F4, 4, "A32", "b", "fsx_uart_rx_e9_hook", "fsx_uart_rx_e9_hook"),
         (0x6041F3A8, 8, "Thumb", None, "fsx_app_label_hook", "fsx_app_label_hook trampoline"),
         (0x604C04D6, 2, "Thumb", None, None, "BUTTON SETUP 0xEE gate"),
     ]

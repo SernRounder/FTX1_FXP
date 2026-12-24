@@ -16,7 +16,7 @@ enum fsx_tx_link_proto {
 
     FSX_OP_TX_STOP             = 0x00u,
     FSX_OP_TX_START            = 0x01u,
-    FSX_OP_MODE_CTRL           = 0x02u, /* arg3: 0=exit, 1=enter, 2=heartbeat */
+    FSX_OP_MODE_CTRL           = 0x02u, /* arg3: 0=exit, 1=enter, 2=heartbeat, 3=desktop idle; value in pkt[4] */
     FSX_OP_SET_FREQ            = 0x03u,
     FSX_OP_SWR_CTRL            = 0x05u,
     FSX_OP_BEEP                = 0x06u,
@@ -33,6 +33,21 @@ enum fsx_tx_link_proto {
     FSX_OP_SET_SPLIT           = 0x13u,
     FSX_OP_CW_WPM              = 0x14u,
     FSX_OP_CW_KEY              = 0x15u,
+    FSX_OP_BRIDGE_CTL          = 0x16u, /* W21 HRI Z <-> E9 bridge control */
+
+    FSX_BRIDGE_E9_CMD          = 0xE9u,
+    FSX_BRIDGE_RAW_MAX         = 266u,
+    FSX_BRIDGE_LINK_BYTES      = 270u,  /* opcode(1) + len(2) + raw(266) + sum(1) */
+    FSX_BRIDGE_CTL_OFF         = 0u,
+    FSX_BRIDGE_CTL_ON          = 1u,
+    FSX_BRIDGE_CTL_HEARTBEAT   = 2u,
+    FSX_BRIDGE_CTL_CREDIT      = 3u,
+    FSX_BRIDGE_ERR_CLOSED      = 1u,
+    FSX_BRIDGE_ERR_BUSY        = 2u,
+    FSX_BRIDGE_ERR_TOO_LARGE   = 3u,
+    FSX_BRIDGE_ERR_RAM_CORRUPT = 5u,
+    FSX_BRIDGE_ERROR_SHIFT     = 4u,
+    FSX_BRIDGE_ERROR_MASK      = 0xF0u,
 
     FSX_CAT_FLAG_FIRST         = 0x80u, /* pkt[3]: first chunk of a new command */
     FSX_CAT_FLAG_EXEC          = 0x40u, /* pkt[3]: final chunk, execute now */
@@ -82,6 +97,7 @@ enum fsx_tx_link_proto {
     FSX_LINK_MODE_MASK         = (3u << FSX_LINK_MODE_SHIFT),
     FSX_LINK_MODE_NONE         = 0u,
     FSX_LINK_MODE_FXP          = (1u << FSX_LINK_MODE_SHIFT),
+    FSX_LINK_MODE_PRECHECK     = (3u << FSX_LINK_MODE_SHIFT),
 
     FSX_LINK_STATUS_MASK       = 0xC0u,
     FSX_LINK_STATUS_TAG        = 0x80u,
@@ -132,10 +148,25 @@ typedef struct {
 typedef fsx_v3_scope_frame_t fsx_scope_slot_t;
 
 typedef struct {
-    fsx_rx_slot_t    rx_slots[FSX_RX_RING_SLOTS];
-    fsx_tx_frame_t   tx_frames[FSX_TX_RING_SLOTS];
-    int16_t          tx_accum[FSX_TX_SAMPLES * 2u];
-    fsx_scope_slot_t scope_slots[FSX_SCOPE_SLOTS];
+    uint16_t len;
+    uint8_t  data[FSX_BRIDGE_RAW_MAX];
+} fsx_bridge_slot_t;
+
+typedef struct {
+    volatile uint32_t rx_wr;
+    volatile uint32_t rx_rd;
+    volatile uint32_t tx_wr;
+    volatile uint32_t tx_rd;
+    fsx_bridge_slot_t rx_slots[2];
+    fsx_bridge_slot_t tx_slots[2];
+} fsx_bridge_arena_t;
+
+typedef struct {
+    fsx_rx_slot_t      rx_slots[FSX_RX_RING_SLOTS];
+    fsx_tx_frame_t     tx_frames[FSX_TX_RING_SLOTS];
+    int16_t            tx_accum[FSX_TX_SAMPLES * 2u];
+    fsx_scope_slot_t   scope_slots[FSX_SCOPE_SLOTS];
+    fsx_bridge_arena_t bridge;
 } fsx_audio_dma_arena_t;
 
 typedef char fsx_ad_size_must_fit_reserve[
@@ -200,6 +231,14 @@ typedef struct {
 typedef char fsx_tx_shared_size_must_be_0x80[
     (sizeof(fsx_tx_shared_t) == 0x80u) ? 1 : -1];
 
+enum fsx_tx_bridge_ram_status {
+    FSX_TX_BRIDGE_RAM_NONE = 0u,
+    FSX_TX_BRIDGE_RAM_RUNNING = 1u,
+    FSX_TX_BRIDGE_RAM_PASS = 2u,
+    FSX_TX_BRIDGE_RAM_FAIL = 3u,
+    FSX_TX_BRIDGE_RAM_CORRUPT = 4u,
+};
+
 enum fsx_tx_telemetry_valid {
     FSX_TX_VALID_POWER   = 1u << 0,
     FSX_TX_VALID_ALC     = 1u << 1,
@@ -240,6 +279,13 @@ typedef struct {
     int32_t  (*cat_rpc)(const char *cmd, char *resp, uint32_t resp_cap, uint32_t timeout_ms);
     int32_t  (*beep_send)(uint32_t type);
     uint32_t (*telemetry_valid_mask)(void);
+    /* W21 E9 USB-FSU1 bridge primitives (queue/poll logic lives in FSX.ftx1sys) */
+    fsx_bridge_arena_t *bridge_arena;
+    volatile uint8_t *bridge_active_ptr; /* bit0 active, bits1..3 MAIN RAM state, bits4..7 last error */
+    int32_t (*e9_send_raw)(const uint8_t *pkt269);
+    void (*bridge_diag_flush)(uint32_t idle_safe); /* update stable-idle state and flush one queued bridge log */
+    uint32_t (*bridge_log_event)(const char *level, const char *code, const char *detail); /* enqueue only; no SD I/O */
+    int32_t (*desktop_idle_set)(uint32_t idle, uint32_t wait_until_sent);
 } fsx_tx_host_ops_t;
 
 extern const fsx_tx_host_ops_t g_fsx_tx_host_ops;
@@ -248,11 +294,13 @@ uint32_t fsx_rom_sig_equal(uintptr_t addr, const uint8_t sig[12]);
 /* Resident hooks & lifecycle calls (resident in .stub_payload). */
 uint32_t fsx_radio_dma_source(uintptr_t stock);
 void     fsx_radio_dma_done(void);
+uint32_t fsx_uart_rx_e9_dispatch(uint8_t *packet, uint32_t length);
 int      fsx_on_uart_packet(uint8_t *packet, uint32_t length);
 void     fsx_rx_ring_tap(const volatile uint16_t *frame);
 void     fsx_scope_capture(const volatile uint8_t *frame);
 
 void     fsx_tx_enter_mode(void);
+int32_t  fsx_tx_set_desktop_idle(uint32_t idle, uint32_t wait_until_sent);
 void     fsx_tx_leave_mode(void);
 void     fsx_tx_force_stop_all(void);
 void     fsx_tx_stop_for_back(void);
@@ -263,6 +311,8 @@ uint32_t fsx_tx_link_ready(void);
 /* Provided by fsx.c */
 uint32_t fsx_is_ad_safe(void);
 uint32_t fsx_host_sd_is_mounted(void);
+uint32_t fsx_bridge_log_event(const char *level, const char *code, const char *detail);
+void fsx_bridge_log_flush_one(uint32_t now_ms, uint32_t idle_safe);
 
 /* Shared in-RAM ring enable flags read by hooks.S A32 audio/scope taps. */
 extern volatile uint32_t fsx_rx_ring_enabled;

@@ -16,7 +16,7 @@
 #define FSX_V3_MODULE_HEADER_BYTES 40u
 #define FSX_V3_MODULE_SLOT_BYTES   0x00018000u /* 96 KiB resident runtime & shell module */
 #define FSX_V3_MODULE_LOAD_ADDR    0x60904780u /* B1 top module slot below 32 KiB FSX stack */
-#define FSX_V3_PLATFORM_VERSION    0x00030105u
+#define FSX_V3_PLATFORM_VERSION    0x00030106u
 
 #define FSX_V3_APP_FLAG_THUMB_ENTRY (1u << 0)
 #define FSX_V3_APP_FLAG_FIXED_LOAD  (1u << 1)
@@ -64,6 +64,7 @@ enum fsx_v3_capability {
     FSX_V3_CAP_SCOPE            = 1u << 17,
     FSX_V3_CAP_CAT_RPC          = 1u << 18,
     FSX_V3_CAP_RTOS_SYNC        = 1u << 19,
+    FSX_V3_CAP_USB_TRANSPORT    = 1u << 20,
 };
 
 #define FSX_V3_CAPS_STAGE1 (FSX_V3_CAP_GFX | FSX_V3_CAP_FS | FSX_V3_CAP_INPUT | \
@@ -78,7 +79,7 @@ enum fsx_v3_capability {
 
 #define FSX_V3_CAPS_SUPPORTED (FSX_V3_CAPS_STAGE1 | FSX_V3_CAPS_TX_GROUP | \
                                FSX_V3_CAP_AUDIO_RING | FSX_V3_CAP_SCOPE | \
-                               FSX_V3_CAP_RTOS_SYNC)
+                               FSX_V3_CAP_RTOS_SYNC | FSX_V3_CAP_USB_TRANSPORT)
 
 typedef struct {
     char magic[4];

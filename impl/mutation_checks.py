@@ -335,6 +335,30 @@ TARGETS = {
         "test_verify_pipeline.ResourcePlanningTests.test_jobs_stay_at_least_one_when_memory_is_below_reserve",
         "remove the resource planner jobs lower bound of one",
     ),
+    "w21-main-bridge-gate": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_02_main_bridge_c_behavior_and_rx_elf_hooks",
+        "remove the MAIN bridge gate check",
+    ),
+    "w21-display-authoritative-gate": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_06_display_gate_precedes_service_and_detects_gate_mutation",
+        "bypass the DISPLAY gate before FSU/SD service",
+    ),
+    "w21-ui-path-allowlist": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_01_fsu1_service_core_loopback_and_webserial",
+        "allow writes beneath FTX-1/APP/UI/",
+    ),
+    "w21-enable-screen-confirmation": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_01_fsu1_service_core_loopback_and_webserial",
+        "advertise a radio-screen confirmation requirement",
+    ),
+    "w21-exit-heartbeat": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_03_unicorn_display_enter_heartbeat_leave_and_e9_tx_path",
+        "keep the bridge heartbeat active after desktop exit",
+    ),
+    "w21-drop-credit": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_08_unicorn_display_queue_drop_returns_credit_and_busy",
+        "remove DISPLAY credit restitution after dropping an E9 frame",
+    ),
 }
 
 INFRASTRUCTURE_MUTATIONS = {
@@ -365,6 +389,8 @@ FIRMWARE_MUTATIONS = {
     "w11-no-band-save", "w11-no-fb2-band-save", "w11-band-one-row-short",
     "w11-panel-band-y0", "w11-no-gr1-band-clean", "w11-no-fb2-band-clean",
     "w11-restore-before-frame", "w11-band-failure-reboots",
+    "w21-main-bridge-gate", "w21-display-authoritative-gate", "w21-ui-path-allowlist",
+    "w21-enable-screen-confirmation", "w21-exit-heartbeat", "w21-drop-credit",
 }
 
 EXPECTED_ASSERTIONS = {
@@ -407,6 +433,12 @@ EXPECTED_ASSERTIONS = {
     "w11-no-fb2-band-clean": "CACHE_CLEAN_DCACHE must cover the FB2 grid writeback range.",
     "w11-restore-before-frame": "Framebuffer history must not be restored before the first completed stock frame.",
     "w11-band-failure-reboots": "A failed scope history writeback must never reboot the radio.",
+    "w21-main-bridge-gate": "closed bridge must return CLOSED before queue-credit checks",
+    "w21-display-authoritative-gate": "DISPLAY gate must run before file service and app-active requests must stay busy",
+    "w21-ui-path-allowlist": "UI subtree must remain outside the path allowlist",
+    "w21-enable-screen-confirmation": "HELLO must advertise that screen confirmation is not required",
+    "w21-exit-heartbeat": "fsx_tx_poll must not emit bridge heartbeat after leaving mode",
+    "w21-drop-credit": "DISPLAY must return one bridge credit when dropping E9",
 }
 
 
@@ -794,8 +826,8 @@ def _run_infrastructure_mutation(name: str) -> dict[str, object]:
     elif name == "pipeline-order":
         _replace_once(
             copy_impl / "verify_pipeline.py",
-            'key=lambda name: (-float(status[name]["estimated_duration_seconds"]), name)',
-            'key=lambda name: (float(status[name]["estimated_duration_seconds"]), name)',
+            '-float(status[name]["estimated_duration_seconds"])',
+            'float(status[name]["estimated_duration_seconds"])',
         )
     elif name == "resource-jobs-floor":
         _replace_once(
@@ -881,6 +913,56 @@ def _replace_once(path: Path, old: str, new: str, *, count: int = 1) -> None:
 def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
     module = copy_root / "impl" / "fsx_v3_module.c"
     fsx = copy_root / "impl" / "fsx.c"
+    if name.startswith("w21-"):
+        bridge_main = copy_root / "release-inputs" / "vendor" / "fxp" / "firmware" / "fxp_main.c"
+        bridge_tx = copy_root / "impl" / "fsx_tx.c"
+        fsu_host = copy_root / "impl" / "fsu_host.c"
+        fsu_core = copy_root / "impl" / "fsu_service_core.c"
+        if name == "w21-main-bridge-gate":
+            _replace_once(
+                bridge_main,
+                "    if (!br->gate) {\n        br_enqueue_err(FXP_BRIDGE_ERR_CLOSED);\n        return;\n    }",
+                "    if (0) {\n        br_enqueue_err(FXP_BRIDGE_ERR_CLOSED);\n        return;\n    }",
+            )
+        elif name == "w21-display-authoritative-gate":
+            _replace_once(fsu_host, "    const uint16_t gate_status = host_gate_status(sh, 0u);",
+                          "    (void)host_gate_status(sh, 0u);\n"
+                          "    const uint16_t gate_status = FSU_HOST_GATE_OPEN;")
+        elif name == "w21-ui-path-allowlist":
+            _replace_once(
+                fsu_core,
+                '        if (segment_equals(folded, starts[i], ends[i], "UI") ||\n',
+                '        if ((0u && segment_equals(folded, starts[i], ends[i], "UI")) ||\n',
+            )
+            _replace_once(
+                fsu_core,
+                "    if (is_data) {\n",
+                '    if (count >= 4u && segment_equals(folded, starts[2], ends[2], "UI")) {\n'
+                "        sc_memcpy(output, parts, (uint32_t)length + 1u);\n"
+                "        return 0;\n"
+                "    }\n"
+                "    if (is_data) {\n",
+            )
+        elif name == "w21-enable-screen-confirmation":
+            _replace_once(
+                fsu_core,
+                "        put_u16(reply_payload + 10, 0u); /* no radio-screen confirmation required */\n",
+                "        put_u16(reply_payload + 10, 1u); /* injected confirmation requirement */\n",
+            )
+        elif name == "w21-exit-heartbeat":
+            _replace_once(bridge_tx, "    g_tx_rt.link_active_mode = 0u;",
+                          "    /* injected: retain active link mode */")
+            _replace_once(bridge_tx, "    g_tx_rt.bridge_active &= 0x0Eu;",
+                          "    /* injected: retain bridge active bit */")
+        elif name == "w21-drop-credit":
+            _replace_once(
+                bridge_tx,
+                "            tx_bridge_return_credit();\n            if (queue_full)\n                tx_bridge_busy_reply(packet + 3u, blen);",
+                "            if (queue_full)\n                tx_bridge_busy_reply(packet + 3u, blen);",
+            )
+        else:
+            raise ValueError(f"unknown W21 mutation: {name}")
+        return
     if name == "contract-r2-task-signature":
         _replace_once(module,
                       "return v3_equal((const volatile uint8_t *)(uintptr_t)(V3_NORTI_BASE + V3_ROM_CREATE), create_sig) &&",
@@ -911,8 +993,8 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
                           "        if (lease != FSX_V3_TX_IDLE || g_tx_rt.s.cw_tx_queued ||\n            g_tx_rt.s.swr_owned || LOAD(&fsx_rx_ring_enabled) || LOAD(&fsx_scope_enabled))\n            fsx_tx_force_stop_all();",
                           "        if (lease != FSX_V3_TX_IDLE || g_tx_rt.s.cw_tx_queued ||\n            g_tx_rt.s.swr_owned || LOAD(&fsx_rx_ring_enabled) || LOAD(&fsx_scope_enabled))\n            (void)0;")
         else:
-            _replace_once(tx, "    fsx_tx_force_stop_all();\n    g_tx_rt.link_active_mode = 0u;",
-                          "    g_tx_rt.link_active_mode = 0u;")
+            _replace_once(tx, "    fsx_tx_force_stop_all();\n    tx_bridge_diag_flush_internal(1u);\n    (void)fsx_tx_set_desktop_idle(0u, 0u);\n    g_tx_rt.link_active_mode = 0u;",
+                          "    tx_bridge_diag_flush_internal(1u);\n    (void)fsx_tx_set_desktop_idle(0u, 0u);\n    g_tx_rt.link_active_mode = 0u;")
     elif name.startswith("v31a-"):
         if name == "v31a-fs-multiopen":
             _replace_once(module,
@@ -1136,9 +1218,6 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
             "                   swap_band_log_subsystem, swap_band_log_target,\n"
             "                   swap_band_log_detail);\n"
             "    return 0u;",
-            "    append_fsx_log(swap_band_log_level, swap_band_log_code,\n"
-            "                   swap_band_log_subsystem, swap_band_log_target,\n"
-            "                   swap_band_log_detail);\n"
             "    swap_restore_reboot_fallback();")
     elif name.startswith("w6b-"):
         if name == "w6b-ma":
@@ -1222,6 +1301,26 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
         raise ValueError(f"unknown firmware mutation: {name}")
 
 
+def _build_artifact_hashes(copy_root: Path) -> dict[str, object]:
+    sfl = copy_root / "out" / "FTX-1_DISPLAY_V0110.SFL"
+    if not sfl.is_file():
+        raise RuntimeError(f"mutated build produced no SFL: {sfl}")
+    elfs = sorted(
+        (path for root in (copy_root / "out", copy_root / "tmp")
+         if root.is_dir() for path in root.rglob("*.elf") if path.is_file()),
+        key=lambda path: path.relative_to(copy_root).as_posix(),
+    )
+    if not elfs:
+        raise RuntimeError(f"mutated build produced no ELF files: {copy_root}")
+    return {
+        "sfl_sha256": hashlib.sha256(sfl.read_bytes()).hexdigest(),
+        "elf_sha256": {
+            path.relative_to(copy_root).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in elfs
+        },
+    }
+
+
 def _run_firmware_mutation(name: str) -> dict[str, object]:
     from v3_test_support import (
         ensure_sq9pd_display_sfl,
@@ -1239,9 +1338,12 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
             "Missing official/baseline DISPLAY SFL for firmware mutation; "
             "set FSX_STOCK_BASELINE_SFL and FSX_ZH_BASELINE_SFL"
         )
-    copy_root = HERE.parent / "tmp" / "mutation-checks" / name
+    task_tmp = Path(os.environ.get("FSX_TASK_TMPDIR", HERE.parent / "tmp")).resolve()
+    task_tmp.mkdir(parents=True, exist_ok=True)
+    copy_root = task_tmp / "mutation-checks" / f"{name}-{os.getpid()}"
     if copy_root.exists():
-        shutil.rmtree(copy_root)
+        raise RuntimeError(f"refusing to overwrite existing mutation workspace: {copy_root}")
+    copy_root.parent.mkdir(parents=True, exist_ok=True)
     shutil.copytree(HERE.parent, copy_root,
                     ignore=shutil.ignore_patterns("tmp", "out", "__pycache__", ".git", "release-root"))
     stock_dst = copy_root / "apps" / "tmp" / "sq9pd-v35" / "FTX-1_DISPLAY_V0110.SFL"
@@ -1255,11 +1357,16 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
     env["TMPDIR"] = str(task_tmp)
     env["FSX_TASK_TMPDIR"] = str(task_tmp)
     env["FSX_TMP_BUILD_ROOT"] = str(copy_root / "tmp")
+    if (env.get("FSX_BUILD_CCACHE") == "1"
+            and shutil.which("ccache") and shutil.which("clang")):
+        env.setdefault("CCACHE_DIR", env.get("FSX_CCACHE_DIR", str(task_tmp / "ccache")))
+        env["CCACHE_BASEDIR"] = str(copy_root)
+        env.setdefault("CCACHE_COMPILERCHECK", "content")
     if name.startswith("w10-"):
         env["FSX_SWAP_LEAN"] = "0"
     else:
         env.setdefault("FSX_SWAP_LEAN", "1")
-    env.setdefault("FSX_FXP_ROOT", str(copy_root / "release-inputs" / "vendor" / "fxp"))
+    env["FSX_FXP_ROOT"] = str(copy_root / "release-inputs" / "vendor" / "fxp")
     zig = resolve_zig(HERE.parent)
     if zig is not None:
         env.setdefault("FXP_ZIG", str(zig))
@@ -1285,6 +1392,7 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
         )
     if build.returncode != 0:
         raise RuntimeError(f"mutated firmware build failed; see {build_log}")
+    artifact_hashes = _build_artifact_hashes(copy_root)
     proc = subprocess.run(
         [py, "-m", "unittest", "-v", case],
         cwd=copy_root / "impl", env=env, stdout=subprocess.PIPE,
@@ -1351,11 +1459,18 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
         "w11-no-fb2-band-clean": "CACHE_CLEAN_DCACHE must cover the FB2 grid writeback range.",
         "w11-restore-before-frame": "Framebuffer history must not be restored before the first completed stock frame.",
         "w11-band-failure-reboots": "A failed scope history writeback must never reboot the radio.",
+        "w21-main-bridge-gate": "closed bridge must return CLOSED before queue-credit checks",
+        "w21-display-authoritative-gate": "DISPLAY gate must run before file service and app-active requests must stay busy",
+        "w21-ui-path-allowlist": "UI subtree must remain outside the path allowlist",
+        "w21-enable-screen-confirmation": "HELLO must advertise that screen confirmation is not required",
+        "w21-exit-heartbeat": "fsx_tx_poll must not emit bridge heartbeat after leaving mode",
+        "w21-drop-credit": "DISPLAY must return one bridge credit when dropping E9",
     }[name]
     caught = proc.returncode != 0 and expected in output
     record = {"mutation": name, "description": description, "case": case,
               "injected": True, "caught": caught, "mutated_copy": str(copy_root),
-              "build_log": str(build_log), "failure_excerpt": output[-1200:]}
+              "build_log": str(build_log), "artifact_hashes": artifact_hashes,
+              "failure_excerpt": output[-1200:]}
     print("MUTATION_RESULT " + json.dumps(record, sort_keys=True), flush=True)
     return record
 

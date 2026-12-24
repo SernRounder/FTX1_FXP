@@ -65,7 +65,8 @@ def _run_until_stop(m: R9Machine, entry: int, arg0: int) -> None:
 
 def main() -> None:
     manifest = json.loads((ROOT / "out" / "FSX-R9-manifest.json").read_text(encoding="utf-8"))
-    assert len(manifest["writes"]) == 23, f"Unexpected ROM write count: {len(manifest['writes'])}"
+    # W21 adds one registered DISPLAY E9 RX hook to the W11 write set.
+    assert len(manifest["writes"]) == 24, f"Unexpected ROM write count: {len(manifest['writes'])}"
 
     # 1. Healthy app polling exit_requested + delay_ticks exits without reboot.
     healthy_pkg = _build_inline_v3_pkg(

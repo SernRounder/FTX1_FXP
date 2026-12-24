@@ -18,8 +18,8 @@ from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
-from test_resources import (available_memory_kib, case_rss_estimate_kib,
-                            detect_resource_plan, print_plan, read_test_stats)
+from test_resources import (available_memory_kib, detect_resource_plan, print_plan,
+                            read_test_stats, step_rss_estimate_kib)
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -27,6 +27,10 @@ PYTHON = Path(sys.executable)
 GIB = 1024 ** 3
 DEFAULT_MEM_RESERVE_GB = 4.0
 MIN_START_EXTRA_GB = 2.0
+MAX_CONCURRENT_HEAVY_TASKS = 20
+HEAVY_TASK_KINDS = frozenset(("build", "test-case", "audit", "mutation", "snapshot"))
+
+
 def _mutation_names() -> tuple[str, ...]:
     """Read mutation names from mutation_checks.TARGETS so new mutations are never skipped."""
     import ast
@@ -66,6 +70,37 @@ def _mem_available_kib() -> int:
         if line.startswith("MemAvailable:"):
             return int(line.split()[1])
     raise RuntimeError("MemAvailable is unavailable; refusing to start work")
+
+
+def _process_tree_rss_kib(pid: int) -> int:
+    pending = [pid]
+    seen: set[int] = set()
+    total = 0
+    while pending:
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen.add(current)
+        proc_dir = Path("/proc") / str(current)
+        try:
+            status = (proc_dir / "status").read_text(encoding="ascii")
+            children = (proc_dir / "task" / str(current) / "children").read_text(
+                encoding="ascii")
+        except OSError:
+            continue
+        for line in status.splitlines():
+            if line.startswith("VmRSS:"):
+                try:
+                    total += int(line.split()[1])
+                except (IndexError, ValueError):
+                    pass
+                break
+        for child in children.split():
+            try:
+                pending.append(int(child))
+            except ValueError:
+                continue
+    return total
 
 
 def _address(value: Any) -> int:
@@ -261,10 +296,28 @@ def _stage_english_output(copy_root: Path) -> dict[str, str]:
     return hashes
 
 
+def _warm_snapshot_fixture(fixture_root: Path) -> int:
+    if os.environ.get("FSX_NO_SNAPSHOT") == "1":
+        return 0
+    impl_dir = fixture_root / "impl"
+    if not impl_dir.is_dir():
+        raise RuntimeError(f"snapshot fixture has no impl directory: {impl_dir}")
+    if str(impl_dir) in sys.path:
+        sys.path.remove(str(impl_dir))
+    sys.path.insert(0, str(impl_dir))
+    import test_fsx_r9
+
+    captures, restores = test_fsx_r9.warm_desktop_snapshot()
+    print(f"desktop snapshot warmup: captures={captures} restores={restores}", flush=True)
+    return 0
+
+
 def _internal(action: str, copy_root: Path) -> int:
     if action == "prepare-copy":
         _prepare_copy(copy_root)
         return 0
+    if action == "snapshot-warmup":
+        return _warm_snapshot_fixture(copy_root)
     if action == "stage-english":
         print(json.dumps(_stage_english_output(copy_root), sort_keys=True))
         return 0
@@ -290,7 +343,9 @@ def _internal(action: str, copy_root: Path) -> int:
     raise ValueError(f"unknown internal action {action}")
 
 
-def _step_defs(copy_root: Path, state_dir: Path) -> dict[str, dict[str, Any]]:
+def _step_defs(copy_root: Path, state_dir: Path,
+               affected_cases: set[str] | None = None,
+               include_audits: bool = True) -> dict[str, dict[str, Any]]:
     py = str(PYTHON)
     if str(HERE) not in sys.path:
         sys.path.insert(0, str(HERE))
@@ -300,36 +355,20 @@ def _step_defs(copy_root: Path, state_dir: Path) -> dict[str, dict[str, Any]]:
     full_cases = run_tests._collect_full_cases(HERE)
     platform_cases = run_tests._tier_cases(HERE, full_cases, "platform")
     app_cases = run_tests._tier_cases(HERE, full_cases, "apps")
+    if affected_cases is not None:
+        platform_cases = [case for case in platform_cases if case in affected_cases]
+        app_cases = [case for case in app_cases if case in affected_cases]
     full_copy_root = state_dir / "w10-full-copy-w8d"
+
     def command(*args: str, cwd: Path = ROOT, kind: str = "command",
                 workspace: str | None = None, case: str | None = None,
                 category: str | None = None) -> dict[str, Any]:
         return {"argv": [py, "-u", *args], "cwd": str(cwd), "slots": 1,
                 "kind": kind, "workspace": workspace, "case": case, "category": category}
+
     def helper(action: str, target_root: Path = copy_root) -> dict[str, Any]:
         return command(str(HERE / "verify_pipeline.py"), "_internal", action,
                        "--copy-root", str(target_root))
-    steps: dict[str, dict[str, Any]] = {
-        "build-zh": {"deps": [], **command("impl/build_r9.py", kind="build"),
-                     "env": {"FSX_SWAP_LEAN": "1"}},
-        # Both language builds share apps/tmp and tmp/probe-build scratch files.
-        "build-en": {"deps": ["build-zh"], **command("impl/build_r9.py", "--lang", "en", "--output-dir", "out/en", kind="build"),
-                     "env": {"FSX_SWAP_LEAN": "1"}},
-        "prepare-en-copy": {"deps": [], **{**helper("prepare-copy"), "kind": "internal"}},
-        "english-copy-build": {"deps": ["prepare-en-copy", "build-en"],
-                               **command("impl/build_r9.py", "--lang", "en", "--output-dir", "out",
-                                         cwd=copy_root, kind="build"),
-                               "env": {"FSX_SWAP_LEAN": "1"}},
-        "stage-english": {"deps": ["english-copy-build"], **{**helper("stage-english"), "kind": "internal"}},
-        "manifest-check": {"deps": ["build-zh", "build-en"], **{**helper("manifest-check"), "kind": "internal"}},
-        "release-sums-check": {"deps": ["build-zh", "build-en"],
-                               **{**helper("release-sums-check"), "kind": "internal"}},
-        "prepare-w10-full-copy": {"deps": [],
-                                  **{**helper("prepare-copy", full_copy_root), "kind": "internal"}},
-        "build-w10-full-zh": {"deps": ["prepare-w10-full-copy"],
-                               **command("impl/build_r9.py", cwd=full_copy_root, kind="build"),
-                               "env": {"FSX_SWAP_LEAN": "0"}},
-    }
 
     w10_full_swap_cases = {
         "test_fsx_r9.FSXR9FullTests.test_100_w10_full_swap_pending_page_flip_presents_one_complete_frame",
@@ -338,6 +377,67 @@ def _step_defs(copy_root: Path, state_dir: Path) -> dict[str, dict[str, Any]]:
         "test_fsx_r9.FSXR9FullTests.test_103_w10_fb1_not_borrowed_when_swap_is_not_ready",
         "test_fsx_r9.FSXR9FullTests.test_104_w10_fb1_not_borrowed_during_async_restore",
     }
+    smoke_cases = [case for case in run_tests.SMOKE_CASES if case != "audit_r9.py"]
+    unknown = sorted(set(smoke_cases) - set(full_cases))
+    if unknown:
+        raise RuntimeError("Unknown smoke cases: " + ", ".join(unknown))
+    if affected_cases is not None:
+        smoke_cases = [case for case in smoke_cases if case in affected_cases]
+
+    need_smoke = affected_cases is None or bool(smoke_cases)
+    need_w10 = affected_cases is None or bool(set(platform_cases) & w10_full_swap_cases)
+    snapshot_enabled = os.environ.get("FSX_NO_SNAPSHOT") != "1"
+    main_snapshot_cases = set(platform_cases) | set(app_cases)
+    main_snapshot_cases &= run_tests.SNAPSHOT_SAFE_CASES
+    english_snapshot_cases = set(smoke_cases) & run_tests.SNAPSHOT_SAFE_CASES
+    need_main_snapshot = snapshot_enabled and bool(main_snapshot_cases)
+    need_english_snapshot = snapshot_enabled and bool(english_snapshot_cases)
+
+    steps: dict[str, dict[str, Any]] = {
+        "build-zh": {"deps": [], **command("impl/build_r9.py", kind="build"),
+                     "env": {"FSX_SWAP_LEAN": "1"}},
+        # Both language builds share apps/tmp and tmp/probe-build scratch files.
+        "build-en": {"deps": ["build-zh"],
+                     **command("impl/build_r9.py", "--lang", "en", "--output-dir", "out/en", kind="build"),
+                     "env": {"FSX_SWAP_LEAN": "1"}},
+        "manifest-check": {"deps": ["build-zh", "build-en"],
+                           **{**helper("manifest-check"), "kind": "internal"}},
+        "release-sums-check": {"deps": ["build-zh", "build-en"],
+                               **{**helper("release-sums-check"), "kind": "internal"}},
+    }
+    if need_smoke:
+        steps.update({
+            "prepare-en-copy": {"deps": [], **{**helper("prepare-copy"), "kind": "internal"}},
+            "english-copy-build": {"deps": ["prepare-en-copy", "build-en"],
+                                   **command("impl/build_r9.py", "--lang", "en", "--output-dir", "out",
+                                             cwd=copy_root, kind="build"),
+                                   "env": {"FSX_SWAP_LEAN": "1"}},
+            "stage-english": {"deps": ["english-copy-build"],
+                              **{**helper("stage-english"), "kind": "internal"}},
+        })
+    if need_w10:
+        steps["prepare-w10-full-copy"] = {
+            "deps": [], **{**helper("prepare-copy", full_copy_root), "kind": "internal"}}
+        steps["build-w10-full-zh"] = {
+            "deps": ["prepare-w10-full-copy"],
+            **command("impl/build_r9.py", cwd=full_copy_root, kind="build"),
+            "env": {"FSX_SWAP_LEAN": "0"},
+        }
+    if need_main_snapshot:
+        warmup = helper("snapshot-warmup", ROOT)
+        warmup.update(kind="snapshot", deps=["build-zh", "build-en"], priority=100,
+                      estimate_case=sorted(main_snapshot_cases)[0],
+                      env={"FSX_SWAP_LEAN": "1"})
+        steps["snapshot-warmup"] = warmup
+    if need_english_snapshot:
+        warmup = command(str(HERE / "verify_pipeline.py"), "_internal", "snapshot-warmup",
+                         "--copy-root", str(copy_root), cwd=ROOT,
+                         kind="snapshot", workspace="english", category="snapshot")
+        warmup.update(deps=["stage-english"], priority=100,
+                      estimate_case=sorted(english_snapshot_cases)[0],
+                      env={"FSX_SWAP_LEAN": "1"})
+        steps["snapshot-warmup-english"] = warmup
+
     for case in platform_cases:
         key = f"test-platform::{case}"
         if case in w10_full_swap_cases:
@@ -346,39 +446,53 @@ def _step_defs(copy_root: Path, state_dir: Path) -> dict[str, dict[str, Any]]:
                                     category="platform", cwd=full_copy_root),
                           "env": {"FSX_SWAP_LEAN": "0"}}
         else:
-            steps[key] = {"deps": ["build-zh", "build-en"],
+            deps = ["build-zh", "build-en"]
+            if need_main_snapshot and case in run_tests.SNAPSHOT_SAFE_CASES:
+                deps.append("snapshot-warmup")
+            steps[key] = {"deps": deps,
                           **command(kind="test-case", workspace="main", case=case, category="platform"),
                           "env": {"FSX_SWAP_LEAN": "1"}}
     for case in app_cases:
-        key = f"test-apps::{case}"
-        steps[key] = {"deps": ["build-zh", "build-en"],
-                      **command(kind="test-case", workspace="main", case=case, category="apps"),
-                      "env": {"FSX_SWAP_LEAN": "1"}}
-    # Keep the independent audit that each prior suite executed, while putting it
-    # in the same single-slot task queue as tests, builds, and mutations.
-    for suite_name in ("platform", "apps"):
-        key = f"audit-{suite_name}"
-        steps[key] = {"deps": ["build-zh", "build-en"],
-                      **command(kind="audit", workspace="main", case="audit_r9.py", category=suite_name),
-                      "env": {"FSX_SWAP_LEAN": "1"}}
-    smoke_cases = [case for case in run_tests.SMOKE_CASES if case != "audit_r9.py"]
-    unknown = sorted(set(smoke_cases) - set(full_cases))
-    if unknown:
-        raise RuntimeError("Unknown smoke cases: " + ", ".join(unknown))
-    for case in smoke_cases:
-        key = f"test-smoke::{case}"
-        steps[key] = {"deps": ["stage-english"],
-                      **command(kind="test-case", workspace="english", case=case, category="smoke"),
-                      "env": {"FSX_SWAP_LEAN": "1"}}
-    steps["audit-smoke"] = {"deps": ["stage-english"],
-                            **command(kind="audit", workspace="english", case="audit_r9.py", category="smoke"),
-                            "env": {"FSX_SWAP_LEAN": "1"}}
+        deps = ["build-zh", "build-en"]
+        if need_main_snapshot and case in run_tests.SNAPSHOT_SAFE_CASES:
+            deps.append("snapshot-warmup")
+        steps[f"test-apps::{case}"] = {
+            "deps": deps,
+            **command(kind="test-case", workspace="main", case=case, category="apps"),
+            "env": {"FSX_SWAP_LEAN": "1"},
+        }
+    if include_audits:
+        # Keep the independent audit in the same queue as tests and mutations.
+        for suite_name in ("platform", "apps"):
+            key = f"audit-{suite_name}"
+            steps[key] = {"deps": ["build-zh", "build-en"],
+                          **command(kind="audit", workspace="main", case="audit_r9.py", category=suite_name),
+                          "env": {"FSX_SWAP_LEAN": "1"}}
+    if need_smoke:
+        for case in smoke_cases:
+            deps = ["stage-english"]
+            if need_english_snapshot and case in run_tests.SNAPSHOT_SAFE_CASES:
+                deps.append("snapshot-warmup-english")
+            steps[f"test-smoke::{case}"] = {
+                "deps": deps,
+                **command(kind="test-case", workspace="english", case=case, category="smoke"),
+                "env": {"FSX_SWAP_LEAN": "1"},
+            }
+        if include_audits:
+            steps["audit-smoke"] = {
+                "deps": ["stage-english"],
+                **command(kind="audit", workspace="english", case="audit_r9.py", category="smoke"),
+                "env": {"FSX_SWAP_LEAN": "1"},
+            }
     for name in MUTATIONS:
         mutation_case = TARGETS[name][0]
+        if affected_cases is not None and mutation_case not in affected_cases:
+            continue
         result_file = state_dir / f"mutation-{name}.json"
         steps[f"mutation-{name}"] = {"deps": ["build-zh", "build-en"], **command(
             "impl/mutation_checks.py", name,
-            "--result-file", str(result_file), kind="mutation")}
+            "--result-file", str(result_file), kind="mutation"),
+            "env": {"FSX_BUILD_CCACHE": "1"}}
         steps[f"mutation-{name}"]["estimate_case"] = mutation_case
         steps[f"mutation-{name}"]["mutation_result_file"] = str(result_file)
     return steps
@@ -403,7 +517,11 @@ def _ready_tasks(steps: dict[str, dict[str, Any]],
     ready = [name for name, spec in steps.items()
              if status[name]["status"] == "pending"
              and all(status[dep]["status"] == "success" for dep in spec.get("deps", []))]
-    ready.sort(key=lambda name: (-float(status[name]["estimated_duration_seconds"]), name))
+    ready.sort(key=lambda name: (
+        -float(steps[name].get("priority", 0)),
+        -float(status[name]["estimated_duration_seconds"]),
+        name,
+    ))
     return ready
 
 
@@ -416,6 +534,10 @@ def _next_ready_task(steps: dict[str, dict[str, Any]],
                      min_start_extra_kib: int,
                      on_memory_sample: Callable[[int], None] | None = None
                      ) -> tuple[str, int, int] | None:
+    heavy_active = sum(
+        1 for active_name in active
+        if steps[active_name].get("kind") in HEAVY_TASK_KINDS
+    )
     for name in _ready_tasks(steps, status):
         spec = steps[name]
         if spec.get("workspace") == "english":
@@ -425,6 +547,9 @@ def _next_ready_task(steps: dict[str, dict[str, Any]],
             )
             if english_active >= min(2, jobs):
                 continue
+        if (spec.get("kind") in HEAVY_TASK_KINDS
+                and heavy_active >= MAX_CONCURRENT_HEAVY_TASKS):
+            continue
         slots = int(spec["slots"])
         # Keep the highest-priority task at the head when it cannot fit. This
         # prevents a stream of smaller tasks from starving a multi-slot task.
@@ -503,7 +628,8 @@ def _resolve_external_inputs() -> tuple[bool, dict[str, str]]:
 
 def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = None,
                  mem_reserve_gb: float | None = None, assume_cpus: int | None = None,
-                 assume_mem_gb: float | None = None, plan_only: bool = False) -> int:
+                 assume_mem_gb: float | None = None, plan_only: bool = False,
+                 affected_files: list[str] | None = None) -> int:
     if jobs is not None and jobs < 1:
         raise ValueError("--jobs must be at least 1")
     if mem_reserve_gb is not None and mem_reserve_gb < 0:
@@ -515,21 +641,64 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
     task_tmp.mkdir(parents=True, exist_ok=True)
     os.environ["TMPDIR"] = str(task_tmp)
     os.environ["FSX_TASK_TMPDIR"] = str(task_tmp)
+    os.environ.setdefault("FSX_SFL_CACHE_DIR", str(task_tmp / "sfl-cache"))
+    os.environ.setdefault("FSX_DESKTOP_SNAPSHOT_CACHE_DIR",
+                          str(task_tmp / "desktop-snapshots"))
     os.environ["FSX_TEST_TIER"] = "full"
 
     scratch = ROOT / "tmp" / "pipeline" / f"{state_file.stem}-{os.getpid()}"
     copy_root = scratch / "english-copy-w8d"
     full_copy_root = scratch / "w10-full-copy-w8d"
-    steps = _step_defs(copy_root, scratch)
+    affected_plan = None
+    selected_cases = None
+    include_audits = True
+    if affected_files is not None:
+        if str(HERE) not in sys.path:
+            sys.path.insert(0, str(HERE))
+        import run_tests
+        affected_plan = run_tests._plan_affected_files(
+            HERE, affected_files, run_tests._load_impact(HERE),
+            run_tests._collect_full_cases(HERE))
+        selected_cases = set(affected_plan["selected_cases"])
+        include_audits = bool(
+            affected_plan["fallback_full"]
+            or "impl/audit_r9.py" in affected_plan["changed_files"])
+    steps = _step_defs(copy_root, scratch, selected_cases, include_audits)
+    old_state: dict[str, Any] = {}
+    if state_file.is_file():
+        try:
+            old_state = json.loads(state_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            old_state = {}
+    retry: dict[str, Any] = {}
+    if retry_state is not None:
+        try:
+            retry = json.loads(retry_state.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            retry = {}
+    retry_steps = retry.get("steps", {})
+    history_steps = old_state.get("steps", {})
+    for name, spec in steps.items():
+        prior_rows = (retry_steps.get(name, {}), history_steps.get(name, {}))
+        peaks = []
+        for row in prior_rows:
+            if not isinstance(row, dict):
+                continue
+            try:
+                peak = int(row.get("peak_rss_kb") or row.get("observed_peak_rss_kb") or 0)
+            except (TypeError, ValueError):
+                continue
+            if peak > 0:
+                peaks.append(peak)
+        if peaks:
+            spec["historical_rss_kb"] = max(peaks)
     workload = [str(spec.get("case")) for spec in steps.values()
                 if spec.get("kind") in ("test-case", "audit") and spec.get("case")]
-    workload.extend(str(spec["estimate_case"]) for spec in steps.values()
-                    if spec.get("estimate_case"))
-    # Builds, copies, and firmware mutations have no per-case RSS record.
-    workload.append("<unmeasured-pipeline-task>")
+    # Build, copy, and firmware mutation steps use their own history or the 1 GiB fallback.
     resource_plan = detect_resource_plan(
         stats_path=HERE / "test_stats.json",
         workload_cases=workload,
+        history_state_paths=(state_file, retry_state) if retry_state is not None else (state_file,),
         jobs_override=jobs,
         mem_reserve_gb=mem_reserve_gb,
         assume_cpus=assume_cpus,
@@ -539,6 +708,8 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
     if plan_only:
         print(f"PIPELINE_PLAN tasks={len(steps)} cases={sum(s.get('kind') == 'test-case' for s in steps.values())} "
               f"mutations={sum(s.get('kind') == 'mutation' for s in steps.values())} jobs={resource_plan.jobs}")
+        if affected_plan is not None:
+            print(json.dumps(affected_plan, ensure_ascii=False, indent=2))
         return 0
 
     ready, external_env = _resolve_external_inputs()
@@ -552,17 +723,6 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
     scratch.mkdir(parents=True, exist_ok=True)
     (scratch / "logs").mkdir(parents=True, exist_ok=True)
 
-    old_state: dict[str, Any] = {}
-    if state_file.is_file():
-        try:
-            old_state = json.loads(state_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            old_state = {}
-    retry = {}
-    if retry_state is not None:
-        retry = json.loads(retry_state.read_text(encoding="utf-8"))
-    retry_steps = retry.get("steps", {})
-    history_steps = old_state.get("steps", {})
     test_stats = read_test_stats(HERE / "test_stats.json")
     status: dict[str, dict[str, Any]] = {}
     for name, spec in steps.items():
@@ -592,6 +752,9 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
         "memavailable_start_kib": available_memory_kib(), "steps": status,
         "mem_reserve_gb": mem_reserve_gb,
         "mem_start_threshold_gb": mem_reserve_gb + MIN_START_EXTRA_GB,
+        "heavy_task_kinds": sorted(HEAVY_TASK_KINDS),
+        "heavy_task_limit": MAX_CONCURRENT_HEAVY_TASKS,
+        "heavy_task_concurrency_peak": 0,
         "actual_concurrency_peak": 0,
         "case_results": {},
         "note": "统一单任务池：构建、逐用例测试、独立英文构建、审计和变异均共享自适应槽位；smoke 已拆为单用例任务。",
@@ -619,14 +782,7 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
         _atomic_json(state_file, state)
 
     def estimated_rss_kib(spec: dict[str, Any]) -> int:
-        case = spec.get("estimate_case") or spec.get("case")
-        if case:
-            estimate = case_rss_estimate_kib(test_stats, str(case), 1024 * 1024)
-        else:
-            estimate = 1024 * 1024
-        if spec.get("kind") in ("build", "mutation"):
-            estimate = max(estimate, 1024 * 1024)
-        return estimate
+        return step_rss_estimate_kib(spec, test_stats, 1024 * 1024)
 
     def worker_impl(workspace: str, slot: int) -> Path:
         workspace_roots = {
@@ -705,6 +861,10 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
 
             for name, running in list(active.items()):
                 proc = running["proc"]
+                running["observed_peak_rss_kb"] = max(
+                    int(running.get("observed_peak_rss_kb", 0)),
+                    _process_tree_rss_kib(proc.pid),
+                )
                 code = proc.poll()
                 if code is None:
                     continue
@@ -723,7 +883,7 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
                     if test_row.get("status") != "pass":
                         task_ok = False
                     item["test_s"] = test_row.get("test_s")
-                    item["peak_rss_kb"] = test_row.get("peak_rss_kb")
+                    item["test_peak_rss_kb"] = test_row.get("peak_rss_kb")
                     item["test_status"] = test_row.get("status")
                     if test_row is not None and spec["kind"] == "test-case":
                         test_stats[str(spec["case"])] = {
@@ -743,6 +903,14 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
                     item["mutation_caught"] = caught
                     task_ok = task_ok and caught
 
+                observed_peak = int(running.get("observed_peak_rss_kb", 0))
+                item["observed_peak_rss_kb"] = observed_peak
+                if test_row is not None:
+                    observed_peak = max(
+                        observed_peak,
+                        int(test_row.get("peak_rss_kb") or 0),
+                    )
+                item["peak_rss_kb"] = observed_peak or None
                 slot = int(running["slot"])
                 slot_busy_seconds[slot] += elapsed
                 active_slots -= int(spec["slots"])
@@ -758,6 +926,10 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
                     state["case_results"][name] = {
                         "case": spec["case"], "status": test_row.get("status"),
                         "test_s": test_row.get("test_s"), "peak_rss_kb": test_row.get("peak_rss_kb"),
+                        "desktop_snapshot_captures": test_row.get("desktop_snapshot_captures", 0),
+                        "desktop_snapshot_restores": test_row.get("desktop_snapshot_restores", 0),
+                        "sfl_transform_cache_hits": test_row.get("sfl_transform_cache_hits", 0),
+                        "sfl_payload_cache_hits": test_row.get("sfl_payload_cache_hits", 0),
                         "actual_concurrency": item["actual_concurrency"],
                         "task": name, "category": spec.get("category"),
                     }
@@ -810,6 +982,13 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
                                     estimated_rss_kb=expected)
                 active[name] = {"proc": proc, "slot": slot, "log_handle": log_handle}
                 active_slots += slots
+                heavy_active = sum(
+                    1 for active_name in active
+                    if steps[active_name].get("kind") in HEAVY_TASK_KINDS
+                )
+                state["heavy_task_concurrency_peak"] = max(
+                    state["heavy_task_concurrency_peak"], heavy_active
+                )
                 state["actual_concurrency_peak"] = max(state["actual_concurrency_peak"], active_slots)
                 launched = True
                 changed = True
@@ -1042,12 +1221,14 @@ def main() -> int:
     run.add_argument("--retry-failed", type=Path, help="retry failed/blocked steps from a prior state file")
     run.add_argument("--assume-cpus", type=int, help="simulate a host with at most this many CPUs")
     run.add_argument("--assume-mem-gb", type=float, help="simulate this MemTotal and available-memory ratio")
+    run.add_argument("--affected", nargs="+", metavar="PATH",
+                     help="git-style changed project paths; unknown or dangerous paths run full")
     run.add_argument("--plan-only", action="store_true", help="print the resource plan and task count only")
     status = sub.add_parser("status", help="show one pipeline state file")
     status.add_argument("state_file", type=Path)
     internal = sub.add_parser("_internal", help=argparse.SUPPRESS)
-    internal.add_argument("action", choices=("prepare-copy", "stage-english", "manifest-check",
-                                               "release-sums-check"))
+    internal.add_argument("action", choices=("prepare-copy", "snapshot-warmup", "stage-english",
+                                               "manifest-check", "release-sums-check"))
     internal.add_argument("--copy-root", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "status":
@@ -1056,7 +1237,7 @@ def main() -> int:
     if args.command == "_internal":
         return _internal(args.action, args.copy_root)
     return run_pipeline(args.state_file, args.jobs, args.retry_failed, args.mem_reserve_gb,
-                        args.assume_cpus, args.assume_mem_gb, args.plan_only)
+                        args.assume_cpus, args.assume_mem_gb, args.plan_only, args.affected)
 
 
 if __name__ == "__main__":

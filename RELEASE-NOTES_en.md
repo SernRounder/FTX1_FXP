@@ -1,4 +1,39 @@
-# Release Notes: FSX v3.1.5c
+# Release Notes: FSX v3.1.6 (v3.1.6l, real-radio tested 2026-12-25)
+
+FSX v3.1.6l passed real-radio installation and operation testing. In-app frequency and meter updates worked normally.
+
+## USB file channel
+
+After the radio enters the FSX platform desktop, a computer can communicate with the platform through the radio's USB HRI serial port (`0x26AA:0x0030`). It supports directory listing, reading and writing data files, installing and deleting apps, and querying free space. Companion tools include the web APP platform (community market, radio apps, and file management), the PC self-test tool (shipped in the `selftest/` folder of the GitHub Release packages; on Windows run `python .\fsx_selftest.py --port COMx` in that folder), and the standalone web tool in `tools/webserial/`.
+
+Starting with v3.1.6l, write, install, and delete operations no longer require confirmation on the radio screen. Protections remain: the path allowlist permits only `FTX-1/APP/*.ftx1app` and `FTX-1/APP/DATA/**`; FXV3 package-header and SHA-256 checks; install and delete rejection while an app is running; and no overwriting an existing name. System files and locations `APP/UI/`, `FSX.ftx1sys`, `FONT.FXF`, `BUILD.ID`, `SWAP.BIN`, and `FSX.LOG` cannot be modified or deleted. A session expires after 60 seconds of inactivity, and the client automatically reopens it.
+
+## Major fixes
+
+- MAIN's serial receive first-byte classification could mistake an E9 frame for the 7-byte SWR-scan reply in the SQ9PD modification, truncating the 270-byte bridge response. With the bridge open, MAIN now receives 270 bytes; with it closed, the original SQ9PD 7-byte path remains, so SWR scanning is unaffected.
+- MAIN's E9 dispatch layer also bypasses the SQ9PD 7-byte branch.
+- While receiving E9 byte by byte, DISPLAY no longer treats an incomplete prefix as a short frame.
+- When the platform desktop is idle with no app running, MAIN periodic status frames drop to about 4 Hz to yield the serial port to the USB bridge. Full speed resumes immediately when an app starts, PTT transmits, the heartbeat times out, or the platform exits.
+- The bridge heartbeat timeout increases from 1.5 to 4 seconds. DISPLAY replies retry while the serial port is busy, for up to 2 seconds. `FSX.LOG` records each reply result and heartbeat statistics.
+
+## Version, compatibility, and checksums
+
+The platform version field remains `0x00030106`; the patch letter is not encoded in the field. About and `BUILD.ID` show `v3.1.6l`. Application and module ABI `0x0301` are unchanged, so existing apps do not need to be rebuilt. The first `0x2B40` bytes of DISPLAY are unchanged. Both MAIN and DISPLAY changed since v3.1.5c, so both modules must be flashed.
+
+| File | SHA-256 |
+|---|---|
+| Chinese MAIN | `2a5aaa2717f66c50c7bc95fe4e9d7788b7761c14e245147a54dea63f8feb3c51` |
+| Chinese DISPLAY | `4307dcf7178e84d219899c6ef33625c150e45f37a06796fcac95f091708d04a5` |
+| English MAIN | `a5dd5f4d02e557a07fe4f069c2ebe7740e2fe7da96652db52c4619591eec58ab` |
+| English DISPLAY | `3a83ea7a14fb5f1462c6c4c0be5fdb8bd71736973efc8a60976f84f2b2e765fc` |
+
+## v3.1.6 development process
+
+Development first fixed E9 bridge-frame dispatch and DISPLAY bytewise receive, then improved MAIN serial scheduling, bridge heartbeat handling, and DISPLAY reply retries. The related changes were validated on a real radio in v3.1.6l.
+
+SWR scanning and bottom-bar customization are SQ9PD's work. This release fixes the receive conflict with its 7-byte SWR-scan reply while preserving both features.
+
+## Historical Release: FSX v3.1.5c
 
 FSX v3.1.5 updates the DISPLAY platform version to `0x00030105`; application and module ABI `0x0301` and every table offset are unchanged. The about page and BUILD.ID show `v3.1.5c`. Passed real-device testing on 2026-12-10 (entry/exit, spectrum and waterfall history, spectrum grid, ATT/IPO/DNF/AGC panel, filter window, stock SD features).
 
@@ -6,7 +41,7 @@ With the scope on, entry no longer saves all five framebuffers (about 5 MB in v3
 
 Device timing (v3.1.5a log): SD write about 0.5–0.7 s, read about 0.19 s; entry/exit time is dominated by the enter/exit animations (about 3.3 s / 4.8 s).
 
-## v3.1.5 changes
+## Historical v3.1.5 changes
 
 - SWAP mask: ordinary lean pages `0x103` (B0/B1 + GR1 band), scope pages `0x303` (plus the FB2 grid band); unsupported pages and ROM signature mismatches still use full. `0x103`/`0x303` headers written by earlier builds remain readable.
 - A failed band write-back (bad address, read or CRC error) no longer reboots; the band is dropped for that exit and `W_SWAP_BAND` is logged in `FSX.LOG`.

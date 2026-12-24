@@ -142,6 +142,12 @@ impl/fixtures/v30-apps/SYSINFO.ftx1app
 impl/fixtures/v30-apps/manifest.json
 impl/font_data.h
 impl/freqhud_fxa.c
+impl/fsu_host.c
+impl/fsu_host.h
+impl/fsu_service_core.c
+impl/fsu_service_core.h
+impl/fsu_sha256.c
+impl/fsu_sha256.h
 impl/fsx.c
 impl/fsx_api.h
 impl/fsx_shell.c
@@ -192,6 +198,7 @@ impl/test_v31_contract.py
 impl/test_v31a_contract.py
 impl/test_v3_desktop_apps.py
 impl/test_v3_runtime.py
+impl/test_w21_usb_bridge.py
 impl/test_verify_pipeline.py
 impl/v3_test_support.py
 impl/verify_pipeline.py
@@ -344,3 +351,8 @@ tools/gen_api_reference.py
 tools/make_ftx1anim.py
 tools/make_ftx1font.py
 tools/sfl_tool.py
+tools/webserial/README.md
+tools/webserial/client.py
+tools/webserial/protocol.py
+tools/webserial/validate_webserial.py
+tools/webserial/webserial.html

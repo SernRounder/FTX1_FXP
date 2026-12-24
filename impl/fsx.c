@@ -748,28 +748,164 @@ static void FSX_AUX append_fsx_log(const char *level, const char *code,
     (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
 }
 
+/* Keep bridge diagnostics in resident RAM until an idle host poll can write safely. */
+enum {
+    FSX_BRIDGE_LOG_QUEUE_CAP = 8u,
+    FSX_BRIDGE_LOG_LEVEL_CAP = 8u,
+    FSX_BRIDGE_LOG_CODE_CAP = 32u,
+    FSX_BRIDGE_LOG_DETAIL_CAP = 160u,
+    FSX_BRIDGE_LOG_INTERVAL_MS = 10000u,
+    /* Require 2 s of uninterrupted safe desktop idle before bridge log writes. */
+    FSX_BRIDGE_LOG_STABLE_IDLE_MS = 2000u,
+    /* A missed idle poll longer than this restarts the continuous-idle window. */
+    FSX_BRIDGE_LOG_STABLE_POLL_GAP_MS = 250u,
+};
+
+typedef struct {
+    char level[FSX_BRIDGE_LOG_LEVEL_CAP];
+    char code[FSX_BRIDGE_LOG_CODE_CAP];
+    char detail[FSX_BRIDGE_LOG_DETAIL_CAP];
+} fsx_bridge_log_entry_t;
+
+static fsx_bridge_log_entry_t g_bridge_log_queue[FSX_BRIDGE_LOG_QUEUE_CAP] FSX_DATA;
+static volatile uint32_t g_bridge_log_wr FSX_DATA;
+static volatile uint32_t g_bridge_log_rd FSX_DATA;
+static volatile uint32_t g_bridge_log_dropped FSX_DATA;
+static uint32_t g_bridge_log_last_ms FSX_DATA;
+static uint32_t g_bridge_log_clock_ready FSX_DATA;
+static uint32_t g_bridge_log_idle_since_ms FSX_DATA;
+static uint32_t g_bridge_log_idle_last_poll_ms FSX_DATA;
+static uint32_t g_bridge_log_idle_started FSX_DATA;
+static volatile uint32_t g_bridge_log_activity_seen FSX_DATA;
+
+static void FSX_AUX copy_bridge_log_field(char *dst, uint32_t cap, const char *src)
+{
+    uint32_t i = 0u;
+    if (src == 0)
+        src = "-";
+    while (i + 1u < cap && src[i] != '\0') {
+        dst[i] = src[i];
+        ++i;
+    }
+    dst[i] = '\0';
+}
+
+static uint32_t FSX_AUX bridge_log_text_equal(const char *left, const char *right)
+{
+    if (left == 0 || right == 0)
+        return 0u;
+    while (*left != '\0' && *right != '\0') {
+        if (*left != *right)
+            return 0u;
+        ++left;
+        ++right;
+    }
+    return *left == *right;
+}
+
+static uint32_t FSX_AUX bridge_log_is_session_marker(const char *code)
+{
+    return bridge_log_text_equal(code, "I_BRIDGE_ON") ||
+           bridge_log_text_equal(code, "I_BRIDGE_OFF");
+}
+
+uint32_t FSX_AUX fsx_bridge_log_event(const char *level, const char *code, const char *detail)
+{
+    const uint32_t wr = __atomic_load_n(&g_bridge_log_wr, __ATOMIC_RELAXED);
+    const uint32_t rd = __atomic_load_n(&g_bridge_log_rd, __ATOMIC_ACQUIRE);
+    if ((uint32_t)(wr - rd) >= FSX_BRIDGE_LOG_QUEUE_CAP) {
+        (void)__atomic_fetch_add(&g_bridge_log_dropped, 1u, __ATOMIC_RELAXED);
+        __atomic_store_n(&g_bridge_log_activity_seen, 1u, __ATOMIC_RELEASE);
+        return 0u;
+    }
+    fsx_bridge_log_entry_t *entry = &g_bridge_log_queue[wr & (FSX_BRIDGE_LOG_QUEUE_CAP - 1u)];
+    copy_bridge_log_field(entry->level, sizeof(entry->level), level);
+    copy_bridge_log_field(entry->code, sizeof(entry->code), code);
+    copy_bridge_log_field(entry->detail, sizeof(entry->detail), detail);
+    __atomic_store_n(&g_bridge_log_wr, wr + 1u, __ATOMIC_RELEASE);
+    if (bridge_log_is_session_marker(code) == 0u)
+        __atomic_store_n(&g_bridge_log_activity_seen, 1u, __ATOMIC_RELEASE);
+    return 1u;
+}
+
+void FSX_AUX fsx_bridge_log_flush_one(uint32_t now_ms, uint32_t idle_safe)
+{
+    if (idle_safe == 0u || fsx.exit_requested != 0u ||
+        fsx.return_radio_requested != 0u ||
+        fsx.in_poweroff != 0u || fsx.swap_busy != 0u || fsx.in_anim != 0u ||
+        fsx.in_plugin != 0u || swap_ctx.anim_io_mode != 0u ||
+        swap_ctx.redraw_pending != 0u) {
+        g_bridge_log_idle_started = 0u;
+        return;
+    }
+
+    if (g_bridge_log_clock_ready == 0u) {
+        g_bridge_log_last_ms = now_ms;
+        g_bridge_log_clock_ready = 1u;
+    }
+    if (g_bridge_log_idle_started == 0u ||
+        (uint32_t)(now_ms - g_bridge_log_idle_last_poll_ms) > FSX_BRIDGE_LOG_STABLE_POLL_GAP_MS) {
+        g_bridge_log_idle_since_ms = now_ms;
+        g_bridge_log_idle_started = 1u;
+    }
+    g_bridge_log_idle_last_poll_ms = now_ms;
+    if ((uint32_t)(now_ms - g_bridge_log_idle_since_ms) < FSX_BRIDGE_LOG_STABLE_IDLE_MS ||
+        (uint32_t)(now_ms - g_bridge_log_last_ms) < FSX_BRIDGE_LOG_INTERVAL_MS ||
+        (*(const volatile uint32_t *)(uintptr_t)FAT_MOUNT_FLAGS & 0xC0u) != 0xC0u ||
+        __atomic_load_n(&g_bridge_log_activity_seen, __ATOMIC_ACQUIRE) == 0u)
+        return;
+
+    const uint32_t rd = __atomic_load_n(&g_bridge_log_rd, __ATOMIC_RELAXED);
+    const uint32_t wr = __atomic_load_n(&g_bridge_log_wr, __ATOMIC_ACQUIRE);
+    if (rd != wr) {
+        const fsx_bridge_log_entry_t *entry =
+            &g_bridge_log_queue[rd & (FSX_BRIDGE_LOG_QUEUE_CAP - 1u)];
+        append_fsx_log(entry->level, entry->code, "BRIDGE", "USB", entry->detail);
+        __atomic_store_n(&g_bridge_log_rd, rd + 1u, __ATOMIC_RELEASE);
+        g_bridge_log_last_ms = now_ms;
+        return;
+    }
+
+    const uint32_t dropped = __atomic_exchange_n(&g_bridge_log_dropped, 0u, __ATOMIC_ACQ_REL);
+    if (dropped != 0u) {
+        char detail[32];
+        uint32_t n = 0u;
+        log_put_s(detail, &n, sizeof(detail), "events_dropped=");
+        log_put_u32(detail, &n, sizeof(detail), dropped, 1u);
+        detail[n] = '\0';
+        append_fsx_log("WARN", "W_BRIDGE_LOG_OVERFLOW", "BRIDGE", "USB", detail);
+        g_bridge_log_last_ms = now_ms;
+    }
+}
+
 static void FSX_COLD append_swap_timing(const char *phase)
 {
+    static const char *const k_names[13] = {
+        "swap_save_ms=", "swap_restore_ms=", "sd_read_ms=", "sd_write_ms=",
+        "crc_ms=", "seek_count=", "read_bytes=", "write_bytes=",
+        "anim_validate_ms=", "anim_play_ms=", "module_load_ms=",
+        "cold_load_ms=", "exit_redraw_ms="
+    };
+    const uint32_t raw[13] = {
+        fsx.swap_save_ms, fsx.swap_restore_ms,
+        swap_ctx.swap_sd_read_cycles, swap_ctx.swap_sd_write_cycles,
+        swap_ctx.swap_crc_cycles, swap_ctx.swap_seek_count,
+        swap_ctx.swap_read_bytes, swap_ctx.swap_write_bytes,
+        swap_ctx.anim_validate_cycles, swap_ctx.anim_play_cycles,
+        swap_ctx.module_load_cycles, swap_ctx.cold_load_cycles,
+        swap_ctx.redraw_start_cycles
+    };
+    const uint16_t div_mask = 0x1F1Cu; /* bits 2,3,4,8,9,10,11,12 convert cycles->ms */
     char detail[288];
     uint32_t n = 0u;
-#define SWAP_LOG_FIELD(name, value) do { \
-        if (n != 0u) log_put_c(detail, &n, sizeof(detail), ' '); \
-        log_put_s(detail, &n, sizeof(detail), name "="); \
-        log_put_u32(detail, &n, sizeof(detail), (value), 1u); \
-    } while (0)
-    SWAP_LOG_FIELD("swap_save_ms", fsx.swap_save_ms);
-    SWAP_LOG_FIELD("swap_restore_ms", fsx.swap_restore_ms);
-    SWAP_LOG_FIELD("sd_read_ms", u32_div(swap_ctx.swap_sd_read_cycles, 5879u));
-    SWAP_LOG_FIELD("sd_write_ms", u32_div(swap_ctx.swap_sd_write_cycles, 5879u));
-    SWAP_LOG_FIELD("crc_ms", u32_div(swap_ctx.swap_crc_cycles, 5879u));
-    SWAP_LOG_FIELD("seek_count", swap_ctx.swap_seek_count);
-    SWAP_LOG_FIELD("read_bytes", swap_ctx.swap_read_bytes);
-    SWAP_LOG_FIELD("write_bytes", swap_ctx.swap_write_bytes);
-    SWAP_LOG_FIELD("anim_validate_ms", u32_div(swap_ctx.anim_validate_cycles, 5879u));
-    SWAP_LOG_FIELD("anim_play_ms", u32_div(swap_ctx.anim_play_cycles, 5879u));
-    SWAP_LOG_FIELD("module_load_ms", u32_div(swap_ctx.module_load_cycles, 5879u));
-    SWAP_LOG_FIELD("cold_load_ms", u32_div(swap_ctx.cold_load_cycles, 5879u));
-    SWAP_LOG_FIELD("exit_redraw_ms", u32_div(swap_ctx.redraw_start_cycles, 5879u));
+    uint32_t i;
+    for (i = 0u; i < 13u; i++) {
+        uint32_t v = raw[i];
+        if ((div_mask & (1u << i)) != 0u) v = u32_div(v, 5879u);
+        if (n != 0u) log_put_c(detail, &n, sizeof(detail), ' ');
+        log_put_s(detail, &n, sizeof(detail), k_names[i]);
+        log_put_u32(detail, &n, sizeof(detail), v, 1u);
+    }
     if (n != 0u) log_put_c(detail, &n, sizeof(detail), ' ');
     log_put_s(detail, &n, sizeof(detail), "swap_mode=");
     if ((swap_ctx.hdr.entry_id & SWAP_HEADER_MODE_LEAN) == 0u)
@@ -787,7 +923,6 @@ static void FSX_COLD append_swap_timing(const char *phase)
         log_put_s(detail, &n, sizeof(detail), " redraw=timeout");
     }
     detail[n] = '\0';
-#undef SWAP_LOG_FIELD
     append_fsx_log("INFO", "I_SWAP_TIMING", "SWAP", phase, detail);
 }
 
@@ -1060,6 +1195,26 @@ static uint32_t FSX_AUX crc32_update(uint32_t crc, const uint8_t *data, uint32_t
     return crc;
 }
 
+static uint32_t FSX_COLD crc32_update_byte_table(uint32_t crc, const uint8_t *data,
+                                                   uint32_t size, const uint32_t *table)
+{
+    for (uint32_t i = 0u; i < size; ++i)
+        crc = (crc >> 8) ^ table[(crc ^ data[i]) & 0xFFu];
+    return crc;
+}
+
+static void FSX_COLD crc32_init_byte_table(uint32_t *table)
+{
+    for (uint32_t i = 0u; i < 256u; ++i) {
+        uint32_t value = i;
+        for (uint32_t bit = 0u; bit < 8u; ++bit) {
+            const uint32_t mask = 0u - (value & 1u);
+            value = (value >> 1) ^ (0xEDB88320u & mask);
+        }
+        table[i] = value;
+    }
+}
+
 static uint32_t FSX_AUX crc32_ieee(const uint8_t *data, uint32_t size)
 {
     return ~crc32_update(0xFFFFFFFFu, data, size);
@@ -1126,7 +1281,7 @@ static void FSX_AUX clear_cold_code(void)
 }
 
 /* Preserve the unused A-tail before staging animation code there in full mode. */
-static uint32_t FSX_AUX swap_presave_a_tail(void)
+static uint32_t FSX_COLD swap_presave_a_tail(void)
 {
     uint32_t zero = 0u;
     uint32_t rem = A_TAIL_SWAP_SIZE;
@@ -3211,16 +3366,19 @@ static uint32_t FSX_COLD v3_module_open_and_check_header(void **out_fp,
 }
 
 __attribute__((used))
-uint32_t FSX_COLD verify_v3_module_file(fsx_v3_module_header_t *out_header)
+uint32_t FSX_AUX verify_v3_module_file(fsx_v3_module_header_t *out_header)
 {
     fsx_v3_module_header_t header;
     uint8_t buffer[256];
+    uint32_t crc_table[256];
     uint32_t remain;
     uint32_t crc;
     void *fp = 0;
     if (!out_header || v3_module_open_and_check_header(&fp, &header) == 0u)
         return 0u;
-    crc = crc32_update(0xFFFFFFFFu, (const uint8_t *)&header, sizeof(header));
+    crc32_init_byte_table(crc_table);
+    crc = crc32_update_byte_table(0xFFFFFFFFu, (const uint8_t *)&header,
+                                  sizeof(header), crc_table);
     remain = header.image_size;
     while (remain != 0u) {
         uint32_t chunk = (remain > sizeof(buffer)) ? (uint32_t)sizeof(buffer) : remain;
@@ -3229,7 +3387,7 @@ uint32_t FSX_COLD verify_v3_module_file(fsx_v3_module_header_t *out_header)
             (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
             return 0u;
         }
-        crc = crc32_update(crc, buffer, chunk);
+        crc = crc32_update_byte_table(crc, buffer, chunk, crc_table);
         remain -= chunk;
     }
     (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
@@ -3242,6 +3400,7 @@ uint32_t FSX_COLD verify_v3_module_file(fsx_v3_module_header_t *out_header)
 static uint32_t FSX_COLD load_v3_module_once(fsx_v3_module_header_t *out_header)
 {
     fsx_v3_module_header_t header;
+    uint32_t image_crc;
     uint32_t file_crc;
     void *fp = 0;
     if (!out_header || v3_module_open_and_check_header(&fp, &header) == 0u)
@@ -3252,12 +3411,12 @@ static uint32_t FSX_COLD load_v3_module_once(fsx_v3_module_header_t *out_header)
         return 0u;
     }
     (void)CALL(int32_t (*)(void *), FAT_FCLOSE)(fp);
-    if (crc32_ieee((const uint8_t *)(uintptr_t)FSX_V3_MODULE_LOAD_ADDR,
-                   header.image_size) != header.image_crc32)
+    image_crc = crc32_ieee((const uint8_t *)(uintptr_t)FSX_V3_MODULE_LOAD_ADDR,
+                           header.image_size);
+    if (image_crc != header.image_crc32)
         return 0u;
-    file_crc = crc32_update(0xFFFFFFFFu, (const uint8_t *)&header, sizeof(header));
-    file_crc = ~crc32_update(file_crc, (const uint8_t *)(uintptr_t)FSX_V3_MODULE_LOAD_ADDR,
-                             header.image_size);
+    file_crc = crc32_combine(crc32_ieee((const uint8_t *)&header, sizeof(header)),
+                             image_crc, header.image_size);
     if (file_crc != fsx_v3_expected_module_crc)
         return 0u;
     if (header.bss_size != 0u) {

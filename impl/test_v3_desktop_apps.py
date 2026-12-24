@@ -943,7 +943,8 @@ int app_main(const fsx_v3_ctx *k) {
         pkg_path = ROOT / "out" / "test-apps" / "RATEPROBE.ftx1app"
         zig = resolve_zig(ROOT)
         if zig is not None:
-            env = {**os.environ, "TMPDIR": str(ROOT / "tmp"), "FXP_ZIG": str(zig)}
+            task_tmp = os.environ.get("FSX_TASK_TMPDIR", os.environ.get("TMPDIR", str(ROOT.parent / "tmp")))
+            env = {**os.environ, "TMPDIR": task_tmp, "FXP_ZIG": str(zig)}
             subprocess.run([sys.executable, str(ROOT / "apps" / "rateprobe" / "build.py")],
                            check=True, env=env)
         elif not pkg_path.is_file():
@@ -1287,7 +1288,11 @@ int app_main(const fsx_v3_ctx *k) {
             # while .stub_data_ext (fsx_v3_kernel_sem_id) remains resident across exits.
             machine.write_u32(machine.syms["fsx_v3_module_loaded"], 0)
             machine.mu.mem_write(mod_img_end, mod_bss_bytes)
-            ok = machine.call_thumb(machine.syms["load_v3_font_module"], count=2_000_000)
+            # Module growth adds a second full-image CRC pass plus BSS clearing.
+            load_step_budget = 2_000_000 + (int(mod_hdr["image_size"]) +
+                                              int(mod_hdr["bss_size"])) * 64
+            ok = machine.call_thumb(machine.syms["load_v3_font_module"],
+                                    count=load_step_budget)
             self.assertEqual(ok, 1, f"cycle {cycle}: load_v3_font_module failed")
             machine.call_thumb(machine.mod_syms["scan_sd_plugins"])
             self.assertEqual(machine.read_u32(fsx_base + 0x5C), 1)

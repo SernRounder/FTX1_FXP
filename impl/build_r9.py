@@ -113,6 +113,9 @@ LABEL_HOOK_SITE = 0x6041F3A8
 THUMB_GATE_SITE = 0x604C04D6
 THUMB_GATE_PATCH = bytes.fromhex("0e2b")
 FAT_REMOVE_DIR_SITE = 0x6046BF0C
+UART_RX_E9_SITE = 0x604C98F4
+UART_RX_E9_STOCK = bytes.fromhex("0500a0e1")
+FIXED_PATCH_SITE_COUNT = 23
 FAT_REMOVE_DIR_STOCK = bytes.fromhex("100010e3")
 
 os.environ["TMPDIR"] = str(TMP_BUILD)
@@ -139,6 +142,11 @@ def translate_tool_cmd(argv: list[str]) -> list[str]:
     if not argv:
         return argv
     tool = argv[0]
+    if tool == "clang" and os.environ.get("FSX_BUILD_CCACHE") == "1":
+        ccache = shutil.which("ccache")
+        clang = shutil.which("clang")
+        if ccache and clang:
+            return [ccache, clang, *argv[1:]]
     if tool == "clang" and shutil.which("clang") is None:
         zig = resolve_zig()
         if zig is None:
@@ -225,7 +233,18 @@ def resolve_build_date() -> str:
 
 
 def run(*args: object, env: dict[str, str] | None = None) -> None:
-    cmd = translate_tool_cmd([str(arg) for arg in args])
+    argv = [str(arg) for arg in args]
+    if (argv and argv[0] == "clang"
+            and (os.environ.get("FSX_BUILD_CCACHE") == "1"
+                 or os.environ.get("FSX_REPRODUCIBLE_PATHS") == "1")):
+        source_root = str(HERE.parent.resolve())
+        prefix_maps = [
+            f"-ffile-prefix-map={source_root}=/fsx-build",
+            f"-fdebug-prefix-map={source_root}=/fsx-build",
+            f"-fmacro-prefix-map={source_root}=/fsx-build",
+        ]
+        argv[1:1] = prefix_maps
+    cmd = translate_tool_cmd(argv)
     subprocess.run(cmd, check=True, env=env)
 
 
@@ -264,6 +283,30 @@ def verify_second_region_registry() -> None:
                 f"Second code range conflicts with {claim.get('patch')} claim "
                 f"{claim['start']}-{claim['end']}"
             )
+
+
+def verify_patch_point_registry() -> None:
+    site = UART_RX_E9_SITE
+    end = site + 4
+    claims_path = REPO / "registry" / "DISPLAY" / "V0110" / "claims.json"
+    claims = json.loads(claims_path.read_text(encoding="utf-8")).get("claims", [])
+    registered = [row for row in claims if row.get("patch") == "usb-file-bridge-e9-rx"]
+    if len(registered) != 1 or int(registered[0]["start"], 16) != site or \
+            int(registered[0]["end"], 16) != end:
+        raise SystemExit(f"E9 RX patch point {site:#010x}-{end:#010x} is not exactly registered")
+    for row in claims:
+        claim_start = int(row["start"], 16)
+        claim_end = int(row["end"], 16)
+        if claim_start < end and site < claim_end and row is not registered[0]:
+            raise SystemExit(f"E9 RX patch point overlaps {row.get('patch')} claim")
+
+    protected = json.loads(PROTECTED.read_text(encoding="utf-8"))
+    for row in protected["regions"]:
+        region_start = int(row["start"], 16)
+        region_end = int(row["end"], 16)
+        if region_start < end and site < region_end:
+            raise SystemExit(f"E9 RX patch point intersects protected region {row['start']}-{row['end']}")
+    print(f"Registered E9 RX patch point {site:#010x}-{end:#010x}; protected regions remain unchanged")
 
 
 def verify_protected(stock_payload: bytes, cand_payload: bytes) -> list[dict[str, object]]:
@@ -420,6 +463,9 @@ def compile_v3_runtime_module(output: Path) -> dict[str, object]:
     font_obj = TMP_BUILD / "fsx_v3_font.o"
     shell_obj = TMP_BUILD / "fsx_shell.o"
     vfp_obj = TMP_BUILD / "fsx_vfp_mod.o"
+    fsu_sha_obj = TMP_BUILD / "fsu_sha256.o"
+    fsu_core_obj = TMP_BUILD / "fsu_service_core.o"
+    fsu_host_obj = TMP_BUILD / "fsu_host.o"
     asm_obj = TMP_BUILD / "fsx_v3_task.o"
     elf_path = TMP_BUILD / "fsx_v3_module.elf"
     common_flags = [
@@ -427,23 +473,35 @@ def compile_v3_runtime_module(output: Path) -> dict[str, object]:
         "-Wall", "-Wextra", "-Werror", "-ffunction-sections", "-fdata-sections",
         "-fno-builtin", "-fno-unwind-tables", "-fno-asynchronous-unwind-tables",
     ]
-    run(*common_flags, "-mfloat-abi=soft", "-Oz",
+    outliner = ["-mllvm", "-enable-machine-outliner=always"]
+    # Keep glyph-cache hot paths out of machine outlining; preserve module, shell, and VFP codegen.
+    run(*common_flags, "-mfloat-abi=soft", "-Oz", *outliner,
         "-I", PLUGIN_DIR, "-c", HERE / "fsx_v3_module.c", "-o", c_obj)
     verify_soft_float_elf(c_obj)
+    run(*common_flags, "-mfloat-abi=soft", "-Oz", *outliner,
+        "-c", HERE / "fsu_sha256.c", "-o", fsu_sha_obj)
+    verify_soft_float_elf(fsu_sha_obj)
+    run(*common_flags, "-mfloat-abi=soft", "-Oz", *outliner,
+        "-c", HERE / "fsu_service_core.c", "-o", fsu_core_obj)
+    verify_soft_float_elf(fsu_core_obj)
+    run(*common_flags, "-mfloat-abi=soft", "-Oz", *outliner,
+        "-I", PLUGIN_DIR, "-I", HERE, "-c", HERE / "fsu_host.c", "-o", fsu_host_obj)
+    verify_soft_float_elf(fsu_host_obj)
     run(*common_flags, "-mfloat-abi=softfp", "-mfpu=vfpv3-d16", "-Os",
         "-I", HERE, "-c", HERE / "fsx_v3_font.c", "-o", font_obj)
-    run(*common_flags, "-mfloat-abi=soft", "-Oz",
+    run(*common_flags, "-mfloat-abi=soft", "-Oz", *outliner,
         "-Wno-unused-function", "-Wno-unused-const-variable",
         f'-DFSX_BUILD_DATE="{resolve_build_date()}"',
         "-I", HERE, "-I", TEMP_ROOT, "-c", HERE / "fsx_shell.c", "-o", shell_obj)
-    run(*common_flags, "-mfloat-abi=softfp", "-mfpu=vfpv3-d16", "-Oz",
+    run(*common_flags, "-mfloat-abi=softfp", "-mfpu=vfpv3-d16", "-Oz", *outliner,
         "-Wno-unused-function", "-I", HERE, "-c", HERE / "fsx_vfp.c", "-o", vfp_obj)
     run("clang", "--target=armv7a-none-eabi", "-mcpu=cortex-a9", "-marm",
         "-mfloat-abi=softfp", "-mfpu=neon", "-c", HERE / "fsx_v3_task.S",
         "-o", asm_obj)
-    run("ld.lld", "-T", HERE / "fsx_v3_module.ld", "--gc-sections", "--no-undefined",
+    run("ld.lld", "-T", HERE / "fsx_v3_module.ld", "--gc-sections", "--icf=all", "--no-undefined",
         f"-Map={TMP_BUILD / 'fsx_v3_module.map'}",
-        asm_obj, c_obj, font_obj, shell_obj, vfp_obj, "-o", elf_path)
+        asm_obj, c_obj, font_obj, shell_obj, vfp_obj,
+        fsu_sha_obj, fsu_core_obj, fsu_host_obj, "-o", elf_path)
     return fsx_v3_pack.pack_module(elf_path, output)
 
 
@@ -603,6 +661,7 @@ def main() -> None:
     TEMP_ROOT.mkdir(parents=True, exist_ok=True)
     TMP_BUILD.mkdir(parents=True, exist_ok=True)
     verify_second_region_registry()
+    verify_patch_point_registry()
     TMP.mkdir(parents=True, exist_ok=True)
     if SD_ROOT.exists():
         shutil.rmtree(SD_ROOT)
@@ -975,6 +1034,7 @@ def main() -> None:
             LABEL_HOOK_SITE: bytes.fromhex("df f8 00 f0 ed 31 6c 60"),
             THUMB_GATE_SITE: bytes.fromhex("0e 2b"),
             FAT_REMOVE_DIR_SITE: FAT_REMOVE_DIR_STOCK,
+            UART_RX_E9_SITE: UART_RX_E9_STOCK,
         }
     else:
         expected = {
@@ -1000,7 +1060,10 @@ def main() -> None:
             LABEL_HOOK_SITE: bytes.fromhex("bc f1 08 0f 03 d8 03 49"),
             THUMB_GATE_SITE: bytes.fromhex("09 2b"),
             FAT_REMOVE_DIR_SITE: FAT_REMOVE_DIR_STOCK,
+            UART_RX_E9_SITE: UART_RX_E9_STOCK,
         }
+    if len(expected) != FIXED_PATCH_SITE_COUNT:
+        raise ValueError(f"Expected {FIXED_PATCH_SITE_COUNT} fixed patch sites, got {len(expected)}")
     for address, raw in expected.items():
         off = address - IMAGE_BASE
         if bytes(image[off:off + len(raw)]) != raw:
@@ -1030,6 +1093,7 @@ def main() -> None:
         (VFP_SVC_SW_SITE, symbols["fsx_vfp_svc_sw"], False, "A32 NORTi SVC VFP switch hook"),
         (VFP_EXT_SW_SITE, symbols["fsx_vfp_ext_sw"], False, "A32 NORTi EXT VFP switch hook"),
         (FAT_REMOVE_DIR_SITE, symbols["fsx_fat_remove_dir_hook"], False, "A32 FAT_REMOVE empty dir gate hook"),
+        (UART_RX_E9_SITE, symbols["fsx_uart_rx_e9_hook"], False, "A32 UART RX 0xE9 frame hook"),
     ):
         put(site, branch_a32(site, target, link=link), purpose, expected[site])
 
@@ -1069,7 +1133,7 @@ def main() -> None:
     out_sfl.write_bytes(result_sfl)
     sfl_hash = sha256(result_sfl)
     build_date = resolve_build_date()
-    variant = f"FSX-v3.1.5c-{BUILD_LANG.upper()}"
+    variant = f"FSX-v3.1.6l-{BUILD_LANG.upper()}"
     build_id_path = SD_UI / "BUILD.ID"
     build_id = f"{sfl_hash}\n{variant} {build_date}\n".encode("ascii")
     build_id_path.write_bytes(build_id)
@@ -1124,7 +1188,7 @@ def main() -> None:
         "exact_diff_vs_v2_dev": diff_ranges,
         "font_atlas": fxf_meta,
         "v3": {
-            "platform_version": "0x00030105",
+            "platform_version": "0x00030106",
             "abi_version": "0x0301",
             "runtime_module": runtime_meta,
             "demo_app": demo3_meta,

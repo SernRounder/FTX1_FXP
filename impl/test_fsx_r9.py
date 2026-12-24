@@ -35,7 +35,7 @@ from unicorn.arm_const import (
 
 HERE = Path(__file__).resolve().parent
 WORK = HERE.parent
-OUT = WORK / "out"
+OUT = Path(os.environ.get("FSX_TEST_OUT", str(WORK / "out"))).resolve()
 TMP = OUT
 SD_APP = OUT / "test-fixtures" / "APP"
 PNG_DIR = OUT / "renders"
@@ -55,8 +55,10 @@ from sfl_tool import unpack_sfl  # noqa: E402
 from v3_test_support import (  # noqa: E402
     build_inline_v3_pkg,
     install_v3_rom_stubs,
+    load_desktop_snapshot,
     resolve_stock_display_sfl,
     resolve_zh_baseline_sfl,
+    store_desktop_snapshot,
 )
 
 DISP_SFL = OUT / "FTX-1_DISPLAY_V0110.SFL"
@@ -67,6 +69,14 @@ V2_DEV_DISP_SFL = resolve_zh_baseline_sfl(WORK)
 V17_DISP_SFL = Path(os.environ["FSX_V17_DISPLAY_SFL"]) if os.environ.get("FSX_V17_DISPLAY_SFL") else V2_DEV_DISP_SFL
 R8_SD_APP = Path(os.environ["FSX_R8_SD_APP"]) if os.environ.get("FSX_R8_SD_APP") else None
 D1_RAM_607A9800 = Path(os.environ["FSX_D1_RAM_DUMP"]) if os.environ.get("FSX_D1_RAM_DUMP") else None
+_DESKTOP_SNAPSHOT_CODE_HASH = hashlib.sha256(
+    Path(__file__).read_bytes() + (HERE / "v3_test_support.py").read_bytes()
+).digest()
+_DESKTOP_SNAPSHOT_ENV_KEYS = (
+    "FSX_SWAP_LEAN", "FSX_TEST_TIER", "FSX_D1_RAM_DUMP", "FSX_R8_SD_APP",
+    "FSX_STOCK_BASELINE_SFL", "FSX_ZH_BASELINE_SFL", "FSX_EN_BASELINE_SFL",
+    "FSX_FONTS_DIR", "FSX_V17_DISPLAY_SFL",
+)
 
 
 def map_symbol_range(name: str) -> tuple[int, int]:
@@ -314,6 +324,7 @@ class R9Machine:
     _DESKTOP_MEMORY_RANGES = (
         (0x60000000, 0x00A00000), (0x60F00000, 0x00100000),
         (0xFCFE3000, 0x00001000), (0xFCFF7000, 0x00002000),
+        (0xE8200000, 0x00001000),
     )
     _DESKTOP_REGISTERS = (
         UC_ARM_REG_CPSR, UC_ARM_REG_FPEXC, UC_ARM_REG_LR, UC_ARM_REG_PC,
@@ -1412,15 +1423,16 @@ class R9Machine:
         self.mu.reg_write(UC_ARM_REG_R1, subtype)
         self.mu.emu_start(SENDER_SITE, SENTINEL_RET, count=100_000)
 
-    def call_thumb(self, sym_addr: int, *args: int, count: int = 500_000) -> int:
+    def call_thumb(self, sym_addr: int, *args: int, count: int = 500_000,
+                   stack_top: int = FSX_STACK_TOP) -> int:
         self.mu.reg_write(UC_ARM_REG_CPSR, 0x3F)
-        self.mu.reg_write(UC_ARM_REG_SP, FSX_STACK_TOP)
+        self.mu.reg_write(UC_ARM_REG_SP, stack_top)
         self.mu.reg_write(UC_ARM_REG_LR, SENTINEL_RET | 1)
         regs = (UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3)
         for r, v in zip(regs, args[:4]):
             self.mu.reg_write(r, v & 0xFFFFFFFF)
         if len(args) > 4:
-            sp = FSX_STACK_TOP - 4 * (len(args) - 4)
+            sp = stack_top - 4 * (len(args) - 4)
             sp &= ~7
             self.mu.reg_write(UC_ARM_REG_SP, sp)
             for idx, v in enumerate(args[4:]):
@@ -1443,6 +1455,10 @@ class R9Machine:
         except (pickle.PickleError, TypeError, AttributeError):
             return None
         digest = hashlib.sha256(serialized)
+        digest.update(_DESKTOP_SNAPSHOT_CODE_HASH)
+        for env_name in _DESKTOP_SNAPSHOT_ENV_KEYS:
+            digest.update(env_name.encode("utf-8") + b"\0")
+            digest.update(os.environ.get(env_name, "").encode("utf-8") + b"\0")
         for address, size in self._DESKTOP_MEMORY_RANGES:
             digest.update(self.mu.mem_read(address, size))
         for register in self._DESKTOP_REGISTERS:
@@ -1463,22 +1479,34 @@ class R9Machine:
                        for address, size in self._DESKTOP_MEMORY_RANGES)
         if len(self._DESKTOP_SNAPSHOTS) >= 16:
             self._DESKTOP_SNAPSHOTS.pop(next(iter(self._DESKTOP_SNAPSHOTS)))
-        self._DESKTOP_SNAPSHOTS[key] = (context, memory, state)
+        snapshot = (context, memory, state)
+        self._DESKTOP_SNAPSHOTS[key] = snapshot
         type(self)._DESKTOP_SNAPSHOT_CAPTURES += 1
+        try:
+            store_desktop_snapshot(key, snapshot, WORK)
+        except Exception:
+            pass
 
     def _restore_desktop_snapshot(self, key: bytes, max_delays: int) -> bool:
         snapshot = self._DESKTOP_SNAPSHOTS.get(key)
         if snapshot is None:
+            snapshot = load_desktop_snapshot(key, WORK)
+        if snapshot is None:
             return False
-        context, memory, state = snapshot
         try:
+            context, memory, state = snapshot
+            if len(memory) != len(self._DESKTOP_MEMORY_RANGES):
+                raise ValueError("snapshot memory map differs from this machine")
             self.mu.context_restore(context)
-            for (address, _size), data in zip(self._DESKTOP_MEMORY_RANGES, memory):
+            for (address, size), data in zip(self._DESKTOP_MEMORY_RANGES, memory):
+                if len(data) != size:
+                    raise ValueError("snapshot memory range has the wrong size")
                 self.mu.mem_write(address, data)
             self.__dict__.update(copy.deepcopy(state))
         except Exception:
             self._DESKTOP_SNAPSHOTS.pop(key, None)
             return False
+        self._DESKTOP_SNAPSHOTS[key] = snapshot
         self.max_delays = max_delays
         type(self)._DESKTOP_SNAPSHOT_RESTORES += 1
         return True
@@ -1506,7 +1534,8 @@ class R9Machine:
         splash_budget = 36 if "ENTER.ftx1on" in self.vfs_ui else 24
         max_delays = max_ticks + splash_budget
         snapshot_key = None
-        if type(self)._ALLOW_DESKTOP_SNAPSHOT and max_ticks > 0:
+        if (type(self)._ALLOW_DESKTOP_SNAPSHOT and max_ticks > 0
+                and os.environ.get("FSX_NO_SNAPSHOT") != "1"):
             snapshot_key = self._desktop_snapshot_key()
         self._desktop_snapshot_after = splash_budget + 1
         if snapshot_key is not None and self._restore_desktop_snapshot(snapshot_key, max_delays):
@@ -1553,6 +1582,26 @@ class R9Machine:
             fd: entry for fd, entry in self.open_files.items()
             if self.file_key_by_fd.get(fd) != "FONT.FXF"
         }
+
+
+def warm_desktop_snapshot() -> tuple[int, int]:
+    if os.environ.get("FSX_NO_SNAPSHOT") == "1":
+        return 0, 0
+    old_mode = R9Machine._ALLOW_DESKTOP_SNAPSHOT
+    captures_before = R9Machine._DESKTOP_SNAPSHOT_CAPTURES
+    restores_before = R9Machine._DESKTOP_SNAPSHOT_RESTORES
+    machine = None
+    R9Machine._ALLOW_DESKTOP_SNAPSHOT = True
+    try:
+        machine = R9Machine()
+        machine.run_from_root_hook(max_ticks=1)
+        return (R9Machine._DESKTOP_SNAPSHOT_CAPTURES - captures_before,
+                R9Machine._DESKTOP_SNAPSHOT_RESTORES - restores_before)
+    finally:
+        R9Machine._ALLOW_DESKTOP_SNAPSHOT = old_mode
+        if machine is not None:
+            del machine
+        gc.collect()
 
 
 class VdcDisplayTimeline:
@@ -1810,6 +1859,8 @@ class FSXR9FullTests(unittest.TestCase):
             (0x604452B4, 0x604452B8),
             (0x60463DBC, 0x60463DC0),
             (0x604C9D00, 0x604C9D04),
+            # W21: E9 RX hook implements the USB file bridge; TX reuses PROTO_CLAIM.
+            (0x604C98F4, 0x604C98F8),
             (0x6041F3A8, 0x6041F3B0),
             (0x604C04D6, 0x604C04D8),
             # V3.0.1 upstream: proto/enc TX hooks, enc_drain_sem_fix, scope hook, NORTi VFP task switch
@@ -2122,7 +2173,11 @@ class FSXR9FullTests(unittest.TestCase):
         self.assertIsNotNone(font_blob, "Frozen SD image must contain UI/FONT.FXF")
         m.call_thumb(m.syms["init_api_tables"])
         reads_before = len(m.fread_calls)
-        self.assertEqual(m.call_thumb(m.syms["load_v3_font_module"], count=2_000_000), 1)
+        module_image_bytes, module_bss_bytes = struct.unpack_from("<II", m.vfs_ui["FSX.ftx1sys"], 20)
+        # The loader reads, checksums twice, and clears the larger v3.1.6b module.
+        module_load_step_budget = 2_000_000 + (module_image_bytes + module_bss_bytes) * 64
+        self.assertEqual(m.call_thumb(m.syms["load_v3_font_module"],
+                                      count=module_load_step_budget), 1)
         m.call_thumb(m.syms["load_sd_font_atlas"], count=10_000_000)
         font_reads = [row for row in m.fread_calls[reads_before:]
                       if row[4] == "FONT.FXF"]

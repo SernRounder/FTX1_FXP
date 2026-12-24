@@ -1,0 +1,881 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FTX-1 FSX 文件服务 / File Service</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f1f5f6;
+      --surface: #ffffff;
+      --ink: #17252b;
+      --muted: #52646b;
+      --line: #c8d5d9;
+      --accent: #086b70;
+      --accent-strong: #064c51;
+      --good: #17633a;
+      --bad: #9b3c30;
+      --focus: #df9f24;
+      font: 16px/1.5 system-ui, -apple-system, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--ink); background: var(--paper); }
+    header { background: #12363c; color: #f3f8f8; padding: 1.5rem max(1rem, calc((100vw - 1120px) / 2)); }
+    .header-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; }
+    h1 { max-width: 22ch; margin: 0; font-size: clamp(2rem, 4.5vw, 3rem); line-height: 1.08; letter-spacing: -.03em; }
+    header p { max-width: 66ch; margin: .75rem 0 0; color: #d4e4e5; }
+    main { max-width: 1120px; margin: 1.5rem auto 4rem; padding: 0 1rem; }
+    .connection { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, auto) auto auto; gap: 1rem; align-items: center; padding: 1rem 0 1.3rem; border-bottom: 1px solid var(--line); }
+    #status { margin: 0; color: var(--muted); font-weight: 600; }
+    #status[data-state="ready"] { color: var(--good); }
+    #status[data-state="error"] { color: var(--bad); }
+    .connection-detail { color: var(--muted); font-size: .875rem; }
+    .workspace { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 2rem; }
+    section { padding: 1.5rem 0 1.75rem; border-bottom: 1px solid var(--line); }
+    section h2 { margin: 0 0 .35rem; font-size: 1.45rem; line-height: 1.2; letter-spacing: -.02em; }
+    section p { max-width: 64ch; margin: 0 0 1rem; color: var(--muted); }
+    .wide { grid-column: 1 / -1; }
+    label { display: block; margin: .75rem 0 .3rem; font-weight: 650; }
+    input[type="text"], input[type="number"] { width: 100%; min-height: 2.75rem; padding: .55rem .7rem; border: 1px solid #9eb0b5; border-radius: .35rem; background: var(--surface); color: var(--ink); font: inherit; }
+    input[type="file"] { display: block; max-width: 100%; margin: .4rem 0 .8rem; font: inherit; }
+    button { min-height: 2.75rem; padding: .55rem 1rem; border: 1px solid var(--accent); border-radius: .35rem; background: var(--accent); color: white; font: inherit; font-weight: 700; cursor: pointer; transition: background-color 180ms ease-out, border-color 180ms ease-out, transform 180ms ease-out; }
+    button:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button.secondary { background: transparent; color: var(--accent-strong); }
+    button.secondary:hover:not(:disabled) { background: #deebed; }
+    button.header-btn { background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.35); color: #f3f8f8; }
+    button.header-btn:hover:not(:disabled) { background: rgba(255,255,255,.22); border-color: #f3f8f8; }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+    .row { display: flex; flex-wrap: wrap; gap: .7rem; align-items: center; margin-top: 1rem; }
+    .two-fields { display: grid; grid-template-columns: minmax(0, 1fr) 12rem; gap: 1rem; }
+    progress { display: block; width: 100%; height: .8rem; margin-top: 1rem; accent-color: var(--accent); }
+    #progressText { min-height: 1.5rem; margin-top: .25rem; color: var(--muted); font-size: .875rem; }
+    #entries { margin: 1rem 0 0; padding: 0; list-style: none; max-height: 14rem; overflow: auto; }
+    #entries li { padding: .35rem .25rem; border-bottom: 1px solid #dbe4e6; overflow-wrap: anywhere; cursor: pointer; }
+    #entries li:hover { background: #e3ecee; }
+    #log { min-height: 5rem; max-height: 15rem; margin: 1rem 0 0; padding: .8rem 1rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background: #e3ecee; color: #23373e; font-size: .875rem; }
+    .notice { padding-left: .8rem; border-left: 3px solid var(--accent); }
+    @media (max-width: 720px) {
+      .connection { grid-template-columns: 1fr 1fr; }
+      #status { grid-column: 1 / -1; }
+      .connection-detail { grid-column: 1 / -1; grid-row: 2; }
+      .workspace { grid-template-columns: 1fr; }
+      .wide { grid-column: auto; }
+      .two-fields { grid-template-columns: 1fr; gap: .2rem; }
+      header { padding-top: 1.2rem; padding-bottom: 1.2rem; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="header-top">
+      <h1 data-i18n="title">FTX-1 文件服务</h1>
+      <button id="langToggle" class="header-btn" type="button">English</button>
+    </div>
+    <p data-i18n="subtitle">电台进入 FSX 桌面后自动开启 USB HRI（0x26AA:0x0030）透明通道。v3.1.6l 起网页侧写入、安装和删除不再需要电台确认；v3.1.6k 仍需屏幕确认。</p>
+  </header>
+  <main>
+    <div class="connection" aria-label="USB HRI Connection">
+      <p id="status" role="status" aria-live="polite" data-state="idle" data-i18n="statusIdle">未连接</p>
+      <div class="connection-detail" id="deviceInfo" data-i18n="deviceHint">Web Serial 仅支持 Chromium 桌面安全上下文（HTTPS 或 localhost），无需外部依赖。</div>
+      <button id="connect" data-i18n="btnConnect">连接 HRI</button>
+      <button id="disconnect" class="secondary" disabled data-i18n="btnDisconnect">断开</button>
+    </div>
+
+    <div class="workspace">
+      <section>
+        <h2 data-i18n="hList">浏览目录</h2>
+        <p data-i18n="pList">仅开放 FTX-1/APP 与 FTX-1/APP/DATA（点击列表项可填入下载路径）。</p>
+        <label for="listPath" data-i18n="lListPath">远端目录</label>
+        <input id="listPath" type="text" value="FTX-1/APP" autocomplete="off">
+        <div class="row"><button id="list" disabled data-i18n="btnList">读取目录</button></div>
+        <ul id="entries" aria-live="polite"></ul>
+      </section>
+
+      <section>
+        <h2 data-i18n="hDownload">下载文件</h2>
+        <p data-i18n="pDownload">读取白名单路径下的文件。</p>
+        <label for="downloadPath" data-i18n="lDownloadPath">远端文件路径</label>
+        <input id="downloadPath" type="text" value="FTX-1/APP/DATA/REC.LOG" autocomplete="off">
+        <div class="row"><button id="download" disabled data-i18n="btnDownload">下载到电脑</button></div>
+      </section>
+
+      <section>
+        <h2 data-i18n="hDelete">删除文件</h2>
+        <p data-i18n="pDelete">可删除 APP 顶层的 .ftx1app 或 DATA 下的文件。</p>
+        <label for="deletePath" data-i18n="lDeletePath">远端文件路径</label>
+        <input id="deletePath" type="text" value="FTX-1/APP/DATA/LOG.BIN" autocomplete="off">
+        <div class="row"><button id="delete" disabled data-i18n="btnDelete">删除远端文件</button></div>
+      </section>
+
+      <section class="wide">
+        <h2 data-i18n="hUpload">上传文件 / 安装应用</h2>
+        <p data-i18n="pUpload">可写入 FTX-1/APP/DATA/** 或安装 FTX-1/APP/*.ftx1app。同名目标不覆盖；v3.1.6l 无需电台确认，v3.1.6k 仍需确认。</p>
+        <div class="two-fields">
+          <div>
+            <label for="sourceFile" data-i18n="lSourceFile">电脑文件</label>
+            <input id="sourceFile" type="file">
+          </div>
+          <div>
+            <label for="keyId" data-i18n="lKeyId">密钥编号 (v3.1.6b 为 0)</label>
+            <input id="keyId" type="number" min="0" max="4294967295" value="0">
+          </div>
+        </div>
+        <label for="targetPath" data-i18n="lTargetPath">目标路径（自动按文件名或手动修改）</label>
+        <input id="targetPath" type="text" value="FTX-1/APP/DATA/LOG.BIN" autocomplete="off">
+        <label for="signatureFile" data-i18n="lSignatureFile">可选 .sig 签名文件（v3.1.6b 首版默认使用 SHA-256 + FXV3 包头校验；Ed25519 列为后续）</label>
+        <input id="signatureFile" type="file" accept=".sig,application/octet-stream">
+        <div class="row">
+          <button id="upload" disabled data-i18n="btnUpload">上传文件</button>
+          <span id="progressText" aria-live="polite" data-i18n="progressIdle">等待传输</span>
+        </div>
+        <progress id="progress" value="0" max="1"></progress>
+      </section>
+    </div>
+
+    <section class="wide">
+      <h2 data-i18n="hLog">传输记录</h2>
+      <p class="notice" data-i18n="pNotice">MAIN 仅透传 HRI Z 帧（4s 无平台心跳后关闭桥）。FSU 白名单、包校验和写卡由 DISPLAY 执行；v3.1.6l 不需要电台屏幕确认，v3.1.6k 保留原确认流程。</p>
+      <pre id="log" aria-live="polite"></pre>
+    </section>
+  </main>
+<script>
+(() => {
+  "use strict";
+
+  const HRI_VID = 0x26AA;
+  const HRI_PID = 0x0030;
+  const HRI_STX = 0x01;
+  const HRI_ETX = 0x04;
+  const HRI_CMD = 0x5A;
+  const MAGIC = [0x46, 0x53, 0x55, 0x31];
+  const FXV3_MAGIC = [0x46, 0x58, 0x56, 0x33];
+  const HEADER_BYTES = 24;
+  const MAX_DATA = 238;
+  const MAX_INNER = HEADER_BYTES + MAX_DATA + 4;
+  const MAX_APP_BYTES = 1024 * 1024;
+  const MAX_DATA_BYTES = 4 * 1024 * 1024;
+  const ACK_TIMEOUT_MS = 750;
+  const CONFIRM_TIMEOUT_MS = 65000;
+  const RETRIES = 5;
+  const BUSY_RETRIES = 5;
+  const BUSY_BACKOFF_MS = [250, 500, 1000, 2000, 4000];
+  const PLATFORM_VERSION_MIN = 0x00030106;
+  const FSU_BUSY = 4;
+
+  const I18N = {
+    zh: {
+      toggle: "English",
+      title: "FTX-1 文件服务",
+      subtitle: "电台进入 FSX 桌面后自动开启 USB HRI（0x26AA:0x0030）透明通道。v3.1.6l 起网页侧写入、安装和删除不再需要电台确认；v3.1.6k 仍需屏幕确认。",
+      statusIdle: "未连接",
+      statusHandshake: "正在与平台服务握手...",
+      statusReady: "已连接，FSU1 会话就绪",
+      statusConfirm: "v3.1.6k：请在电台屏幕确认（最长 65 秒）...",
+      deviceHint: "Web Serial 仅支持 Chromium 桌面安全上下文（HTTPS 或 localhost），无需外部依赖。",
+      btnConnect: "连接 HRI",
+      btnDisconnect: "断开",
+      hList: "浏览目录",
+      pList: "仅开放 FTX-1/APP 与 FTX-1/APP/DATA（点击列表项可填入下载路径）。",
+      lListPath: "远端目录",
+      btnList: "读取目录",
+      hDownload: "下载文件",
+      pDownload: "读取白名单路径下的文件。",
+      lDownloadPath: "远端文件路径",
+      btnDownload: "下载到电脑",
+      hDelete: "删除文件",
+      pDelete: "可删除 APP 顶层的 .ftx1app 或 DATA 下的文件；删除前会在网页确认。",
+      lDeletePath: "远端文件路径",
+      btnDelete: "删除远端文件",
+      confirmDelete: "确认删除远端文件 {path}？",
+      hUpload: "上传文件 / 安装应用",
+      pUpload: "可写入 FTX-1/APP/DATA/** 或安装 FTX-1/APP/*.ftx1app。同名目标不覆盖；v3.1.6l 无需电台确认，v3.1.6k 仍需确认。",
+      lSourceFile: "电脑文件",
+      lKeyId: "密钥编号 (v3.1.6b 为 0)",
+      lTargetPath: "目标路径（自动按文件名或手动修改）",
+      lSignatureFile: "可选 .sig 签名文件（v3.1.6b 首版默认使用 SHA-256 + FXV3 包头校验；Ed25519 列为后续）",
+      btnUpload: "上传文件",
+      progressIdle: "等待传输",
+      hLog: "传输记录",
+      pNotice: "MAIN 仅透传 HRI Z 帧（4s 无平台心跳后关闭桥）。FSU 白名单、包校验和写卡由 DISPLAY 执行；v3.1.6l 不需要电台屏幕确认，v3.1.6k 保留原确认流程。",
+      bridgeErr: {
+        1: "CLOSED: MAIN 桥已关闭（请先进入 DISPLAY 的 FSX 桌面）",
+        2: "BUSY: MAIN 桥接收队列忙，请稍后重试",
+        3: "TOO_LARGE: HRI Z 负载超过 266 B 限制",
+        4: "LINK: MAIN 与 DISPLAY 间 SCI1 内部链路故障",
+        5: "BRIDGE_RAM_CORRUPT: MAIN 桥 RAM 金丝雀损坏，通道已永久关闭"
+      },
+      fsuErr: {
+        1: "BAD_FRAME: 帧格式错误",
+        2: "BAD_CRC: CRC32 校验失败",
+        3: "BAD_SESSION: 会话无效或已过期",
+        4: "BUSY: 平台正忙或目标已存在（App 正在运行、SD 卡正忙或同名文件）",
+        5: "DENIED: 操作被服务拒绝",
+        6: "BAD_PATH: 路径格式错误或不在白名单内",
+        7: "NO_SPACE: 会话流量或存储空间不足",
+        8: "IO: SD 卡读写错误",
+        9: "BAD_PACKAGE: .ftx1app FXV3 包头无效或 SHA-256 不匹配",
+        10: "BAD_SIGNATURE: 签名或校验和无效",
+        11: "UNSUPPORTED: 不支持的操作或版本",
+        12: "BAD_SEQUENCE: 写入偏移或序列顺序无效"
+      }
+    },
+    en: {
+      toggle: "中文",
+      title: "FTX-1 File Service",
+      subtitle: "USB HRI (0x26AA:0x0030) opens in the FSX desktop. From v3.1.6l, web writes, installs, and deletes need no radio confirmation; v3.1.6k still requires screen confirmation.",
+      statusIdle: "Disconnected",
+      statusHandshake: "Handshaking with platform service...",
+      statusReady: "Connected, FSU1 session ready",
+      statusConfirm: "v3.1.6k: confirm on the radio screen (up to 65s)...",
+      deviceHint: "Web Serial requires a Chromium desktop browser in HTTPS or localhost (no external CDN).",
+      btnConnect: "Connect HRI",
+      btnDisconnect: "Disconnect",
+      hList: "Browse Directory",
+      pList: "Restricted to FTX-1/APP and FTX-1/APP/DATA (click any entry to fill Download path).",
+      lListPath: "Remote Directory",
+      btnList: "List Directory",
+      hDownload: "Download File",
+      pDownload: "Read files from paths allowed by the platform.",
+      lDownloadPath: "Remote File Path",
+      btnDownload: "Download to PC",
+      hDelete: "Delete File",
+      pDelete: "Delete a top-level .ftx1app or a file under DATA. The page asks before deletion.",
+      lDeletePath: "Remote File Path",
+      btnDelete: "Delete Remote File",
+      confirmDelete: "Delete remote file {path}?",
+      hUpload: "Upload File / Install App",
+      pUpload: "Write to FTX-1/APP/DATA/** or install FTX-1/APP/*.ftx1app. Existing names are not overwritten; v3.1.6l needs no radio confirmation, while v3.1.6k still does.",
+      lSourceFile: "Local File",
+      lKeyId: "Key ID (0 in v3.1.6b)",
+      lTargetPath: "Target Path (auto-filled by extension or edit manually)",
+      lSignatureFile: "Optional .sig file (v3.1.6b defaults to SHA-256 + FXV3 header check; Ed25519 planned next)",
+      btnUpload: "Upload File",
+      progressIdle: "Idle",
+      hLog: "Transfer Log",
+      pNotice: "MAIN forwards HRI Z frames and closes the bridge after 4s without a platform heartbeat. DISPLAY enforces the FSU allowlist, package checks, and writes; v3.1.6l needs no radio-screen confirmation, while v3.1.6k retains its prompt.",
+      bridgeErr: {
+        1: "CLOSED: MAIN bridge closed (enter FSX desktop on DISPLAY first)",
+        2: "BUSY: MAIN bridge queue full, retry shortly",
+        3: "TOO_LARGE: HRI Z payload exceeds 266 B",
+        4: "LINK: MAIN<->DISPLAY SCI1 link fault",
+        5: "BRIDGE_RAM_CORRUPT: MAIN bridge RAM canary modified; bridge permanently closed"
+      },
+      fsuErr: {
+        1: "BAD_FRAME: Malformed FSU1 frame",
+        2: "BAD_CRC: Frame CRC32 mismatch",
+        3: "BAD_SESSION: Invalid or expired session",
+        4: "BUSY: Platform busy or target exists (App running, SD busy, or same name)",
+        5: "DENIED: Operation was rejected by the service",
+        6: "BAD_PATH: Invalid path or path outside the allowlist",
+        7: "NO_SPACE: Insufficient space or session quota exceeded",
+        8: "IO: SD card I/O error",
+        9: "BAD_PACKAGE: Invalid FXV3 package header or SHA-256 mismatch",
+        10: "BAD_SIGNATURE: Invalid signature or digest",
+        11: "UNSUPPORTED: Unsupported request or version",
+        12: "BAD_SEQUENCE: Bad write offset or sequence"
+      }
+    }
+  };
+
+  let lang = (navigator.language || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+  const tr = key => I18N[lang][key];
+
+  class BridgeBusyError extends Error {}
+
+  const Kind = { HELLO: 1, OPEN: 2, LIST: 3, STAT: 4, READ: 5, WRITE_BEGIN: 6,
+    WRITE_DATA: 7, WRITE_END: 8, INSTALL: 9, DELETE: 10, MKDIR: 11,
+    SPACE: 12, PLATFORM: 13, CAPS: 14, CLOSE: 15, ABORT: 16,
+    ACK: 0x80, NAK: 0x81, DATA: 0x82, ENTRY: 0x83, RESULT: 0x84 };
+
+  const ui = {
+    langToggle: document.querySelector("#langToggle"),
+    status: document.querySelector("#status"), deviceInfo: document.querySelector("#deviceInfo"),
+    connect: document.querySelector("#connect"), disconnect: document.querySelector("#disconnect"),
+    list: document.querySelector("#list"), listPath: document.querySelector("#listPath"),
+    entries: document.querySelector("#entries"), download: document.querySelector("#download"),
+    downloadPath: document.querySelector("#downloadPath"), delete: document.querySelector("#delete"),
+    deletePath: document.querySelector("#deletePath"), upload: document.querySelector("#upload"),
+    sourceFile: document.querySelector("#sourceFile"), signatureFile: document.querySelector("#signatureFile"),
+    targetPath: document.querySelector("#targetPath"), keyId: document.querySelector("#keyId"),
+    progress: document.querySelector("#progress"), progressText: document.querySelector("#progressText"),
+    log: document.querySelector("#log")
+  };
+
+  let port = null;
+  let reader = null;
+  let writer = null;
+  let readTask = null;
+  let sessionId = 0;
+  let confirmationRequired = false;
+  let nextSeq = 0;
+  let rxBuffer = new Uint8Array(0);
+  const pending = new Map();
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+
+  function applyLanguage() {
+    document.documentElement.lang = lang === "zh" ? "zh-CN" : "en";
+    ui.langToggle.textContent = tr("toggle");
+    for (const el of document.querySelectorAll("[data-i18n]")) {
+      const k = el.getAttribute("data-i18n");
+      if (k && I18N[lang][k] && !(el === ui.status && port)) {
+        el.textContent = I18N[lang][k];
+      }
+    }
+    if (port && ui.status.dataset.state === "ready") {
+      ui.status.textContent = tr("statusReady");
+    }
+  }
+
+  function log(message) {
+    ui.log.textContent = `${new Date().toLocaleTimeString()} ${message}\n` + ui.log.textContent;
+  }
+
+  function crc32(bytes) {
+    let crc = 0xFFFFFFFF;
+    for (const byte of bytes) {
+      crc ^= byte;
+      for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xEDB88320 : 0);
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function encodeInner(frame) {
+    const payload = frame.payload || new Uint8Array(0);
+    if (payload.length > MAX_DATA) throw new Error(lang === "zh" ? "数据块超过 238 B" : "Chunk exceeds 238 B");
+    const out = new Uint8Array(HEADER_BYTES + payload.length + 4);
+    out.set(MAGIC, 0);
+    const view = new DataView(out.buffer);
+    view.setUint8(4, 1);
+    view.setUint8(5, frame.kind);
+    view.setUint16(6, frame.flags || 0, true);
+    view.setUint32(8, frame.sessionId >>> 0, true);
+    view.setUint32(12, frame.seq >>> 0, true);
+    view.setUint32(16, frame.offset >>> 0, true);
+    view.setUint16(20, payload.length, true);
+    view.setUint16(22, frame.status || 0, true);
+    out.set(payload, HEADER_BYTES);
+    view.setUint32(HEADER_BYTES + payload.length,
+      crc32(out.subarray(0, HEADER_BYTES + payload.length)), true);
+    return out;
+  }
+
+  function decodeInner(bytes) {
+    if (bytes.length < HEADER_BYTES + 4 || MAGIC.some((v, i) => bytes[i] !== v))
+      throw new Error("Bad FSU1 header");
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const length = view.getUint16(20, true);
+    if (view.getUint8(4) !== 1 || (view.getUint16(6, true) & 0xFFFE) !== 0 ||
+        length > MAX_DATA || bytes.length !== HEADER_BYTES + length + 4)
+      throw new Error("Bad FSU1 version/flags/length");
+    const crcOffset = HEADER_BYTES + length;
+    if (view.getUint32(crcOffset, true) !== crc32(bytes.subarray(0, crcOffset)))
+      throw new Error("FSU1 CRC32 mismatch");
+    return {
+      kind: view.getUint8(5), flags: view.getUint16(6, true),
+      sessionId: view.getUint32(8, true), seq: view.getUint32(12, true),
+      offset: view.getUint32(16, true), status: view.getUint16(22, true),
+      payload: bytes.slice(HEADER_BYTES, crcOffset)
+    };
+  }
+
+  function encodeHri(inner) {
+    if (inner.length > MAX_INNER) throw new Error("HRI Z payload exceeds limit");
+    const prefix = new Uint8Array(7 + inner.length);
+    prefix[0] = HRI_STX;
+    prefix[1] = HRI_CMD;
+    const length = inner.length.toString(16).toUpperCase().padStart(4, "0");
+    for (let i = 0; i < 4; i++) prefix[2 + i] = length.charCodeAt(i);
+    prefix.set(inner, 6);
+    prefix[prefix.length - 1] = HRI_ETX;
+    const sum = prefix.reduce((acc, value) => (acc + value) & 0xFF, 0);
+    const out = new Uint8Array(prefix.length + 2);
+    out.set(prefix);
+    const digits = sum.toString(16).toUpperCase().padStart(2, "0");
+    out[out.length - 2] = digits.charCodeAt(0);
+    out[out.length - 1] = digits.charCodeAt(1);
+    return out;
+  }
+
+  function parseHexByte(a, b) {
+    const text = String.fromCharCode(a, b);
+    if (!/^[0-9A-F]{2}$/.test(text)) throw new Error("Bad HRI checksum field");
+    return Number.parseInt(text, 16);
+  }
+
+  function dispatch(frame) {
+    if (frame.kind === Kind.ENTRY) {
+      const waiter = pending.get(frame.seq);
+      if (waiter && waiter.kind === Kind.LIST &&
+          (frame.sessionId === 0 || frame.sessionId === waiter.sessionId)) {
+        waiter.resolve(frame);
+        return;
+      }
+      log(lang === "zh" ? "收到未请求的目录项帧" : "Unsolicited directory entry frame");
+      return;
+    }
+    const waiter = pending.get(frame.seq);
+    const opening = waiter && waiter.kind === Kind.OPEN && frame.kind === Kind.ACK;
+    if (waiter && (frame.sessionId === 0 || frame.sessionId === waiter.sessionId || opening)) {
+      clearTimeout(waiter.timer);
+      pending.delete(frame.seq);
+      if (frame.kind === Kind.NAK && frame.status === FSU_BUSY) {
+        waiter.resolve(frame);
+      } else if (frame.kind === Kind.NAK || frame.status) {
+        const msg = I18N[lang].fsuErr[frame.status] || `FSU status ${frame.status}`;
+        waiter.reject(new Error(msg));
+      } else {
+        waiter.resolve(frame);
+      }
+    }
+  }
+
+  function rejectPending(error) {
+    const reason = error instanceof Error ? error : new Error(error);
+    for (const waiter of pending.values()) {
+      clearTimeout(waiter.timer);
+      waiter.reject(reason);
+    }
+    pending.clear();
+  }
+
+  function pushSerialBytes(input) {
+    const joined = new Uint8Array(rxBuffer.length + input.length);
+    joined.set(rxBuffer);
+    joined.set(input, rxBuffer.length);
+    rxBuffer = joined;
+    if (rxBuffer.length > 4096) {
+      const lastStart = rxBuffer.lastIndexOf(HRI_STX);
+      rxBuffer = lastStart >= 0 ? rxBuffer.slice(lastStart) : new Uint8Array(0);
+      log(lang === "zh" ? "HRI 输入缓存超限，已丢弃旧数据" : "HRI RX buffer overflowed; trimmed old bytes");
+    }
+    while (rxBuffer.length) {
+      const start = rxBuffer.indexOf(HRI_STX);
+      if (start < 0) { rxBuffer = new Uint8Array(0); return; }
+      if (start) rxBuffer = rxBuffer.slice(start);
+      if (rxBuffer.length < 6) return;
+      const lengthText = String.fromCharCode(...rxBuffer.slice(2, 6));
+      if (!/^[0-9A-F]{4}$/.test(lengthText)) { rxBuffer = rxBuffer.slice(1); continue; }
+      const length = Number.parseInt(lengthText, 16);
+      if (length > MAX_INNER) { rxBuffer = rxBuffer.slice(1); continue; }
+      const total = length + 9;
+      if (rxBuffer.length < total) return;
+      const raw = rxBuffer.slice(0, total);
+      rxBuffer = rxBuffer.slice(total);
+      if (raw[1] !== HRI_CMD || raw[6 + length] !== HRI_ETX) continue;
+      const sum = raw.slice(0, 7 + length).reduce((acc, value) => (acc + value) & 0xFF, 0);
+      try {
+        if (parseHexByte(raw[7 + length], raw[8 + length]) !== sum)
+          throw new Error("HRI checksum error");
+        const payload = raw.slice(6, 6 + length);
+        if (payload.length === 1 && I18N[lang].bridgeErr[payload[0]]) {
+          const msg = I18N[lang].bridgeErr[payload[0]];
+          rejectPending(payload[0] === 2 ? new BridgeBusyError(msg) : new Error(msg));
+          ui.status.textContent = msg;
+          ui.status.dataset.state = "error";
+          continue;
+        }
+        dispatch(decodeInner(payload));
+      } catch (error) {
+        log(`${lang === "zh" ? "丢弃错误帧" : "Dropped invalid frame"}: ${error.message}`);
+      }
+    }
+  }
+
+  async function sendRequest(kind, payload = new Uint8Array(0), offset = 0,
+                             timeoutMs = ACK_TIMEOUT_MS, retries = RETRIES) {
+    if (!writer) throw new Error(lang === "zh" ? "HRI 串口未连接" : "HRI serial port is not connected");
+    const attempts = Math.max(1, retries);
+    for (let serviceBusyAttempt = 0; serviceBusyAttempt <= BUSY_RETRIES; serviceBusyAttempt++) {
+      const seq = (++nextSeq) >>> 0;
+      const request = { kind, sessionId, seq, offset, payload };
+      const wire = encodeHri(encodeInner(request));
+      let retryWithFreshSeq = false;
+      let bridgeBusyAttempt = 0;
+      for (let attempt = 0; attempt < attempts; attempt++) {
+        const response = new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            pending.delete(seq);
+            reject(new Error(`__TIMEOUT__:${seq}`));
+          }, timeoutMs);
+          pending.set(seq, { resolve, reject, timer, sessionId, kind });
+        });
+        try {
+          await writer.write(wire);
+          const frame = await response;
+          if (frame.kind === Kind.NAK && frame.status === FSU_BUSY) {
+            if (serviceBusyAttempt === BUSY_RETRIES)
+              throw new Error(I18N[lang].fsuErr[FSU_BUSY]);
+            await pause(BUSY_BACKOFF_MS[serviceBusyAttempt]);
+            retryWithFreshSeq = true;
+            break;
+          }
+          return frame;
+        } catch (error) {
+          const timedOut = String(error.message).startsWith("__TIMEOUT__:");
+          if (error instanceof BridgeBusyError) {
+            if (bridgeBusyAttempt < BUSY_RETRIES) {
+              await pause(BUSY_BACKOFF_MS[bridgeBusyAttempt++]);
+              attempt -= 1;
+              continue;
+            }
+            if (serviceBusyAttempt < BUSY_RETRIES) {
+              await pause(BUSY_BACKOFF_MS[serviceBusyAttempt]);
+              retryWithFreshSeq = true;
+              break;
+            }
+          }
+          if (timedOut && attempt + 1 < attempts) {
+            await pause(BUSY_BACKOFF_MS[Math.min(attempt, BUSY_BACKOFF_MS.length - 1)]);
+            continue;
+          }
+          if (timedOut)
+            throw new Error(lang === "zh" ? `请求 ${seq} 超时` : `Request ${seq} timed out`);
+          throw error;
+        } finally {
+          const waiter = pending.get(seq);
+          if (waiter) clearTimeout(waiter.timer);
+          pending.delete(seq);
+        }
+      }
+      if (retryWithFreshSeq) continue;
+      throw new Error(lang === "zh" ? `请求 ${seq} 重试失败` : `Request ${seq} failed after retries`);
+    }
+    throw new Error(lang === "zh" ? "平台持续 BUSY，请稍后重试" : "Platform remains BUSY; retry later");
+  }
+
+  async function readLoop() {
+    try {
+      while (reader) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (value) pushSerialBytes(value);
+      }
+    } catch (error) {
+      if (reader) log(`${lang === "zh" ? "串口读取停止" : "Serial read stopped"}: ${error.message}`);
+    }
+  }
+
+  function normalizePath(input, operation) {
+    if (!input || input.includes("\0") || input.startsWith("/") || input.startsWith("\\") || input.includes(":"))
+      throw new Error(lang === "zh" ? "路径格式无效" : "Invalid path format");
+    const parts = input.replaceAll("\\", "/").split("/");
+    if (encoder.encode(input).length > 128 || parts.some(p => !p || p === "." || p === ".." ||
+        encoder.encode(p).length > 64 || [...p].some(c => c.charCodeAt(0) < 0x20 || c.charCodeAt(0) === 0x7F)))
+      throw new Error(lang === "zh" ? "路径包含空段、越界段或控制字符" : "Path contains empty, traversal, or control component");
+    const folded = parts.map(p => p.toUpperCase());
+    if (folded[0] !== "FTX-1" || folded[1] !== "APP")
+      throw new Error(lang === "zh" ? "路径超出 FTX-1/APP" : "Path is outside FTX-1/APP");
+    if (parts.slice(2).some(p => p.toUpperCase().startsWith(".OTA-") || /\.(PART|TMP)$/i.test(p)))
+      throw new Error(lang === "zh" ? "临时文件名不可访问" : "Temporary filenames are blocked");
+    if (parts.length === 2 && ["list", "stat"].includes(operation)) return "FTX-1/APP";
+    if (parts.length === 3 && folded[2].endsWith(".FTX1APP") &&
+        ["read", "write", "stat", "delete", "list"].includes(operation))
+      return `FTX-1/APP/${parts[2]}`;
+    if (parts.length >= 3 && folded[2] === "DATA" &&
+        ["read", "write", "stat", "delete", "list", "mkdir"].includes(operation)) {
+      if (parts.length === 3 && !["list", "stat"].includes(operation))
+        throw new Error(lang === "zh" ? "DATA 根目录不可作为文件或新建目录" : "DATA root cannot be a file or new dir");
+      if (parts.slice(2).some(p => ["UI", "SWAP.BIN", "FSX.LOG", "BUILD.ID"].includes(p.toUpperCase())))
+        throw new Error(lang === "zh" ? "平台系统文件不开放" : "Platform-owned path is protected");
+      return `FTX-1/APP/DATA${parts.length > 3 ? `/${parts.slice(3).join("/")}` : ""}`;
+    }
+    throw new Error(lang === "zh" ? "路径只允许 *.ftx1app 或 FTX-1/APP/DATA/**" : "Path only allows *.ftx1app or FTX-1/APP/DATA/**");
+  }
+
+  function formatPlatformVersion(u32) {
+    const major = (u32 >>> 16) & 0xFF;
+    const minor = (u32 >>> 8) & 0xFF;
+    const patch = u32 & 0xFF;
+    return `0x${u32.toString(16).padStart(8, "0")} (v${major}.${minor}.${patch})`;
+  }
+
+  async function connect() {
+    if (!window.isSecureContext || !("serial" in navigator))
+      throw new Error(tr("deviceHint"));
+    port = await navigator.serial.requestPort({
+      filters: [{ usbVendorId: HRI_VID, usbProductId: HRI_PID }]
+    });
+    await port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: "none", bufferSize: 4096 });
+    reader = port.readable.getReader();
+    writer = port.writable.getWriter();
+    readTask = readLoop();
+    ui.status.textContent = tr("statusHandshake");
+    ui.status.dataset.state = "idle";
+    const hello = await sendRequest(Kind.HELLO, new Uint8Array(0), 0, ACK_TIMEOUT_MS, RETRIES);
+    if (hello.payload.length !== 12) throw new Error("HELLO capability length is invalid");
+    const hv = new DataView(hello.payload.buffer, hello.payload.byteOffset, hello.payload.byteLength);
+    const platformVersion = hv.getUint32(0, true);
+    const abiVersion = hv.getUint16(4, true);
+    const maxDataBytes = hv.getUint16(6, true);
+    const win = hv.getUint16(8, true);
+    const confirmationFlags = hv.getUint16(10, true);
+    if (platformVersion < PLATFORM_VERSION_MIN || abiVersion !== 0x0301 ||
+        maxDataBytes < 1 || maxDataBytes > MAX_DATA || win < 1 || win > 4 ||
+        (confirmationFlags !== 0 && confirmationFlags !== 1)) {
+      throw new Error(lang === "zh" ? "FSX 平台能力与 v3.1.6 协议不兼容" : "FSX platform capabilities are incompatible");
+    }
+    confirmationRequired = confirmationFlags === 1;
+    const opened = await sendRequest(Kind.OPEN, encoder.encode("W21-WEB-SERIAL"), 0, ACK_TIMEOUT_MS, RETRIES);
+    sessionId = opened.sessionId;
+    const caps = await sendRequest(Kind.CAPS, new Uint8Array(0), 0, ACK_TIMEOUT_MS, RETRIES);
+    if (caps.payload.length !== 10) throw new Error("CAPS capability length is invalid");
+    const cv = new DataView(caps.payload.buffer, caps.payload.byteOffset, caps.payload.byteLength);
+    if (cv.getUint32(0, true) !== platformVersion || cv.getUint16(4, true) !== abiVersion ||
+        cv.getUint16(6, true) !== maxDataBytes || cv.getUint16(8, true) !== 0) {
+      throw new Error("CAPS does not match HELLO or declares unsupported firmware writes");
+    }
+    const plat = formatPlatformVersion(platformVersion);
+    const abi = `0x${abiVersion.toString(16).padStart(4, "0")}`;
+    ui.status.textContent = tr("statusReady");
+    ui.status.dataset.state = "ready";
+    ui.deviceInfo.textContent = `YAESU HRI (0x26AA:0x0030) · ${plat} · ABI ${abi} · win=${win}`;
+    ui.disconnect.disabled = false;
+    ui.list.disabled = false;
+    ui.download.disabled = false;
+    ui.delete.disabled = false;
+    ui.upload.disabled = false;
+    log(`${lang === "zh" ? "HRI 已连接，会话建立" : "HRI connected, session established"}: sid=0x${sessionId.toString(16)}`);
+  }
+
+  async function disconnect() {
+    if (sessionId && writer) {
+      try { await sendRequest(Kind.CLOSE, new Uint8Array(0), 0, ACK_TIMEOUT_MS, 1); } catch (_) {}
+    }
+    rejectPending(lang === "zh" ? "串口已断开" : "Serial disconnected");
+    try { if (reader) await reader.cancel(); } catch (_) {}
+    try { if (writer) writer.releaseLock(); } catch (_) {}
+    try { if (reader) reader.releaseLock(); } catch (_) {}
+    reader = null;
+    writer = null;
+    if (port) { try { await port.close(); } catch (_) {} }
+    port = null;
+    sessionId = 0;
+    confirmationRequired = false;
+    ui.status.textContent = tr("statusIdle");
+    ui.status.dataset.state = "idle";
+    ui.deviceInfo.textContent = tr("deviceHint");
+    ui.disconnect.disabled = true;
+    ui.list.disabled = true;
+    ui.download.disabled = true;
+    ui.delete.disabled = true;
+    ui.upload.disabled = true;
+  }
+
+  async function listDirectory() {
+    const path = normalizePath(ui.listPath.value.trim(), "list");
+    const encoded = encoder.encode(path);
+    let cursor = 0;
+    const entries = [];
+    while (true) {
+      const payload = new Uint8Array(encoded.length + 1);
+      payload[0] = encoded.length;
+      payload.set(encoded, 1);
+      const frame = await sendRequest(Kind.LIST, payload, cursor);
+      entries.push(...decoder.decode(frame.payload).split(/\r?\n/).filter(Boolean));
+      if (frame.flags & 1) break;
+      cursor = frame.offset;
+    }
+    ui.entries.replaceChildren(...entries.map(name => {
+      const item = document.createElement("li");
+      item.textContent = name;
+      item.addEventListener("click", () => {
+        const base = path.endsWith("/") ? path.slice(0, -1) : path;
+        const clean = name.replace(/^\[DIR\]\s*/i, "").replace(/\/$/, "");
+        if (name.endsWith("/") || name.startsWith("[DIR]")) {
+          ui.listPath.value = `${base}/${clean}`;
+        } else {
+          ui.downloadPath.value = `${base}/${clean}`;
+          ui.deletePath.value = `${base}/${clean}`;
+        }
+      });
+      return item;
+    }));
+    log(`${lang === "zh" ? "目录读取完成" : "Listed directory"}: ${path} (${entries.length})`);
+  }
+
+  async function downloadFile() {
+    const path = normalizePath(ui.downloadPath.value.trim(), "read");
+    const encoded = encoder.encode(path);
+    const statPayload = new Uint8Array(encoded.length + 1);
+    statPayload[0] = encoded.length;
+    statPayload.set(encoded, 1);
+    const stat = await sendRequest(Kind.STAT, statPayload);
+    if (stat.payload.length !== 5 || stat.payload[4] !== 0)
+      throw new Error(lang === "zh" ? "远端路径不是普通文件" : "Remote target is not a regular file");
+    const size = new DataView(stat.payload.buffer, stat.payload.byteOffset, 4).getUint32(0, true);
+    const chunks = [];
+    let offset = 0;
+    ui.progress.max = Math.max(size, 1);
+    ui.progress.value = 0;
+    ui.progressText.textContent = `${lang === "zh" ? "读取" : "Reading"} 0 / ${size} B`;
+    do {
+      const frame = await sendRequest(Kind.READ, statPayload, offset);
+      if (frame.kind !== Kind.DATA || frame.offset !== offset + frame.payload.length)
+        throw new Error(lang === "zh" ? "READ 返回偏移无效" : "Invalid READ offset");
+      if (frame.payload.length === 0 && !(frame.flags & 1))
+        throw new Error(lang === "zh" ? "READ 返回空的非末帧" : "Empty non-final READ packet");
+      chunks.push(frame.payload);
+      offset = frame.offset;
+      ui.progress.value = offset;
+      ui.progressText.textContent = `${lang === "zh" ? "读取" : "Reading"} ${offset} / ${size} B`;
+      if (frame.flags & 1) break;
+    } while (offset < size);
+    if (offset !== size) throw new Error(lang === "zh" ? "下载字节数与 STAT 不一致" : "Downloaded length mismatch");
+    const blob = new Blob(chunks, { type: "application/octet-stream" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(blob);
+    link.download = path.split("/").pop() || "FTX-1-DATA.BIN";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    log(`${lang === "zh" ? "下载完成" : "Downloaded"}: ${path} (${size} B)`);
+  }
+
+  async function uploadFile() {
+    const file = ui.sourceFile.files[0];
+    if (!file) throw new Error(lang === "zh" ? "请选择电脑文件" : "Please choose a local file");
+    const target = normalizePath(ui.targetPath.value.trim(), "write");
+    const isApp = target.toLowerCase().endsWith(".ftx1app");
+    const max = isApp ? MAX_APP_BYTES : MAX_DATA_BYTES;
+    if (!file.size || file.size > max)
+      throw new Error(lang === "zh" ? `文件大小需在 1 B 到 ${max} B 之间` : `File size must be 1..${max} B`);
+    const content = new Uint8Array(await file.arrayBuffer());
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", content));
+    let signature = new Uint8Array(0);
+    const keyId = Number(ui.keyId.value);
+    if (isApp) {
+      if (content.length < 4 || FXV3_MAGIC.some((v, i) => content[i] !== v))
+        throw new Error(I18N[lang].fsuErr[9]);
+      const sig = ui.signatureFile.files[0];
+      if (sig) {
+        if (sig.size !== 64)
+          throw new Error(lang === "zh" ? "签名文件必须为 64 B" : "Signature file must be 64 B");
+        signature = new Uint8Array(await sig.arrayBuffer());
+      } else {
+        if (keyId !== 0)
+          throw new Error(lang === "zh" ? "非 0 密钥编号需要提供 .sig 文件" : "Non-zero Key ID requires a .sig file");
+        signature = new Uint8Array(64);
+        signature.set(digest, 0);
+      }
+    }
+
+    const targetBytes = encoder.encode(target);
+    const begin = new Uint8Array(1 + targetBytes.length + 4 + 32 + 1);
+    begin[0] = targetBytes.length;
+    begin.set(targetBytes, 1);
+    new DataView(begin.buffer).setUint32(1 + targetBytes.length, file.size, true);
+    begin.set(digest, 1 + targetBytes.length + 4);
+    begin[begin.length - 1] = isApp ? 1 : 0;
+
+    const operationTimeout = confirmationRequired ? CONFIRM_TIMEOUT_MS : ACK_TIMEOUT_MS;
+    const operationRetries = confirmationRequired ? 1 : RETRIES;
+    if (confirmationRequired) ui.status.textContent = tr("statusConfirm");
+    await sendRequest(Kind.WRITE_BEGIN, begin, 0, operationTimeout, operationRetries);
+    if (confirmationRequired) ui.status.textContent = tr("statusReady");
+
+    ui.progress.max = file.size;
+    ui.progress.value = 0;
+    for (let offset = 0; offset < content.length; offset += MAX_DATA) {
+      const chunk = content.slice(offset, offset + MAX_DATA);
+      await sendRequest(Kind.WRITE_DATA, chunk, offset);
+      ui.progress.value = offset + chunk.length;
+      ui.progressText.textContent = `${lang === "zh" ? "写入" : "Writing"} ${ui.progress.value} / ${file.size} B`;
+    }
+    await sendRequest(Kind.WRITE_END, digest, file.size);
+    if (isApp) {
+      if (!Number.isInteger(keyId) || keyId < 0 || keyId > 0xFFFFFFFF)
+        throw new Error(lang === "zh" ? "密钥编号必须是无符号 32 位整数" : "Key ID must be uint32");
+      const install = new Uint8Array(4 + signature.length);
+      new DataView(install.buffer).setUint32(0, keyId, true);
+      install.set(signature, 4);
+      if (confirmationRequired) ui.status.textContent = tr("statusConfirm");
+      await sendRequest(Kind.INSTALL, install, file.size, operationTimeout, operationRetries);
+      if (confirmationRequired) ui.status.textContent = tr("statusReady");
+    }
+    ui.progress.value = file.size;
+    ui.progressText.textContent = `${lang === "zh" ? "完成" : "Done"} ${file.size} B`;
+    log(isApp
+      ? `${lang === "zh" ? "应用安装完成" : "App installed"}: ${target}`
+      : `${lang === "zh" ? "数据文件已写入" : "Data written"}: ${target}`);
+  }
+
+  async function deleteFile() {
+    const path = normalizePath(ui.deletePath.value.trim(), "delete");
+    const question = tr("confirmDelete").replace("{path}", path);
+    if (!window.confirm(question)) {
+      log(lang === "zh" ? "已取消删除" : "Delete cancelled");
+      return;
+    }
+    const encoded = encoder.encode(path);
+    const payload = new Uint8Array(encoded.length + 1);
+    payload[0] = encoded.length;
+    payload.set(encoded, 1);
+    const timeout = confirmationRequired ? CONFIRM_TIMEOUT_MS : ACK_TIMEOUT_MS;
+    const retries = confirmationRequired ? 1 : RETRIES;
+    if (confirmationRequired) ui.status.textContent = tr("statusConfirm");
+    await sendRequest(Kind.DELETE, payload, 0, timeout, retries);
+    if (confirmationRequired) ui.status.textContent = tr("statusReady");
+    log(`${lang === "zh" ? "删除完成" : "Deleted"}: ${path}`);
+  }
+
+  ui.sourceFile.addEventListener("change", () => {
+    const file = ui.sourceFile.files[0];
+    if (!file) return;
+    const upper = file.name.toUpperCase();
+    ui.targetPath.value = upper.endsWith(".FTX1APP") ? `FTX-1/APP/${file.name}` : `FTX-1/APP/DATA/${file.name}`;
+  });
+  ui.langToggle.addEventListener("click", () => {
+    lang = lang === "zh" ? "en" : "zh";
+    applyLanguage();
+  });
+  ui.connect.addEventListener("click", async () => {
+    ui.connect.disabled = true;
+    try { await connect(); }
+    catch (error) {
+      ui.status.textContent = error.message;
+      ui.status.dataset.state = "error";
+      log(error.message);
+      await disconnect();
+    } finally { ui.connect.disabled = !!port; }
+  });
+  ui.disconnect.addEventListener("click", () => disconnect());
+  ui.list.addEventListener("click", async () => {
+    ui.list.disabled = true;
+    try { await listDirectory(); } catch (error) { log(error.message); }
+    finally { ui.list.disabled = !port; }
+  });
+  ui.download.addEventListener("click", async () => {
+    ui.download.disabled = true;
+    try { await downloadFile(); } catch (error) { log(error.message); }
+    finally { ui.download.disabled = !port; }
+  });
+  ui.delete.addEventListener("click", async () => {
+    ui.delete.disabled = true;
+    try { await deleteFile(); } catch (error) {
+      log(error.message);
+      if (port) ui.status.textContent = tr("statusReady");
+    }
+    finally { ui.delete.disabled = !port; }
+  });
+  ui.upload.addEventListener("click", async () => {
+    ui.upload.disabled = true;
+    try { await uploadFile(); } catch (error) {
+      log(error.message);
+      if (port) ui.status.textContent = tr("statusReady");
+    }
+    finally { ui.upload.disabled = !port; }
+  });
+  window.addEventListener("beforeunload", () => {
+    if (port) disconnect();
+  });
+  applyLanguage();
+})();
+</script>
+</body>
+</html>

@@ -6,6 +6,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from pathlib import Path
 from unittest.mock import patch
 
@@ -52,6 +53,7 @@ class PipelineDefinitionTests(unittest.TestCase):
         self.assertEqual(steps["stage-english"]["deps"], ["english-copy-build"])
         self.assertEqual(steps["release-sums-check"]["deps"], ["build-zh", "build-en"])
         self.assertEqual(steps["release-sums-check"]["kind"], "internal")
+        snapshot_enabled = os.environ.get("FSX_NO_SNAPSHOT") != "1"
         w10_full_cases = (
             "test_fsx_r9.FSXR9FullTests.test_100_w10_full_swap_pending_page_flip_presents_one_complete_frame",
             "test_fsx_r9.FSXR9FullTests.test_101_w10_cold_page_flip_presents_complete_frame_after_swap",
@@ -70,18 +72,27 @@ class PipelineDefinitionTests(unittest.TestCase):
         self.assertNotIn("apps", steps)
         self.assertNotIn("english-smoke", steps)
 
+        import run_tests
         platform_task = next(name for name in steps if name.startswith("test-platform::"))
+        platform_case = steps[platform_task]["case"]
         self.assertEqual(steps[platform_task]["kind"], "test-case")
         self.assertEqual(steps[platform_task]["slots"], 1)
-        self.assertEqual(steps[platform_task]["deps"], ["build-zh", "build-en"])
+        self.assertEqual(steps[platform_task]["deps"][:2], ["build-zh", "build-en"])
+        self.assertEqual("snapshot-warmup" in steps[platform_task]["deps"],
+                         snapshot_enabled and platform_case in run_tests.SNAPSHOT_SAFE_CASES)
         app_task = next(name for name in steps if name.startswith("test-apps::"))
-        self.assertEqual(steps[app_task]["deps"], ["build-zh", "build-en"])
+        app_case = steps[app_task]["case"]
+        self.assertEqual(steps[app_task]["deps"][:2], ["build-zh", "build-en"])
+        self.assertEqual("snapshot-warmup" in steps[app_task]["deps"],
+                         snapshot_enabled and app_case in run_tests.SNAPSHOT_SAFE_CASES)
         self.assertEqual(steps["english-copy-build"]["deps"], ["prepare-en-copy", "build-en"])
         smoke_task = next(name for name in steps if name.startswith("test-smoke::"))
-        self.assertEqual(steps[smoke_task]["deps"], ["stage-english"])
+        smoke_case = steps[smoke_task]["case"]
+        self.assertEqual(steps[smoke_task]["deps"][0], "stage-english")
+        self.assertEqual("snapshot-warmup-english" in steps[smoke_task]["deps"],
+                         snapshot_enabled and smoke_case in run_tests.SNAPSHOT_SAFE_CASES)
         self.assertEqual(steps[smoke_task]["slots"], 1)
 
-        import run_tests
         full_cases = run_tests._collect_full_cases(Path(pipeline.__file__).parent)
         harness_cases = run_tests._quick_harness_cases(full_cases)
         self.assertTrue(harness_cases)
@@ -119,6 +130,7 @@ class PipelineDefinitionTests(unittest.TestCase):
         for name, step in steps.items():
             if name.startswith("mutation-"):
                 self.assertEqual(step["deps"], ["build-zh", "build-en"])
+                self.assertEqual(step["env"], {"FSX_BUILD_CCACHE": "1"})
 
     def test_default_memory_reserve_and_job_limit(self):
         self.assertEqual(pipeline.DEFAULT_MEM_RESERVE_GB, 4.0)
@@ -129,6 +141,147 @@ class PipelineDefinitionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             pipeline.run_pipeline(state, 1, mem_reserve_gb=-1)
         self.assertFalse(state.exists())
+
+    def test_sfl_transform_matches_legacy_and_rebuilds_corrupt_cache(self):
+        tools_dir = Path(pipeline.__file__).resolve().parent.parent / "tools"
+        if str(tools_dir) not in sys.path:
+            sys.path.insert(0, str(tools_dir))
+        import sfl_tool
+
+        data = bytes(range(256)) * 64
+        expected = {}
+        for encode in (False, True):
+            sign = 1 if encode else -1
+            expected[encode] = bytes(
+                (value + sign * sfl_tool.KEY[index % len(sfl_tool.KEY)]) & 0xFF
+                for index, value in enumerate(data)
+            )
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as scratch:
+            with patch.dict(os.environ, {"FSX_SFL_CACHE_DIR": scratch}):
+                self.assertEqual(sfl_tool.transform(data), expected[False])
+                self.assertEqual(sfl_tool.transform(data, encode=True), expected[True])
+                cache_path = sfl_tool._cache_path(
+                    "transform-decode", hashlib.sha256(data).hexdigest())
+                with mock.patch.object(sfl_tool, "_transform_uncached",
+                                       side_effect=AssertionError("cache miss")):
+                    self.assertEqual(sfl_tool.transform(data), expected[False])
+                damaged = bytearray(cache_path.read_bytes())
+                damaged[-1] ^= 0x80
+                cache_path.write_bytes(damaged)
+                self.assertEqual(sfl_tool.transform(data), expected[False])
+                cached = sfl_tool._read_cache("transform-decode", hashlib.sha256(data).hexdigest())
+                self.assertIsNotNone(cached)
+                self.assertEqual(cached[0], expected[False])
+
+    def test_sfl_payload_cache_preserves_unpack_metadata_and_recovers(self):
+        tools_dir = Path(pipeline.__file__).resolve().parent.parent / "tools"
+        if str(tools_dir) not in sys.path:
+            sys.path.insert(0, str(tools_dir))
+        import sfl_tool
+
+        first_line = b"YAESU TEST\r\n"
+        middle = b" " * (512 - len(first_line) - 2) + b"\r\n"
+        header = first_line + middle + b" " * 62 + b"\r\n"
+        payload = bytes(range(256)) * 19
+        self.assertEqual(len(header), sfl_tool.HEADER_SIZE)
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as scratch:
+            with patch.dict(os.environ, {"FSX_SFL_CACHE_DIR": scratch}):
+                packed = sfl_tool.pack_sfl(header, payload, "PC")
+                decoded = sfl_tool.unpack_sfl(packed)
+                self.assertEqual(decoded[0], payload)
+                self.assertTrue(decoded[1]["crc_matches"])
+                cache_path = sfl_tool._cache_path(
+                    "payload", hashlib.sha256(packed).hexdigest())
+                with mock.patch.object(sfl_tool, "transform",
+                                       side_effect=AssertionError("payload cache miss")):
+                    self.assertEqual(sfl_tool.unpack_sfl(packed), decoded)
+                damaged = bytearray(cache_path.read_bytes())
+                damaged[-1] ^= 0x01
+                cache_path.write_bytes(damaged)
+                self.assertEqual(sfl_tool.unpack_sfl(packed), decoded)
+
+    def test_snapshot_cache_checks_hash_and_no_snapshot_override(self):
+        import run_tests
+        from v3_test_support import load_desktop_snapshot, store_desktop_snapshot
+        import test_fsx_r9
+
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as scratch:
+            key = hashlib.sha256(b"fixture and firmware key").digest()
+            snapshot = (b"cpu-context", (bytes(range(32)),),
+                        {"vfs": {"SWAP.BIN": b"fixture"}, "sd_dirs": {"FTX-1"}})
+            with patch.dict(os.environ, {"FSX_DESKTOP_SNAPSHOT_CACHE_DIR": scratch}):
+                path = store_desktop_snapshot(key, snapshot)
+                self.assertEqual(load_desktop_snapshot(key), snapshot)
+                damaged = bytearray(path.read_bytes())
+                damaged[-1] ^= 0x01
+                path.write_bytes(damaged)
+                self.assertIsNone(load_desktop_snapshot(key))
+
+        old_mode = test_fsx_r9.R9Machine._ALLOW_DESKTOP_SNAPSHOT
+        try:
+            with patch.dict(os.environ, {"FSX_NO_SNAPSHOT": "1"}):
+                run_tests._set_snapshot_test(
+                    "test_fsx_r9.FSXR9FullTests.test_01_r13_single_layer_desktop_disables_gr0_gr1_and_flips_gr2")
+                self.assertFalse(test_fsx_r9.R9Machine._ALLOW_DESKTOP_SNAPSHOT)
+        finally:
+            test_fsx_r9.R9Machine._ALLOW_DESKTOP_SNAPSHOT = old_mode
+
+    def test_affected_mapping_covers_cases_and_filters_pipeline_work(self):
+        import run_tests
+        impl_dir = Path(pipeline.__file__).resolve().parent
+        full_cases = run_tests._collect_full_cases(impl_dir)
+        impact = run_tests._load_impact(impl_dir)
+        mapped_cases = set(impact["tests"]) | set(impact["always_run_cases"])
+        self.assertEqual(set(full_cases), mapped_cases)
+
+        plan = run_tests._plan_affected_files(impl_dir, ["tools/sfl_tool.py"],
+                                              impact, full_cases)
+        self.assertFalse(plan["fallback_full"])
+        self.assertIn(
+            "test_fsx_r9.FSXR9FullTests.test_01_r13_single_layer_desktop_disables_gr0_gr1_and_flips_gr2",
+            plan["affected_cases"],
+        )
+        self.assertLess(len(plan["selected_cases"]), len(full_cases))
+        unknown = run_tests._plan_affected_files(impl_dir, ["unmapped/new_file.c"],
+                                                 impact, full_cases)
+        self.assertTrue(unknown["fallback_full"])
+        self.assertEqual(unknown["selected_cases"], full_cases)
+
+        selected = set(plan["selected_cases"])
+        steps = pipeline._step_defs(Path("tmp/en-copy"), Path("tmp/pipeline"),
+                                    selected, include_audits=False)
+        scheduled_cases = {step["case"] for step in steps.values()
+                           if step.get("kind") == "test-case"}
+        self.assertTrue(scheduled_cases)
+        self.assertTrue(scheduled_cases <= selected)
+        from mutation_checks import TARGETS
+        scheduled_mutations = {name[len("mutation-"):]
+                               for name in steps if name.startswith("mutation-")}
+        expected_mutations = {name for name, target in TARGETS.items()
+                              if target[0] in selected}
+        self.assertEqual(scheduled_mutations, expected_mutations)
+
+    def test_test_fingerprints_include_sfl_and_snapshot_support(self):
+        import run_tests
+
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as scratch:
+            root = Path(scratch)
+            impl_dir = root / "impl"
+            tools_dir = root / "tools"
+            impl_dir.mkdir()
+            tools_dir.mkdir()
+            (impl_dir / "test_verify_pipeline.py").write_text("test source", encoding="utf-8")
+            sfl_tool = tools_dir / "sfl_tool.py"
+            support = impl_dir / "v3_test_support.py"
+            sfl_tool.write_text("sfl one", encoding="utf-8")
+            case = "test_verify_pipeline.PipelineDefinitionTests.test_fingerprint_probe"
+            first = run_tests._fingerprints(impl_dir, [case])[case]
+            sfl_tool.write_text("sfl two", encoding="utf-8")
+            second = run_tests._fingerprints(impl_dir, [case])[case]
+            support.write_text("support", encoding="utf-8")
+            third = run_tests._fingerprints(impl_dir, [case])[case]
+        self.assertNotEqual(first, second)
+        self.assertNotEqual(second, third)
 
 
 class UnifiedSchedulerTests(unittest.TestCase):
@@ -169,6 +322,16 @@ class UnifiedSchedulerTests(unittest.TestCase):
             "ready tasks must use historical longest-processing-time order",
         )
 
+    def test_priority_warmup_runs_before_long_unrelated_tasks(self):
+        rows = [
+            ("long-test", (), 1, 1, 120),
+            ("snapshot-warmup", (), 1, 1, 15),
+        ]
+        steps, status = _scheduler_fixture(rows)
+        steps["snapshot-warmup"]["priority"] = 100
+        self.assertEqual(pipeline._ready_tasks(steps, status),
+                         ["snapshot-warmup", "long-test"])
+
     def test_multi_slot_task_is_not_bypassed_by_single_slot_tasks(self):
         rows = [
             ("wide", (), 2, 1, 100),
@@ -189,6 +352,47 @@ class UnifiedSchedulerTests(unittest.TestCase):
             steps, status, {}, [0, 1], 0, 2, 0, lambda: 100, lambda spec: spec["rss_kib"], 0,
         )
         self.assertEqual(choice[0], "wide")
+
+    def test_heavy_tasks_are_limited_to_two(self):
+        # The production cap is 20 (2026-12-17); exercise the gate with a cap of 2.
+        self.assertGreaterEqual(pipeline.MAX_CONCURRENT_HEAVY_TASKS, 16)
+        patcher = mock.patch.object(pipeline, "MAX_CONCURRENT_HEAVY_TASKS", 2)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        rows = [
+            ("heavy-a", (), 1, 1, 120),
+            ("heavy-b", (), 1, 1, 110),
+            ("heavy-c", (), 1, 1, 100),
+            ("light", (), 1, 1, 5),
+        ]
+        steps, status = _scheduler_fixture(rows)
+        for name in ("heavy-a", "heavy-b", "heavy-c"):
+            steps[name]["kind"] = "test-case"
+        steps["light"]["kind"] = "internal"
+        status["heavy-a"]["status"] = "running"
+        status["heavy-b"]["status"] = "running"
+        active = {"heavy-a": {}, "heavy-b": {}}
+
+        choice = pipeline._next_ready_task(
+            steps, status, active, [2, 3], 2, 4, 0,
+            lambda: 100, lambda spec: spec["rss_kib"], 0,
+        )
+        self.assertEqual(choice[0], "light")
+        status["light"]["status"] = "running"
+        active["light"] = {}
+
+        self.assertIsNone(pipeline._next_ready_task(
+            steps, status, active, [3], 3, 4, 0,
+            lambda: 100, lambda spec: spec["rss_kib"], 0,
+        ))
+
+        status["heavy-a"]["status"] = "success"
+        active.pop("heavy-a")
+        choice = pipeline._next_ready_task(
+            steps, status, active, [0, 3], 2, 4, 0,
+            lambda: 100, lambda spec: spec["rss_kib"], 0,
+        )
+        self.assertEqual(choice[0], "heavy-c")
 
     def test_fake_executor_never_exceeds_the_planned_concurrency(self):
         rows = [
@@ -282,6 +486,63 @@ class ResourcePlanningTests(unittest.TestCase):
         plan = self._plan(cpus=8, busy_cores=1, total_gb=16, available_gb=16)
         self.assertEqual(plan.reserve_kib, 4 * 1024 * 1024)
         self.assertEqual(plan.jobs, 7)
+
+    def test_step_rss_estimate_uses_history_then_case_then_one_gib_fallback(self):
+        stats = {"case.a": {"peak_rss_kb": 200_000}}
+        self.assertEqual(
+            resources.step_rss_estimate_kib({"historical_rss_kb": 300_000}, stats),
+            450_000,
+        )
+        self.assertEqual(resources.step_rss_estimate_kib({"case": "case.a"}, stats),
+                         300_000)
+        self.assertEqual(
+            resources.step_rss_estimate_kib({"kind": "mutation", "estimate_case": "case.a"}, stats),
+            1024 * 1024,
+        )
+        self.assertEqual(resources.step_rss_estimate_kib({}, stats), 1024 * 1024)
+
+    def test_p95_planning_uses_fifty_percent_margin_and_twenty_gib_reserve(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "stats.json"
+            rows = {f"case.{index}": {"peak_rss_kb": index * 100}
+                    for index in range(1, 21)}
+            path.write_text(json.dumps({"cases": rows}), encoding="utf-8")
+            with patch.dict(os.environ, {}, clear=True):
+                with patch.object(resources, "_read_meminfo", return_value=(
+                        64 * resources.GIB // resources.KIB,
+                        28 * resources.GIB // resources.KIB)):
+                    with patch.object(resources, "_cgroup_memory", return_value=(None, None)):
+                        with patch.object(resources, "_cgroup_cpu_quota", return_value=None):
+                            with patch.object(resources, "_other_busy_cores", return_value=0):
+                                with patch.object(resources.os, "sched_getaffinity",
+                                                  return_value=set(range(32))):
+                                    plan = resources.detect_resource_plan(
+                                        stats_path=path, workload_cases=rows,
+                                        mem_reserve_gb=20, sample_seconds=0,
+                                    )
+        self.assertEqual(plan.rss_history_samples, 20)
+        self.assertEqual(plan.rss_p95_kib, 1900)
+        self.assertEqual(plan.estimated_worker_rss_kib, 2850)
+        self.assertEqual(plan.reserve_kib, 20 * resources.GIB // resources.KIB)
+
+    def test_unknown_rss_history_falls_back_to_one_gib(self):
+        plan = self._plan(cpus=32, busy_cores=0, total_gb=64, available_gb=28,
+                          reserve_env=20)
+        self.assertEqual(plan.rss_history_samples, 0)
+        self.assertEqual(plan.estimated_worker_rss_kib, 1024 * 1024)
+        self.assertEqual(plan.reserve_kib, 20 * 1024 * 1024)
+
+    def test_process_tree_rss_sampler_reads_current_process(self):
+        self.assertGreater(pipeline._process_tree_rss_kib(os.getpid()), 0)
+
+    def test_pipeline_state_rss_reader_uses_observed_step_peaks(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "state.json"
+            path.write_text(json.dumps({
+                "steps": {"mutation-a": {"observed_peak_rss_kb": 123_456}},
+                "case_results": {"test-a": {"peak_rss_kb": 234_567}},
+            }), encoding="utf-8")
+            self.assertEqual(resources.read_state_rss_kib([path]), [123_456, 234_567])
 
 
 class ManifestValidationTests(unittest.TestCase):

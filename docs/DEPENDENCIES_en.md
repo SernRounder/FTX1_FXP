@@ -63,9 +63,9 @@ Maintainer offline dump metadata review (A) confirmed complete dumps and valid s
 
 ## DISPLAY ROM and build bindings
 
-### 23 build-difference ranges
+### 24 build-difference ranges
 
-`build_r9.py` tracks 23 allowed build-difference ranges: 22 fixed patch sites plus one FSX core-difference interval named `TAIL`. Do not describe them as 23 independent hooks. These addresses apply only to the DISPLAY V0110 baseline; verify the original bytes at each site before patching. Definitions are in `impl/build_r9.py:62-116`; patch writes and diff verification are in `impl/build_r9.py:1012-1060`.
+For v3.1.6c, `build_r9.py` tracks 24 allowed build-difference ranges: 23 fixed patch sites plus one FSX core-difference interval named `TAIL`. Relative to v3.1.5c, fixed sites increase from 22 to 23 and diff ranges increase from 23 to 24. The new site is the registered E9 RX hook at `0x604C98F4` in `claims.json`. E9 TX reuses the existing `PROTO_CLAIM` hook at `0x604146B4` and does not rewrite `0x60414694`. All six protected regions remain byte-identical. These addresses apply only to the DISPLAY V0110 baseline; verify original bytes at each site before patching. Definitions are in `impl/build_r9.py:62-120`; patch writes and diff verification are in `impl/build_r9.py:1030-1080`.
 
 | Type | Name | Address | Type | Name | Address |
 |---|---|---:|---|---|---:|
@@ -77,6 +77,7 @@ Maintainer offline dump metadata review (A) confirmed complete dumps and valid s
 | A32 | `FUNC_CURSOR` | `0x6041086C` | A32 | `AUDIOCAP` | `0x60445170` |
 | A32 | `DMA_TX_SOURCE` | `0x604452B4` | A32 | `DMA_TX_DONE` | `0x60463DBC` |
 | A32 | `MAIN_STATUS` | `0x604C9D00` | A32 | `SCOPE_CAPTURE` | `0x6044500C` |
+| A32 | `UART_RX_E9` | `0x604C98F4` | Reuse A32 | `PROTO_CLAIM` E9 TX | `0x604146B4` |
 | A32 | `VFP_IRQ_SW` | `0x604BF700` | A32 | `VFP_SVC_SW` | `0x604BF880` |
 | A32 | `VFP_EXT_SW` | `0x604BF9B4` | A32 | `FAT_REMOVE_DIR` | `0x6046BF0C` |
 | Thumb | `LABEL_HOOK` | `0x6041F3A8` | Thumb | `THUMB_GATE` | `0x604C04D6` |
@@ -97,7 +98,7 @@ Maintainer offline dump metadata review (A) confirmed complete dumps and valid s
 ## Checks when MAIN or DISPLAY firmware changes
 
 1. **Confirm version and pairing:** Validate SFL type, firmware version, container CRC, SHA-256, region, and language. Re-lock both inputs if the MAIN / DISPLAY pairing changes.
-2. **Recheck DISPLAY patches:** Compare original bytes at all 22 fixed patch sites, verify `TAIL` capacity, OEM function entries, 12-byte signatures, and the protected prefix. The current build requires the first `0x2B40` DISPLAY bytes to remain unchanged, see `impl/build_r9.py:272,1005-1066`.
+2. **Recheck DISPLAY patches:** Compare original bytes at all 23 fixed patch sites, verify `TAIL` capacity, OEM function entries, 12-byte signatures, and the protected prefix. E9 TX reuses `PROTO_CLAIM` and adds no write at `0x60414694`. The current build requires the first `0x2B40` DISPLAY bytes to remain unchanged, see `impl/build_r9.py:272,1040-1090`.
 3. **Recheck display mapping:** Verify all 5 framebuffer addresses, VDC layers, shadow pointers, GR1 / FB2 bands, and overlay opcodes. Repeat per-row DUMP comparisons for stock and v17 on the new version.
 4. **Recheck platform layout:** Validate B0, B1, B2, AD, A-tail, cold region, module slot, and stack bounds; verify SWAP headers, offsets, capacity, legacy compatibility, and cache maintenance.
 5. **Rebuild and verify:** Rebuild Chinese and English packages, recheck hash locks and SHA256SUMS, run the full pipeline and full-layer comparisons for every UI state. Hardware cache visibility still requires device verification.

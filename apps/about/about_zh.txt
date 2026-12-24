@@ -13,7 +13,7 @@ CW、FT8 解码，FXP 插件平台 By BD8DIN
 SQ9PD：v4 集成（MAIN V40 + DISPLAY V35）
 底栏 4 页 20 键；SWR SCAN、顶栏时钟
 BEEP LEVEL=0 静音修复；AGC SLOW DELAY 拼写修复
-BI7KGD：FSX 平台 v3；简中支持、菜单汉化
+BI7KGD：FSX 平台 v3.1.6l；简中支持、菜单汉化
 中文写频、手咪自定义、APRS PATH 1-4、ATAS CAT 修复
 BD7PPA：98-99 MHz 修复
 BD8DIN：FXP 发射链路已接入

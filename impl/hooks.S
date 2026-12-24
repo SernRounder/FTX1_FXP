@@ -350,13 +350,16 @@ fsx_enc_hook:
  * Stock DISPLAY V0110 UART TX / ACK race & encoder semaphore leak fixes:
  *
  * 1) fsx_proto_claim_hook @ 0x604146B4 (replaces `ldrb r1, [r5, #5]` in STOCK_PROTO_SEND inner):
- *    Atomically claims [0x607C02BD] = 1 and resets [0x607C02BF] = 0 BEFORE the 20 KB retry-buffer
- *    memset and UART TX enqueue, eliminating both concurrent entry from Priority 5 encoder tasks
- *    and the fast-ACK race where 0x06 ACK arrives before stock's post-TX store at 0x604147E4.
+ *    E9 frames branch to the existing raw-checksum path at 0x60414720, leaving 0x60414694 stock.
+ *    Other opcodes atomically claim [0x607C02BD] = 1 and reset [0x607C02BF] = 0 BEFORE the
+ *    20 KB retry-buffer memset and UART TX enqueue, eliminating concurrent entry from Priority 5
+ *    encoder tasks and the fast-ACK race before stock's post-TX store at 0x604147E4.
  */
 .global fsx_proto_claim_hook
 .type fsx_proto_claim_hook,%function
 fsx_proto_claim_hook:
+    cmp r0, #0xE9
+    ldreq pc, =0x60414720           /* E9 uses the existing raw checksum path */
     mov r7, #1
     mrs r12, cpsr
     cpsid i
@@ -572,6 +575,33 @@ fsx_uart_readback:
     bxne lr
     ldr pc, =0x604C965C
 .size fsx_uart_readback, .-fsx_uart_readback
+
+/*
+ * W21 DISPLAY UART RX 0xE9 hook at 0x604C98F4 (A32, replaces `mov r0, r5`, word 0xE1A00005):
+ *   Entered on table miss in 0x604C9858 with r2=buf[0], r1=buf, r5=accumulated length.
+ *   0x604C9904 calls the dispatcher after each appended RX byte; return 0 for E9 prefixes
+ *   and dispatch once the complete 270-byte frame has accumulated.
+ */
+.global fsx_uart_rx_e9_hook
+.type fsx_uart_rx_e9_hook,%function
+fsx_uart_rx_e9_hook:
+    cmp r2, #0xE9
+    bne 1f
+    ldr r12, =270
+    cmp r5, r12
+    blo 2f
+    mov r0, r1
+    mov r1, r5
+    ldr r12, =fsx_uart_rx_e9_dispatch
+    blx r12
+    pop {r4, r5, r6, pc}
+2:
+    mov r0, #0
+    pop {r4, r5, r6, pc}
+1:
+    mov r0, r5
+    pop {r4, r5, r6, pc}
+.size fsx_uart_rx_e9_hook, .-fsx_uart_rx_e9_hook
 
 /*
  * V3.0.1 RSPI2 RF Scope capture tap at 0x6044500C (A32, replaces `bl 0x60461394`, word 0xEB0070E0):

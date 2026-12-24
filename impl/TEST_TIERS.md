@@ -311,7 +311,7 @@
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_P1_launch_magic_rejection_is_logged` | platform | 平台门槛：正式回归验证契约 P1 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths` | platform | 平台门槛：正式回归验证契约 T3 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_hard_hang_reboots` | platform | 平台门槛：正式回归验证契约 T3 的第 1 批平台行为 |
-| `test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v315` | platform | 平台门槛：正式回归验证契约 V1 的第 1 批平台行为 |
+| `test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v316` | platform | 平台门槛：验证 v3.1.6l 套件版本及 MAIN SCI1 E9 gate/legacy 分流路径 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_V5_fsx_log_format_path_and_rotation` | platform | 平台门槛：正式回归验证契约 V5 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_V5_reproducible_build_identity` | platform | 平台门槛：正式回归验证契约 V5 的第 1 批平台行为 |
 | `test_verify_pipeline.PipelineDefinitionTests.test_build_and_test_work_items_form_the_unified_dag` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |

@@ -396,10 +396,24 @@ class FontRuntimeTests(unittest.TestCase):
         self.assertNotEqual(app_file, 0)
         mount = self._service_fn(machine, service, 8)
         unmount = self._service_fn(machine, service, 12)
+        stats_fn = self._service_fn(machine, service, 32)
         glyph_fn = self._service_fn(machine, service, 28)
+        cache_info_fn = self._service_fn(machine, service, 44)
         self.assertEqual(machine.call_thumb(mount, app_file, len(prefix), len(package),
                                             zlib.crc32(package) & 0xFFFFFFFF,
                                             count=50_000_000), 1)
+        cache_used = FONT_STATS_ADDR + 40
+        cache_capacity = FONT_STATS_ADDR + 44
+        sys_index = FONT_STATS_ADDR + 48
+        supplement_index = FONT_STATS_ADDR + 52
+        machine.call_thumb(stats_fn, FONT_STATS_ADDR, FONT_STATS_ADDR + 4,
+                           FONT_STATS_ADDR + 8, sys_index, supplement_index)
+        machine.call_thumb(cache_info_fn, FONT_STATS_ADDR + 56, cache_used, cache_capacity)
+        expected_capacity = (FONT_WORKSPACE_BYTES - ((len(package) + 3) & ~3)
+                             - machine.read_u32(sys_index) - machine.read_u32(supplement_index)
+                             - (160 * 14 + 256 * 2))
+        self.assertEqual(machine.read_u32(cache_capacity), expected_capacity,
+                         "Supplement font must reserve only its aligned payload bytes from the system cache")
         machine.call_thumb(FAT_FCLOSE, app_file)
         self.assertEqual(machine.call_thumb(glyph_fn, FB4_ADDR, 10, 40, cp, 0xFFFF,
                                             0, 1, FONT_ADVANCE_ADDR,

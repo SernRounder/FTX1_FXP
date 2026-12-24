@@ -7,7 +7,7 @@
 #define FSX_V3_ABI_VERSION       0x0301u
 #define FSX_V3_API_VERSION       3u
 #define FSX_V3_TX_API_VERSION    4u
-#define FSX_V3_PLATFORM_VERSION  0x00030105u
+#define FSX_V3_PLATFORM_VERSION  0x00030106u
 #define FSX_V3_SCREEN_W          800u
 #define FSX_V3_SCREEN_H          480u
 #define FSX_V3_WAIT_FOREVER      0xFFFFFFFFu
@@ -113,6 +113,18 @@ typedef struct {
     void *reserved[4];
 } fsx_v3_gfx_api_t;
 
+#define FSX_V3_FS_EXT_VERSION    1u
+#define FSX_V3_TRANSPORT_MAX     266u
+
+typedef struct {
+    uint32_t struct_size;
+    uint32_t version;
+    int32_t (*transport_claim)(void);
+    int32_t (*transport_read)(void *out, uint32_t cap, uint32_t *out_len);
+    int32_t (*transport_write)(const void *data, uint32_t len);
+    int32_t (*transport_release)(void);
+} fsx_v3_fs_ext_v1_t;
+
 typedef struct {
     uint32_t struct_size;
     uint32_t version;
@@ -130,7 +142,7 @@ typedef struct {
     int32_t (*rename)(const char *old_path, const char *new_path);
     int32_t (*stat)(const char *path, fsx_v3_file_stat_t *out);
     int32_t (*tell)(fsx_v3_file_t file);
-    void *reserved[4];
+    void *reserved[4]; /* reserved[0]: const fsx_v3_fs_ext_v1_t * with USB transport capability */
 } fsx_v3_fs_api_t;
 
 typedef struct {
@@ -493,6 +505,19 @@ typedef char fsx_v3_radio_api_size_check[(sizeof(fsx_v3_radio_api_t) == 52u) ? 1
 typedef char fsx_v3_scope_api_size_check[(sizeof(fsx_v3_scope_api_t) == 36u) ? 1 : -1];
 typedef char fsx_v3_sys_offset_v0301[(offsetof(fsx_v3_ctx, sys) == 556u) ? 1 : -1];
 typedef char fsx_v3_scope_offset_v0301[(offsetof(fsx_v3_ctx, scope) == 784u) ? 1 : -1];
+
+static inline const fsx_v3_fs_ext_v1_t *fsx_v3_get_fs_ext(const fsx_v3_ctx *k)
+{
+    if (!k || !(k->capabilities & FSX_V3_CAP_USB_TRANSPORT))
+        return NULL;
+    if (k->fs.struct_size < sizeof(fsx_v3_fs_api_t))
+        return NULL;
+    const fsx_v3_fs_ext_v1_t *ext = (const fsx_v3_fs_ext_v1_t *)k->fs.reserved[0];
+    if (!ext || ext->struct_size < sizeof(fsx_v3_fs_ext_v1_t) ||
+        ext->version < FSX_V3_FS_EXT_VERSION)
+        return NULL;
+    return ext;
+}
 
 typedef int (*fsx_v3_app_main_fn)(const fsx_v3_ctx *k);
 

@@ -4,7 +4,7 @@
 
 ## 文件
 
-- `include/fsx_v3_api.h`：应用接口（当前平台 v3.1.5，ABI `0x0301`，平台版本 `0x00030105`；仅使用基础能力或 v3.0.1 能力的应用也可设 `--min-platform 0x00030001` 或 `0x00030000`）。
+- `include/fsx_v3_api.h`：应用接口（当前平台 v3.1.6b，ABI `0x0301`，平台版本 `0x00030106`；仅使用基础能力或 v3.0.1 能力的应用也可设 `--min-platform 0x00030001` 或 `0x00030000`）。
 - `impl/fsx_v3_format.h`：应用与模块文件格式定义。
 - `ld/app_v3.ld`：B0 应用链接脚本，加载地址 `0x607E8B40`，最大代码与 BSS 区间为 768 KiB。
 - `tools/build_app.py`：用 Clang 和 LLD 编译 C 源文件，并打包成 `.ftx1app`。
@@ -27,6 +27,10 @@ TMPDIR="$PWD/tmp" python3 sdk/tools/build_app.py sdk/template/main.c \
 脚本拒绝覆盖已有输出。临时对象写入 `TMPDIR`；请将其设在工作区内。能力位默认是第一阶段安全子集（图形、文件、输入、时间、内存、任务、系统、截图、旋钮独占）。应用只能声明实际调用的能力；不要为了消除加载错误而申请发射或电台控制能力。
 
 应用入口为 `int app_main(const fsx_v3_ctx *ctx)`。开始绘图前应检查 ABI、结构大小和所需函数指针；每帧取得画布、完成绘制、调用 `present`，并周期检查退出请求。通过 SDK 构建只验证 ELF 与 FXV3 文件格式，不代表硬件已加载或运行。
+
+### 可选 USB 传输扩展
+
+v3.1.6a 平台可选提供 `FSX_V3_CAP_USB_TRANSPORT` 能力位（bit 20）。应用可调用 `fsx_v3_get_fs_ext(ctx)`，从既有 `ctx->fs.reserved[0]` 获取版本化扩展；此项不改变 ABI `0x0301` 现有偏移。使用前调用 `transport_claim()`，每次读写最多传输 `FSX_V3_TRANSPORT_MAX`（266）字节，并在结束时调用 `transport_release()`。通道认领期间平台不会消费 E9 帧；未申请该能力的应用继续使用原文件 API。
 
 ## 接口与兼容
 

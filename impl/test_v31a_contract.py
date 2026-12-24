@@ -316,7 +316,7 @@ int app_main(const fsx_v3_ctx *k) {
         link_flags = fxp["FXP_LINK_MODE_TAG"] | fxp["FXP_LINK_MODE_FXP"]
         verify_v31.feed_uart_pkt(
             machine, verify_v31.make_status_frame(0x60, status_b9=0x80, flags_b33=link_flags))
-        inject = {"done": False}
+        inject: dict[str, int | bool] = {"done": False}
         observed_back_mode = {"value": None}
 
         def on_delay_extra(mach: R9Machine, _count: int) -> None:
@@ -336,6 +336,10 @@ int app_main(const fsx_v3_ctx *k) {
                 status = verify_v31.make_status_frame(0x60, status_b9=0x80,
                                                       telem_b32=telem, flags_b33=flags)
                 verify_v31.feed_uart_pkt(mm, status)
+                inject["telem_byte"] = status[32]
+                inject["flags_byte"] = status[33]
+                inject["valid_mask_after_feed"] = mm.read_u32(mm.syms["g_tx_rt"] + 0x80)
+                inject["link_active_after_feed"] = mm.read_u32(mm.syms["g_tx_rt"] + 0x88) & 0xFF
                 radio_snapshot = bytearray(status)
                 radio_snapshot[0] = 0x20
                 mm.mu.mem_write(SNAPSHOT, bytes(radio_snapshot))
@@ -364,6 +368,9 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertEqual(machine.read_u32(0x609FA800), 0xA5,
                          f"0x0301 behavior probe failed at check {machine.read_u32(0x609FA800)}; "
                          f"inject={inject}, live_valid={machine.read_u32(machine.syms['fsx_radio_live_valid'])}, "
+                         f"tx_valid={machine.read_u32(machine.syms['g_tx_rt'] + 0x80):#x}, "
+                         f"link_active={machine.read_u32(machine.syms['g_tx_rt'] + 0x88) & 0xFF}, "
+                         f"mode_report={machine.read_u32(machine.syms['g_tx_rt'] + 0x89) & 0xFF}, "
                          f"snapshot={bytes(machine.mu.mem_read(SNAPSHOT, 34)).hex()}")
         self.assertEqual(machine.read_u32(0x609FA900), 1,
                          "app must receive the short BACK PRESS event")

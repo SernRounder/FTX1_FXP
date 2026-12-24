@@ -17,7 +17,7 @@ Provide a reviewable app directory with source, build instructions, license, req
 
 ## Submit a new interface
 
-- Develop against v3.1.5c or a later version, and state the target platform version and ABI. Evidence: `README_en.md:3-5`.
+- Develop against v3.1.6a (platform version `0x00030106`) or later, and state the target platform version and ABI. This version has not been tested on-device. Evidence: `README_en.md:3-5`.
 - Extend ABI `0x0301` only through a `reserved` slot at the end of the relevant subtable. Do not reorder existing fields or replace defined slots. Evidence: `sdk/include/fsx_v3_api.h:86-114,116-134`.
 - Define a capability bit for the new interface and increment the platform minor version as required for compatibility. Evidence: `docs/API-V3_en.md:81-92`.
 - Do not weaken existing assertions or margin gates. The resident region currently has no margin beyond its gate, so put new implementation code in the runtime module or an extension segment. Evidence: maintainer offline static-build review, grade A.

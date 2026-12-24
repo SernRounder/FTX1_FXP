@@ -3,6 +3,7 @@
 #include "fsx_v3_api.h"
 #include "fsx_v3_font.h"
 #include "fsx_v3_module.h"
+#include "fsu_host.h"
 
 typedef char fsx_v3_radio_snapshot_size_must_match_legacy[
     (sizeof(fsx_v3_radio_state_t) == sizeof(fsx_radio_state_t)) ? 1 : -1];
@@ -127,6 +128,7 @@ static uint32_t g_rom_tasks_ok;
 static uint32_t g_rom_sync_ok;
 static int32_t g_app_result;
 static int32_t g_fs_last_error;
+static uint32_t g_transport_claimed;
 static uint16_t g_swr_latched[101];
 void *fsx_v3_vfp_state_ptr;
 
@@ -1370,13 +1372,136 @@ static uint32_t v3_mono_ms(void)
     return 0u;
 }
 
+static uint8_t g_fsu_host_poll_divider;
+
+static void poll_fsu_host_throttled(void)
+{
+    if (g_transport_claimed != 0u) {
+        g_fsu_host_poll_divider = 0u;
+        return;
+    }
+    if (++g_fsu_host_poll_divider >= 8u) {
+        g_fsu_host_poll_divider = 0u;
+        fsu_host_poll(0u, 1u);
+    }
+}
+
 static void v3_wait_heartbeat(void)
 {
     if (g_host &&
         g_host->struct_size >= offsetof(fsx_v3_host_t, heartbeat_tick) + sizeof(g_host->heartbeat_tick) &&
         g_host->heartbeat_tick)
         g_host->heartbeat_tick();
+    poll_fsu_host_throttled();
 }
+
+static void api_time_delay_ticks(int32_t ticks)
+{
+    if (g_legacy && g_legacy->delay_ticks)
+        g_legacy->delay_ticks(ticks);
+    poll_fsu_host_throttled();
+}
+
+static int32_t api_fs_transport_claim(void)
+{
+    if (!(g_ctx.capabilities & FSX_V3_CAP_USB_TRANSPORT))
+        return FSX_V3_E_UNSUPPORTED;
+    const fsx_tx_host_ops_t *tops = v3_tx_ops();
+    if (!fsu_bridge_ready(tops))
+        return FSX_V3_E_UNSUPPORTED;
+    if (resource_lock() != 0)
+        return FSX_V3_E_BUSY;
+    if (g_transport_claimed != 0u) {
+        resource_unlock();
+        return FSX_V3_E_BUSY;
+    }
+    g_transport_claimed = 1u;
+    uint8_t drain[FSX_BRIDGE_RAW_MAX];
+    uint16_t dlen = 0u;
+    int32_t drain_rc;
+    while ((drain_rc = fsu_bridge_recv(tops, drain, &dlen)) == 1)
+        (void)fsu_bridge_credit_return(tops);
+    resource_unlock();
+    return FSX_V3_OK;
+}
+
+static int32_t api_fs_transport_read(void *out, uint32_t cap, uint32_t *out_len)
+{
+    if (out_len)
+        *out_len = 0u;
+    if (!(g_ctx.capabilities & FSX_V3_CAP_USB_TRANSPORT))
+        return FSX_V3_E_UNSUPPORTED;
+    if (g_transport_claimed == 0u)
+        return FSX_V3_E_INVALID;
+    if (!out || !out_len || cap < FSX_BRIDGE_RAW_MAX || !v3_ptr_valid(out, cap) ||
+        !v3_ptr_valid(out_len, (uint32_t)sizeof(*out_len)))
+        return FSX_V3_E_INVALID;
+    const fsx_tx_host_ops_t *tops = v3_tx_ops();
+    if (!fsu_bridge_ready(tops))
+        return FSX_V3_E_UNSUPPORTED;
+    uint16_t len = 0u;
+    int32_t rc = fsu_bridge_recv(tops, (uint8_t *)out, &len);
+    if (rc < 0)
+        return FSX_V3_E_IO;
+    if (rc == 0)
+        return 0;
+    if (len == 0u) {
+        (void)fsu_bridge_credit_return(tops);
+        return FSX_V3_E_IO;
+    }
+    *out_len = (uint32_t)len;
+    return 1;
+}
+
+static int32_t api_fs_transport_write(const void *data, uint32_t len)
+{
+    if (!(g_ctx.capabilities & FSX_V3_CAP_USB_TRANSPORT))
+        return FSX_V3_E_UNSUPPORTED;
+    if (g_transport_claimed == 0u)
+        return FSX_V3_E_INVALID;
+    const fsx_tx_host_ops_t *tops = v3_tx_ops();
+    if (!data || len == 0u || len > FSX_BRIDGE_RAW_MAX || !v3_ptr_valid(data, len)) {
+        (void)fsu_bridge_credit_return(tops);
+        return FSX_V3_E_INVALID;
+    }
+    if (!fsu_bridge_ready(tops)) {
+        (void)fsu_bridge_credit_return(tops);
+        return FSX_V3_E_UNSUPPORTED;
+    }
+    if (fsu_bridge_send(tops, (const uint8_t *)data, (uint16_t)len) != 0) {
+        (void)fsu_bridge_credit_return(tops);
+        return FSX_V3_E_BUSY;
+    }
+    return FSX_V3_OK;
+}
+
+static int32_t api_fs_transport_release(void)
+{
+    const fsx_tx_host_ops_t *tops = v3_tx_ops();
+    if (fsu_bridge_ready(tops)) {
+        fsu_bridge_flush(tops);
+        fsx_bridge_arena_t *br = tops->bridge_arena;
+        if (__atomic_load_n(&br->tx_rd, __ATOMIC_RELAXED) !=
+            __atomic_load_n(&br->tx_wr, __ATOMIC_ACQUIRE))
+            (void)fsu_bridge_drop_pending(tops);
+        if (__atomic_load_n(&br->tx_rd, __ATOMIC_RELAXED) ==
+            __atomic_load_n(&br->tx_wr, __ATOMIC_ACQUIRE)) {
+            while (fsu_bridge_credit_return(tops) != 0u) { }
+        }
+    }
+    g_transport_claimed = 0u;
+    g_fsu_host_poll_divider = 0u;
+    return FSX_V3_OK;
+}
+
+static const fsx_v3_fs_ext_v1_t g_fs_ext_v1 = {
+    .struct_size = (uint32_t)sizeof(fsx_v3_fs_ext_v1_t),
+    .version = FSX_V3_FS_EXT_VERSION,
+    .transport_claim = api_fs_transport_claim,
+    .transport_read = api_fs_transport_read,
+    .transport_write = api_fs_transport_write,
+    .transport_release = api_fs_transport_release,
+};
 
 static int32_t api_task_wait(fsx_v3_task_t handle, uint32_t timeout_ms)
 {
@@ -1975,6 +2100,14 @@ static const fsx_tx_host_ops_t *v3_tx_ops(void)
         g_host->struct_size < offsetof(fsx_v3_host_t, tx_ops) + sizeof(g_host->tx_ops))
         return 0;
     return g_host->tx_ops;
+}
+
+static __attribute__((noinline)) void v3_force_stop_all(void)
+{
+    const fsx_v3_host_t *host = g_host;
+    if (host && host->struct_size >= offsetof(fsx_v3_host_t, tx_ops) + sizeof(host->tx_ops) &&
+        host->tx_ops && host->tx_ops->force_stop_all)
+        host->tx_ops->force_stop_all();
 }
 
 static uint32_t api_input_set_back_mode(uint32_t mode)
@@ -3059,6 +3192,8 @@ static void populate_context(uint32_t actual_caps)
     g_ctx.fs.rename = api_fs_rename;
     g_ctx.fs.stat = api_fs_stat;
     g_ctx.fs.tell = api_fs_tell;
+    g_ctx.fs.reserved[0] = (actual_caps & FSX_V3_CAP_USB_TRANSPORT)
+                               ? (void *)(uintptr_t)&g_fs_ext_v1 : 0;
 
     g_ctx.input.struct_size = sizeof(g_ctx.input);
     g_ctx.input.version = FSX_V3_API_VERSION;
@@ -3077,7 +3212,7 @@ static void populate_context(uint32_t actual_caps)
     g_ctx.time.version = FSX_V3_API_VERSION;
     g_ctx.time.pmccntr_read = g_legacy->pmccntr_read;
     g_ctx.time.uptime_ticks = g_legacy->get_uptime_ticks;
-    g_ctx.time.delay_ticks = g_legacy->delay_ticks;
+    g_ctx.time.delay_ticks = api_time_delay_ticks;
     g_ctx.time.rtc_bcd = g_legacy->get_rtc_bcd;
     g_ctx.time.timezone_index = g_legacy->get_tz_index;
 
@@ -3255,7 +3390,7 @@ int32_t fsx_v3_module_entry(const fsx_v3_host_t *host, uint32_t app_entry,
     uint32_t actual_caps = host->capabilities_low;
     const fsx_tx_host_ops_t *tops = v3_tx_ops();
     if (!tops) {
-        actual_caps &= ~(FSX_V3_CAPS_TX_GROUP | FSX_V3_CAP_AUDIO_RING | FSX_V3_CAP_SCOPE);
+        actual_caps &= ~(FSX_V3_CAPS_TX_GROUP | FSX_V3_CAP_AUDIO_RING | FSX_V3_CAP_SCOPE | FSX_V3_CAP_USB_TRANSPORT);
     } else {
         if (!tops->link_ready || !tops->link_ready())
             actual_caps &= ~FSX_V3_CAPS_TX_GROUP;
@@ -3265,7 +3400,11 @@ int32_t fsx_v3_module_entry(const fsx_v3_host_t *host, uint32_t app_entry,
         if (tops->struct_size < offsetof(fsx_tx_host_ops_t, cat_rpc) + sizeof(tops->cat_rpc) ||
             !tops->cat_rpc)
             actual_caps &= ~FSX_V3_CAP_CAT_RPC;
+        if (!fsu_bridge_ready(tops))
+            actual_caps &= ~FSX_V3_CAP_USB_TRANSPORT;
     }
+    g_transport_claimed = 0u;
+    g_fsu_host_poll_divider = 0u;
     int32_t *host_sem = (host->struct_size >= offsetof(fsx_v3_host_t, log_event)) ? host->kernel_sem_id : 0;
     if (g_rom_tasks_ok != 0u && host_sem && *host_sem > 0) {
         g_resource_sem = *host_sem;
@@ -3327,8 +3466,9 @@ int32_t fsx_v3_module_entry(const fsx_v3_host_t *host, uint32_t app_entry,
     int32_t app_rc = g_app_result;
 
     /* Immediately halt any active TX/CW/SWR before waiting up to 5s for worker tasks to join. */
-    if (tops && tops->force_stop_all)
-        tops->force_stop_all();
+    g_transport_claimed = 0u;
+    g_fsu_host_poll_divider = 0u;
+    v3_force_stop_all();
     for (uint32_t i = 0u; i < V3_MAX_TASKS; ++i) {
         if (g_tasks[i].active != 0u)
             g_tasks[i].stop_requested = 1u;
@@ -3345,8 +3485,7 @@ int32_t fsx_v3_module_entry(const fsx_v3_host_t *host, uint32_t app_entry,
     cleanup_all_sync_objects();
     fsx_v3_vfp_state_ptr = 0;
 
-    if (tops && tops->force_stop_all)
-        tops->force_stop_all();
+    v3_force_stop_all();
     (void)api_input_set_back_mode(FSX_V3_BACK_MODE_EXIT);
     (void)api_input_set_key_passthrough(0u);
     fsx_v3_font_service_t *font = fsx_v3_get_font_service();

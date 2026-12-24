@@ -13,6 +13,8 @@ SECTIONS
         *(.stub_restore_stack)
         *(.stub_data_ext)
         *(.data .data.*)
+        KEEP(*(.stub_payload_tail))
+        KEEP(*(.stub_payload_tail.*))
     }
     __fsx_end = .;
     ASSERT(__fsx_end <= 0x606CD3C0, "FSX code/data overlaps reserved tail")

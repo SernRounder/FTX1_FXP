@@ -7,8 +7,10 @@ from __future__ import annotations
 import collections
 import hashlib
 import json
+import os
 import re
 import sys
+import tempfile
 import zlib
 from pathlib import Path
 
@@ -25,10 +27,108 @@ TAG_SALTS = {
     'CR': SALT_SPA1,
 }
 
-def transform(data: bytes, encode: bool = False) -> bytes:
-    sign = 1 if encode else -1
+_CACHE_MAGIC = b'SFLTC1\0'
+_CACHE_SCHEMA = 1
+_TRANSFORM_CACHE_HITS = 0
+_PAYLOAD_CACHE_HITS = 0
+_ENCODE_TABLES = tuple(bytes((value + key_byte) & 0xFF for value in range(256))
+                       for key_byte in KEY)
+_DECODE_TABLES = tuple(bytes((value - key_byte) & 0xFF for value in range(256))
+                       for key_byte in KEY)
+
+
+def _cache_path(kind: str, input_sha256: str) -> Path:
+    configured = os.environ.get('FSX_SFL_CACHE_DIR')
+    root = (Path(configured).expanduser() if configured else
+            Path(__file__).resolve().parents[1] / 'tmp' / 'cache' / 'sfl-transform')
+    return root / f'{kind}-{input_sha256}.bin'
+
+
+def _read_cache(kind: str, input_sha256: str) -> tuple[bytes, object] | None:
+    path = _cache_path(kind, input_sha256)
+    try:
+        raw = path.read_bytes()
+        prefix_size = len(_CACHE_MAGIC)
+        if not raw.startswith(_CACHE_MAGIC) or len(raw) < prefix_size + 4:
+            return None
+        header_size = int.from_bytes(raw[prefix_size:prefix_size + 4], 'big')
+        header_start = prefix_size + 4
+        payload_start = header_start + header_size
+        if payload_start > len(raw):
+            return None
+        header = json.loads(raw[header_start:payload_start].decode('utf-8'))
+        payload = raw[payload_start:]
+        metadata_bytes = json.dumps(header.get('metadata'), sort_keys=True,
+                                    separators=(',', ':')).encode('utf-8')
+        if (header.get('schema') != _CACHE_SCHEMA
+                or header.get('kind') != kind
+                or header.get('input_sha256') != input_sha256
+                or header.get('payload_size') != len(payload)
+                or header.get('payload_sha256') != hashlib.sha256(payload).hexdigest()
+                or header.get('metadata_sha256') != hashlib.sha256(metadata_bytes).hexdigest()):
+            return None
+        return payload, header.get('metadata')
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def _write_cache(kind: str, input_sha256: str, payload: bytes,
+                 metadata: object = None) -> None:
+    path = _cache_path(kind, input_sha256)
+    metadata_bytes = json.dumps(metadata, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    header = json.dumps({
+        'schema': _CACHE_SCHEMA,
+        'kind': kind,
+        'input_sha256': input_sha256,
+        'payload_size': len(payload),
+        'payload_sha256': hashlib.sha256(payload).hexdigest(),
+        'metadata_sha256': hashlib.sha256(metadata_bytes).hexdigest(),
+        'metadata': metadata,
+    }, sort_keys=True, separators=(',', ':')).encode('utf-8')
+    blob = _CACHE_MAGIC + len(header).to_bytes(4, 'big') + header + payload
+    temporary = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode='wb', prefix=f'.{path.name}.', suffix='.tmp',
+                                         dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(blob)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except OSError:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
+def _transform_uncached(data: bytes, encode: bool) -> bytes:
+    if not data:
+        return b''
+    tables = _ENCODE_TABLES if encode else _DECODE_TABLES
     key_len = len(KEY)
-    return bytes((b + sign * KEY[i % key_len]) & 0xFF for i, b in enumerate(data))
+    output = bytearray(len(data))
+    for offset, table in enumerate(tables):
+        chunk = data[offset::key_len]
+        if chunk:
+            output[offset::key_len] = chunk.translate(table)
+    return bytes(output)
+
+
+def transform(data: bytes, encode: bool = False) -> bytes:
+    global _TRANSFORM_CACHE_HITS
+    data = bytes(data)
+    input_sha256 = hashlib.sha256(data).hexdigest()
+    kind = 'transform-encode' if encode else 'transform-decode'
+    cached = _read_cache(kind, input_sha256)
+    if cached is not None:
+        _TRANSFORM_CACHE_HITS += 1
+        return cached[0]
+    transformed = _transform_uncached(data, encode)
+    _write_cache(kind, input_sha256, transformed)
+    return transformed
 
 def parse_header(header_bytes: bytes) -> dict:
     if len(header_bytes) < HEADER_SIZE:
@@ -50,19 +150,26 @@ def parse_header(header_bytes: bytes) -> dict:
     }
 
 def unpack_sfl(sfl_data: bytes) -> tuple[bytes, dict]:
+    global _PAYLOAD_CACHE_HITS
+    input_sha256 = hashlib.sha256(sfl_data).hexdigest()
+    cached = _read_cache('payload', input_sha256)
+    if cached is not None and isinstance(cached[1], dict):
+        _PAYLOAD_CACHE_HITS += 1
+        return cached[0], cached[1]
+
     meta = parse_header(sfl_data)
     if len(sfl_data) != meta["declared_size"]:
         raise ValueError(f"File size {len(sfl_data)} != header declared size {meta['declared_size']}")
-    
+
     body = sfl_data[HEADER_SIZE:]
     tag = meta["tag"]
     salt = TAG_SALTS.get(tag, SALT_DEFAULT)
-    
+
     computed_crc = f"{zlib.crc32(body + salt):08X}"
     crc_matches = computed_crc == meta["declared_crc"]
-    
+
     decoded_payload = transform(body, encode=False)
-    
+
     info = {
         "tag": tag,
         "header_size": HEADER_SIZE,
@@ -74,6 +181,7 @@ def unpack_sfl(sfl_data: bytes) -> tuple[bytes, dict]:
         "salt_hex": salt.hex(),
         "payload_sha256": hashlib.sha256(decoded_payload).hexdigest()
     }
+    _write_cache('payload', input_sha256, decoded_payload, info)
     return decoded_payload, info
 
 def pack_sfl(header_template: bytes, decoded_payload: bytes, tag: str) -> bytes:

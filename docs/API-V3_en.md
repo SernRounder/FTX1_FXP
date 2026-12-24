@@ -4,7 +4,9 @@ Status: v3 ABI and loader contract. The interface runs trusted native code in th
 
 ## Entry point and dispatch
 
-The v3 entry point is `int app_main(const fsx_v3_ctx *k)`. The context contains versioned operation groups including `gfx`, `fs`, `input`, `time`, `mem`, `rtos`, `dsp`, `audio`, `radio`, `sys`, `tx`, `utc`, and `scope`. Each group starts with `struct_size` and `version` and reserves trailing `reserved[]` slots for minor forward extensions; an app must check both before using optional operations. FSX v3.1.5 (ABI `0x0301`) uses in-place table slots with `offsetof(fsx_v3_ctx, sys) == 556` and `offsetof(fsx_v3_ctx, scope) == 784`; `tx` uses `FSX_V3_TX_API_VERSION == 4`. The context also contains `abi_version`, `struct_size`, the capability bitmap, the active language, and the platform version (`0x00030105`). [I]
+The v3 entry point is `int app_main(const fsx_v3_ctx *k)`. The context contains versioned operation groups including `gfx`, `fs`, `input`, `time`, `mem`, `rtos`, `dsp`, `audio`, `radio`, `sys`, `tx`, `utc`, and `scope`. Each group starts with `struct_size` and `version` and reserves trailing `reserved[]` slots for minor forward extensions; an app must check both before using optional operations. FSX v3.1.6c (ABI `0x0301`) retains the in-place table layout introduced in v3.1.6a, with `offsetof(fsx_v3_ctx, sys) == 556` and `offsetof(fsx_v3_ctx, scope) == 784`; `tx` uses `FSX_V3_TX_API_VERSION == 4`. The context also contains `abi_version`, `struct_size`, the capability bitmap, the active language, and the platform version (`0x00030106`). [I]
+
+v3.1.6a adds the desktop's built-in FSU1 file channel. v3.1.6l preserves the `fsx_v3_ctx` layout and existing ABI `0x0301` offsets. The web client executes writes, installs, and deletes directly without radio-screen confirmation (2026-12-24 user decision). The channel is carried over MAIN HRI `Z` and DISPLAY E9. DISPLAY independently checks desktop, exit, SWAP, power, and App transport-claim state, and does not access SD when rejecting a request. The file service allows only `FTX-1/APP/*.ftx1app` and `FTX-1/APP/DATA/**`; system `UI/`, `SWAP.BIN`, `FSX.LOG`, `BUILD.ID`, OTA staging, `.PART`, and `.TMP` paths remain protected by the allowlist. A same-name upload is still rejected with `BUSY`, not overwritten; install and delete remain `BUSY` while an App runs. Deleting an `.ftx1app` requests a desktop rescan of registrations and icon caches. The `HELLO` 12-byte payload has a confirmation-required u16 at offset 10, now `0`; no capability bit was added, and the existing `DELETE` opcode is `10`. The platform version field remains `0x00030106` and does not encode patch suffix `l`; About and the build variant carry that suffix. An idle session expires after 60 seconds and requests using its old session return `FSU_BAD_SESSION(3)`; clients must issue `HELLO` and `OPEN` again. Valid requests in an active session refresh its idle timer. An App granted `FSX_V3_CAP_USB_TRANSPORT` (bit 20) can call `fsx_v3_get_fs_ext(k)` to retrieve the versioned `fsx_v3_fs_ext_v1_t` from `k->fs.reserved[0]`, then use `transport_claim/read/write/release`. Each `transport_read` returns at most `FSX_V3_TRANSPORT_MAX` (266) bytes. While claimed, the platform does not consume E9; requests during an unclaimed App session receive `BUSY`.
 
 Applications continue to use the `.ftx1app` extension. The dispatcher reads the first four bytes and then dispatches by the full magic and ABI:
 
@@ -29,7 +31,7 @@ All integers are little-endian. The fixed header is 272 bytes. CRC-32 uses the I
 | 8 | u32 | `abi_version` | `0x0301` |
 | 12 | u32 | `flags` | bit 0 Thumb entry, bit 1 fixed load, bit 2 trusted diagnostic; reject other bits |
 | 16 | u64 | `required_capabilities` | Must be a subset of capabilities actually provided |
-| 24 | u32 | `min_platform_version` | Must be ≤ `0x00030105` (`0x00030001`/`0x00030000` compatible) |
+| 24 | u32 | `min_platform_version` | Must be ≤ `0x00030106` (`0x00030001`/`0x00030000` compatible) |
 | 28 | u32 | `load_addr` | Fixed at B0 `0x607E8B40`; relocation records are unsupported |
 | 32 | u32 | `entry_offset` | Must point inside the code image |
 | 36 | u32 | `code_offset` | At least 272; points to the flat code/data image |
@@ -45,10 +47,10 @@ All integers are little-endian. The fixed header is 272 bytes. CRC-32 uses the I
 | 104 | 32 B | `name_en` | NUL-terminated UTF-8; required |
 | 136 | 48 B | `summary_zh` | NUL-terminated UTF-8; required in stage one |
 | 184 | 48 B | `summary_en` | NUL-terminated UTF-8; required |
-| 232 | 16 B | Optional font descriptor | Offset and length are zero when absent; an optional font (≤ 12,288 B) is loaded into module BSS at startup, before `.ftx1app` is closed |
+| 232 | 16 B | Optional font descriptor | Offset and length are zero when absent; an optional font (≤ 12,288 B) is loaded into the tail of the 64 KiB system-font workspace before `.ftx1app` is closed, reserving only its actual size rounded up to 4-byte alignment |
 | 248 | 24 B | `reserved` | Must be zero |
 
-Before copying, the cold-start path checks the file, the code+BSS range, and entry bounds. After copying, and before entering the SFL-bound module, it checks the image payload CRC. If an optional font is present, the loader checks that it is no larger than 12,288 B, reads it into module memory, mounts it, and closes `.ftx1app` before calling `fsx_v3_module_entry`. An oversized or invalid font is rejected with a status message. The module then checks the full app-header CRC, ABI, code and icon ranges, capabilities, language metadata, reserved bytes, and entry address again before calling `app_main`; an invalid app is never executed. [A]
+Before copying, the cold-start path checks the file, the code+BSS range, and entry bounds. After copying, and before entering the SFL-bound module, it checks the image payload CRC. If an optional font is present, the loader checks that it is no larger than 12,288 B and reads it into the tail of the 64 KiB system-font workspace. The glyph cache reserves only the actual font size rounded up to 4-byte alignment. The loader closes `.ftx1app` before calling `fsx_v3_module_entry`. An oversized or invalid font is rejected with a status message. The module then checks the full app-header CRC, ABI, code and icon ranges, capabilities, language metadata, reserved bytes, and entry address again before calling `app_main`; an invalid app is never executed. [A]
 
 Applications load at `0x607E8B40` and may use the full 768 KiB B0 region through `0x608A8B40`. The off-screen canvas is `[0x607ED340, 0x608A8B40)`. A v3 app can obtain it only when the end of code+BSS is below `0x607ED340`; otherwise `gfx.canvas_acquire()` returns null, and the app can draw to the FSX backbuffer instead. [A]
 
@@ -62,10 +64,10 @@ The module loads from the SD card independently, but its expected checksum is bo
 
 ## Operation groups
 
-| Group | v3.1.5 (ABI `0x0301`) contract |
+| Group | v3.1.6a (ABI `0x0301`) contract |
 |---|---|
 | `gfx` | Provides cacheable canvas acquire/present, an uncached backbuffer address, blit, fill/gradient/antialiased primitives, text, and synchronous screenshot requests. After an app acquires the canvas, `gfx.present()` copies from `0x607ED340` (`FXA_OFFSCREEN_B0_ADDR`) to the backbuffer and flips. If the app draws directly to `gfx.backbuffer()` or blits into it first, present flips without copying over it from B0. Screenshots run on the foreground app thread, serialize with v3 file operations, and complete before the callback returns. |
-| `fs` | Files use `fsx_v3_file_t` (`open`/`read`/`write`/`seek`/`close`/`tell`); directories use `fsx_v3_dir_t` (`opendir`/`readdir`/`closedir`); plus `mkdir`, `remove`, `rename`, and `stat`. Paths are normalized and checked for drive, format, root boundary, and length. The plugin API does not protect platform system-file paths from writes; callers must preserve resources such as `UI/` and `SWAP.BIN`. Apps may hold up to two files concurrently: stock MiSPO NORTi FAT allows two handles, so the runtime lazily suspends `UI/FONT.FXF` for a second app file and verifies/recovers it on app exit. Exceeding two files returns `0` with `FSX_V3_E_TOO_MANY_OPEN` (`-9`). The runtime tracks and closes file and directory handles on exit. |
+| `fs` | Files use `fsx_v3_file_t` (`open`/`read`/`write`/`seek`/`close`/`tell`); directories use `fsx_v3_dir_t` (`opendir`/`readdir`/`closedir`); plus `mkdir`, `remove`, `rename`, and `stat`. Paths are normalized and checked for drive, format, root boundary, and length. The plugin API does not protect platform system-file paths from writes; callers must preserve resources such as `UI/` and `SWAP.BIN`. Apps may hold up to two files concurrently: stock MiSPO NORTi FAT allows two handles, so the runtime lazily suspends `UI/FONT.FXF` for a second app file and verifies/recovers it on app exit. Exceeding two files returns `0` with `FSX_V3_E_TOO_MANY_OPEN` (`-9`). The runtime tracks and closes file and directory handles on exit. v3.1.6a optionally exposes a version 1 extension in `reserved[0]` with `FSX_V3_CAP_USB_TRANSPORT` (bit 20): call `transport_claim()`, exchange raw bytes with `transport_read()`/`transport_write()` (up to 266 bytes per operation), then call `transport_release()`. Requests from an unclaimed running App receive `BUSY`. |
 | `input` | Touch, key state/events, touch-calibration diagnostics, encoder deltas, exclusive encoder claims, BACK-pending state, and V3.0.1's `set_back_mode(mode)` (`0`=EXIT, `1`=deliver short `KEY_BACK` to key ring; long BACK stays forced exit), `set_key_passthrough(mask)` (`KEY_POWER`, long `KEY_BACK`, long `KEY_SDX` permanently reserved), and `beep(type)` (`1`..`3`). `back_mode` and `key_passthrough` reset on app entry/exit. |
 | `time` | PMCCNTR, the FSX runtime clock (10 ms ticks), delay, RTC BCD, and the time-zone index. It does not infer or fabricate GPS lock quality. |
 | `mem` | Lists FSX regions with permission and cache-attribute flags, supports pool allocation, and leases readable/writable non-code memory. An inactive framebuffer may be leased as a temporary static canvas; the current GR2 backbuffer is rejected. A lease used by a task stack must not be released or overlapped before the task joins or exits. The runtime invalidates lease tokens when the app exits. |
@@ -78,7 +80,7 @@ The module loads from the SD card independently, but its expected checksum is bo
 | `utc` | Monotonic microsecond/millisecond clock and Seqlock UTC synchronization (`now_ms`/`now_us`/`get_utc_sync`/`adjust_utc_ms`). V3.0.1 subtracts the stock timezone offset (`0x607C01C4`) and throttles I2C RTC polling to ~1 Hz for lock-free `get_utc_sync()` reads. [A] |
 | `scope` | V3.0.1 RSPI2 800-bin RF spectrum capture ring (`rx_enable`/`rx_read`/`stream_info`, gated by `FSX_V3_CAP_SCOPE` bit 17) in the reserved `AD` area; stops automatically on app exit or emergency stop. [A] |
 
-### v3.1.5 capabilities and transmit safety contract
+### v3.1.6a capabilities and transmit safety contract
 
 1. **Capability definitions:**
    - `bit 12` (`FSX_V3_CAP_RADIO_CONTROL`): radio frequency, mode, filter, power, and split controls.
@@ -89,6 +91,7 @@ The module loads from the SD card independently, but its expected checksum is bo
    - `bit 17` (`FSX_V3_CAP_SCOPE`): RSPI2 800-bin RF spectrum capture ring.
    - `bit 18` (`FSX_V3_CAP_CAT_RPC`): unified DISPLAY↔MAIN ASCII CAT RPC channel (part of `FSX_V3_CAPS_TX_GROUP`).
    - `bit 19` (`FSX_V3_CAP_RTOS_SYNC`): managed NORTi semaphores and event flags (requires all `*_sem`/`*_flg` ROM prologue checks).
+   - `bit 20` (`FSX_V3_CAP_USB_TRANSPORT`): version 1 USB file-channel extension, provided only when the MAIN E9 bridge is ready.
    - `FSX_V3_CAPS_TX_GROUP` (bits 12–15 and bit 18) and `tx.version = 4` are provided only when the MAIN `E8/F8` link probe is active (`tx_ops->link_ready() != 0`). Otherwise those bits are cleared and `tx.version = 0` for single-ended compatibility; local audio-ring bit 16 and scope bit 17 are unaffected.
 2. **E8/F8 UART protocol and active handshake:**
    - DISPLAY-to-MAIN command frames are fixed at 9 bytes (`[0]=0xE8, [1]=len, [2]=0xF8, [3]=op, [4..8]=payload`) and sent on three queue priorities: P0 (emergency stop/PTT OFF/MODE_CTRL/CW abort), P1 (ordinary control), and P2 (heartbeat). The state-frame hook at `0x604C9D00` reads fields at offsets 9/32/33 and restores the checksum byte.
@@ -120,4 +123,4 @@ The scanner dispatches by magic rather than by a numeric format/version field: F
 - [B] Runtime placement follows the checked B0/SWAP layout and FSX B1 pool/font/stack definitions; the 16 KiB module reservation remains managed by SWAP.
 - [I] Native code shares the platform address space and is treated as trusted input. Display timing, touch/key behavior, task scheduling, VFP task switching, task exit, and full-radio reboot fallback still require HIL validation.
 
-This release does not modify the protected DISPLAY image region, the first `0x2B40` bytes, reset vectors, update receiver, OTP/debug-lock data, or MAIN/DSP images. Normal builds continue to verify existing hook bytes and SFL round-trip CRC.
+The local v3.1.6a build modifies MAIN V0113 HRI `Z` and SCI1 E9 hook sites and moves bridge state to expansion RAM; it does not modify the MAIN update receiver, boot area, or SFL update command. The protected DISPLAY image region, first `0x2B40` bytes, reset vectors, update receiver, and OTP/debug-lock data remain unchanged; the DSP image is unchanged. Normal builds still verify hook bytes and SFL round-trip CRC. Expansion RAM has not been prechecked on-device; run the RAM_PRECHECK variant before deployment. [A/I]

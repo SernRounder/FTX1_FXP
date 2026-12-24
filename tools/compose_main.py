@@ -63,7 +63,6 @@ import build_fxp_main  # noqa: E402
 import flatten  # noqa: E402
 import sfl_image  # noqa: E402
 import sq9pd_apply  # noqa: E402
-from elftools.elf.elffile import ELFFile  # noqa: E402
 
 
 def sha256(data: bytes) -> str:
@@ -326,19 +325,16 @@ def assemble_mic_hook(toolchain: Path, work_dir: Path, env: dict[str, str], log_
         env,
         log_dir,
     )
-    with obj.open("rb") as stream:
-        elf = ELFFile(stream)
-        symbols = elf.get_section_by_name(".symtab")
-        entries = symbols.get_symbol_by_name("mic_pkey_hook") if symbols else None
-        if not entries:
-            raise ValueError("MIC 钩子目标文件缺少 mic_pkey_hook 符号")
-        symbol = entries[0]
-        section = elf.get_section(symbol["st_shndx"])
-        if section is None or section.name != "P":
-            raise ValueError(f"MIC 钩子应位于 RX P 段，实际为 {section.name if section else '无'}")
-        if symbol["st_value"] != section["sh_addr"]:
-            raise ValueError("MIC 钩子符号不在 P 段起点")
-        hook = section.data()
+    sections, symbols = build_fxp_main.read_rx_elf(obj)
+    section = sections.get("P")
+    symbol = symbols.get("mic_pkey_hook")
+    if section is None or symbol is None:
+        raise ValueError("MIC 钩子目标文件缺少 mic_pkey_hook 符号或 RX P 段")
+    if symbol != section["sh_addr"]:
+        raise ValueError("MIC 钩子符号不在 P 段起点")
+    hook = section["data"]
+    if not isinstance(hook, bytes):
+        raise ValueError("MIC 钩子 RX P 段数据不可用")
     if len(hook) != 90:
         raise ValueError(f"C4 MIC 钩子长度变成 {len(hook)} B，预期 90 B")
     raw_hook = work_dir / "mic_pkey_hook_c4.bin"
@@ -915,9 +911,8 @@ def compose(args: argparse.Namespace) -> dict:
     elf_path = fxp_work / "fxp_main.elf"
     if not elf_path.is_file():
         raise ValueError("FXP MAIN 编译未生成 ELF")
-    with elf_path.open("rb") as stream:
-        elf_symbols = ELFFile(stream).get_section_by_name(".symtab")
-        btn_table_address = elf_symbols.get_symbol_by_name("_fxp_custom_btn_table")[0]["st_value"]
+    _sections, elf_symbols = build_fxp_main.read_rx_elf(elf_path)
+    btn_table_address = elf_symbols["_fxp_custom_btn_table"]
     btn_table_count = 71
     btn_table_offset = btn_table_address - build_fxp_main.C2_CODE
     if btn_table_offset < 0 or btn_table_offset + btn_table_count > len(c2_payload):

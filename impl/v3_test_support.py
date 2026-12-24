@@ -4,10 +4,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import pickle
 import shutil
 import subprocess
 import struct
 import sys as _sys
+import tempfile
 from pathlib import Path
 
 from unicorn import UC_HOOK_CODE, Uc as _Uc
@@ -25,6 +27,71 @@ SQ9PD_DISPLAY_SHA256 = "82bee0eb41937819ec03be5a7528c595365850dad9cdf0582c9df747
 
 def resolve_repo_root(start: Path | None = None) -> Path:
     return (start or Path(__file__)).resolve().parents[1]
+
+
+_DESKTOP_SNAPSHOT_MAGIC = b"FSXDSNP1"
+
+
+def desktop_snapshot_path(key: bytes, repo_root: Path | None = None) -> Path:
+    configured = os.environ.get("FSX_DESKTOP_SNAPSHOT_CACHE_DIR")
+    task_tmp = os.environ.get("FSX_TASK_TMPDIR")
+    if configured:
+        cache_root = Path(configured).expanduser()
+    elif task_tmp:
+        cache_root = Path(task_tmp).expanduser() / "fsx-desktop-snapshots"
+    else:
+        cache_root = (repo_root or resolve_repo_root()) / "tmp" / "cache" / "fsx-desktop"
+    return cache_root / f"{key.hex()}.snapshot"
+
+
+def load_desktop_snapshot(key: bytes, repo_root: Path | None = None) -> object | None:
+    if len(key) != 32:
+        return None
+    try:
+        raw = desktop_snapshot_path(key, repo_root).read_bytes()
+    except OSError:
+        return None
+    header_size = len(_DESKTOP_SNAPSHOT_MAGIC) + 64
+    if len(raw) < header_size or raw[:len(_DESKTOP_SNAPSHOT_MAGIC)] != _DESKTOP_SNAPSHOT_MAGIC:
+        return None
+    key_start = len(_DESKTOP_SNAPSHOT_MAGIC)
+    if raw[key_start:key_start + 32] != key:
+        return None
+    digest = raw[key_start + 32:header_size]
+    payload = raw[header_size:]
+    if hashlib.sha256(payload).digest() != digest:
+        return None
+    try:
+        return pickle.loads(payload)
+    except (pickle.PickleError, EOFError, AttributeError, ImportError, ValueError, TypeError):
+        return None
+
+
+def store_desktop_snapshot(key: bytes, snapshot: object,
+                           repo_root: Path | None = None) -> Path:
+    if len(key) != 32:
+        raise ValueError("Desktop snapshot keys must be SHA-256 digests")
+    path = desktop_snapshot_path(key, repo_root)
+    payload = pickle.dumps(snapshot, protocol=5)
+    data = (_DESKTOP_SNAPSHOT_MAGIC + key + hashlib.sha256(payload).digest() + payload)
+    temporary = None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(mode="wb", prefix=f".{path.name}.", suffix=".tmp",
+                                         dir=path.parent, delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except OSError:
+        if temporary is not None:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise
+    return path
 
 
 def resolve_stock_display_sfl(repo_root: Path | None = None) -> Path | None:
@@ -501,7 +568,20 @@ def run_r9_desktop_lifecycle(machine, package: bytes, filename: str,
     handles_back = bool(struct.unpack_from("<I", package, 12)[0] & (1 << 3))
     state: dict[str, int | bool] = {"started": False, "seen_active": False,
                                    "ticks": 0, "present_flips": 0, "returned": False}
-    return_hook = None
+    splash_budget = 36 if "ENTER.ftx1on" in machine.vfs_ui else 24
+    prefix_ready = False
+    snapshot_prefix = (os.environ.get("FSX_NO_SNAPSHOT") != "1"
+                       and on_flip_extra is None and on_delay_extra is None
+                       and machine.on_flip_cb is None and machine.on_delay_cb is None)
+    if snapshot_prefix:
+        machine_type = type(machine)
+        old_snapshot_mode = machine_type._ALLOW_DESKTOP_SNAPSHOT
+        machine_type._ALLOW_DESKTOP_SNAPSHOT = True
+        try:
+            machine.run_from_root_hook(max_ticks=1)
+            prefix_ready = machine.delay_count >= splash_budget + 1
+        finally:
+            machine_type._ALLOW_DESKTOP_SNAPSHOT = old_snapshot_mode
 
     def stop_after_root_return(uc, _addr, _size, _ud):
         if state["seen_active"] and not machine.read_u32(machine.syms["fsx"] + 0x124):
@@ -559,7 +639,18 @@ def run_r9_desktop_lifecycle(machine, package: bytes, filename: str,
     machine.on_delay_cb = on_delay
     machine._pending_actions = []
     try:
-        machine.run_from_root_hook(max_ticks=back_after_ticks + 24)
+        if prefix_ready:
+            # The original first-delay callback only seeds this initial tap before
+            # the app is active. Apply it after the reusable desktop prefix instead.
+            machine.touch_queue.extend([(2, 250, 148), (1, 0, 0), (0, 0, 0)])
+            machine.max_delays = splash_budget + back_after_ticks + 24
+            machine._ret(0)
+            pc = machine.mu.reg_read(UC_ARM_REG_PC) | (
+                1 if (machine.mu.reg_read(UC_ARM_REG_CPSR) & 0x20) else 0)
+            machine.mu.emu_start(pc, 0, count=3_000_000_000)
+            machine._cache_model_raise_if_unsafe()
+        else:
+            machine.run_from_root_hook(max_ticks=back_after_ticks + 24)
         while machine._pending_actions:
             actions = list(machine._pending_actions)
             machine._pending_actions.clear()
@@ -571,8 +662,7 @@ def run_r9_desktop_lifecycle(machine, package: bytes, filename: str,
                 1 if (machine.mu.reg_read(UC_ARM_REG_CPSR) & 0x20) else 0)
             machine.mu.emu_start(pc, 0, count=3_000_000_000)
     finally:
-        if return_hook is not None:
-            machine.mu.hook_del(return_hook)
+        machine.mu.hook_del(return_hook)
     tracker = getattr(machine, "_norti_sem_tracker", None)
     if tracker is not None and tracker.deadlock_error is not None:
         raise tracker.deadlock_error

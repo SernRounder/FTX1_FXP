@@ -2,7 +2,7 @@
 
 ## Target and evidence levels
 
-This guide targets FSX v3.1.5c, platform version `0x00030105`, with app and module ABI `0x0301`. SDK headers and implementation describe source-level limits. Treat rates, latency, and radio behavior as measured device results only when explicitly marked HIL-tested. Evidence: `RELEASE-NOTES_en.md:2-4`; `docs/API-V3_en.md:6-8`; `docs/CONTRACT-V3_en.md:4-7`.
+This guide targets FSX v3.1.6c, platform version `0x00030106`, with app and module ABI `0x0301`. SDK headers and implementation describe source-level limits. Treat rates, latency, and radio behavior as measured device results only when explicitly marked HIL-tested. Evidence: `RELEASE-NOTES_en.md:2-4`; `docs/API-V3_en.md:6-8`; `docs/CONTRACT-V3_en.md:4-7`.
 
 ## Quick start
 
@@ -17,7 +17,7 @@ python3 sdk/tools/build_app.py sdk/template/main.c \
   --out out/MyApp.ftx1app \
   --name-zh "我的应用" --name-en "My App" \
   --summary-zh "FSX v3 示例" --summary-en "FSX v3 example" \
-  --capabilities 0x49 --min-platform 0x00030105
+  --capabilities 0x49 --min-platform 0x00030106
 ```
 
 `build_app.py` requires a source file, output path, Chinese and English names, and Chinese and English summaries. Icon, capabilities, minimum platform version, Clang, LLD, and temporary directory are optional arguments. The CLI defaults to capability mask `0x1FF` and minimum platform version `0x00030000`. New apps should explicitly request only the capabilities they use. The packer refuses to overwrite an existing output. Evidence: `sdk/tools/build_app.py:29-58`.
@@ -162,7 +162,7 @@ See `docs/TESTING_en.md:60-75` and `docs/CONTRACT-V3_en.md:4-7,308-311,376-377` 
 
 App and module ABI is `0x0301`. The loader requires an exact ABI match and rejects a `min_platform_version` higher than the current platform version. Apps should check context and each API subtable's `struct_size`, `version`, optional function pointers, and `ctx->capabilities`; optional link capabilities should be probed at runtime with a safe fallback. A platform upgrade does not require rebuilding an app while its ABI and structures remain compatible, but apps must not call unknown tail fields or `reserved` slots. Evidence: `RELEASE-NOTES_en.md:2-4`; `docs/API-V3_en.md:6-8,32,81-100`; `impl/fsx_v3_module.c:193-234`; `sdk/include/fsx_v3_api.h:466-495`.
 
-Set `min_platform_version` to the lowest platform release the app actually requires. The current loader rejects declarations above the running platform version; the ABI must still match exactly. Apps that require v3.1.5 features should declare `0x00030105`. Use a lower value only after testing the API combination on that platform. Evidence: `impl/fsx_v3_module.c:217-218`; `sdk/include/fsx_v3_api.h:6-9`.
+Set `min_platform_version` to the lowest platform release the app actually requires. The current loader rejects declarations above the running platform version; the ABI must still match exactly. Apps that require FSX v3.1.6 platform capabilities should declare `0x00030106`. Use a lower value only after testing the API combination on that platform. Evidence: `impl/fsx_v3_module.c:217-218`; `sdk/include/fsx_v3_api.h:6-9`.
 
 ## Further reading
 

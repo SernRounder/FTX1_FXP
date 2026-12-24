@@ -27,10 +27,10 @@ OFFICIAL_MAIN_SHA256 = "de02ce415b37ca6621ed0bac2f8e7bd63d45f3022a62868598950502
 OFFICIAL_DISPLAY_SHA256 = "962fda27ae2f0a0deedb039b868a545ef0f6736b686c266e19f231dbe3973bba"
 SQ9PD_DISPLAY_SHA256 = "82bee0eb41937819ec03be5a7528c595365850dad9cdf0582c9df7473849be7c"
 ZH_DISPLAY_BASELINE_SHA256 = "f7edc06917483fcfefcf9519bd6f20863338600d21530e69a9d2fe27d794e9ac"
-ZH_MAIN_RELEASE_SHA256 = "ba33eb7e189479853c9f5ebbc8004ef84c0bad79db6b2b3368aba154a53d74d1"
-ZH_DISPLAY_RELEASE_SHA256 = "55259ac5f09c54e4f068f403ee600873107100a9513f734446164e8878b343b0"
-EN_MAIN_RELEASE_SHA256 = "8bcafb368530cbc972fcbf0b6d9428b8af99ab08ab5880818c694195ecc02ad2"
-EN_DISPLAY_RELEASE_SHA256 = "6d91703713852156d784addad3eaac3f31fd5a57a033c15acfa0e765b12c9622"
+ZH_MAIN_RELEASE_SHA256 = "2a5aaa2717f66c50c7bc95fe4e9d7788b7761c14e245147a54dea63f8feb3c51"
+ZH_DISPLAY_RELEASE_SHA256 = "4307dcf7178e84d219899c6ef33625c150e45f37a06796fcac95f091708d04a5"
+EN_MAIN_RELEASE_SHA256 = "a5dd5f4d02e557a07fe4f069c2ebe7740e2fe7da96652db52c4619591eec58ab"
+EN_DISPLAY_RELEASE_SHA256 = "3a83ea7a14fb5f1462c6c4c0be5fdb8bd71736973efc8a60976f84f2b2e765fc"
 ZH_PARTIAL_RECONSTRUCTION_SHA256 = "701441ae9a3f91050f002eb35ea9f1aef51ac62bf03016dc4408b34b9e8d5ee9"
 
 
@@ -215,7 +215,7 @@ def main() -> int:
     env["FXP_ZIG"] = str(zig)
     env["ZIG_LOCAL_CACHE_DIR"] = str(TASK_TMP / "zig-cache")
     env["SOURCE_DATE_EPOCH"] = "1796342400"  # 2026-12-04 UTC; stable package metadata
-    for interpreter, check in ((args.fxp_python, "import elftools, capstone, PIL"),
+    for interpreter, check in ((args.fxp_python, "import capstone, PIL"),
                                (args.recipe_python, "import keystone, fontTools, PIL")):
         probe = subprocess.run([str(interpreter), "-c", check], env=env,
                                text=True, capture_output=True)

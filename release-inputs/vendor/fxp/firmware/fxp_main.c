@@ -17,8 +17,9 @@ enum {
     FXP_TICKS_PER_MS      = 10u,
     FXP_MAX_TICKS         = 13500u * FXP_TICKS_PER_MS,
     FXP_KEY_WAIT_TICKS    = 280u * FXP_TICKS_PER_MS,
-    FXP_HB_TIMEOUT_TICKS  = 1500u * FXP_TICKS_PER_MS,
-    FXP_AUDIO_MODES_MASK  = 0x0FF3u,
+    FXP_HB_TIMEOUT_TICKS        = 1500u * FXP_TICKS_PER_MS,
+    FXP_BRIDGE_HB_TIMEOUT_TICKS = 4000u * FXP_TICKS_PER_MS,
+    FXP_AUDIO_MODES_MASK        = 0x0FF3u,
     TX_CONTROL            = 0x801324u,
     TX_FREQUENCY          = 4u,
     VOICE_PTT             = 0x8013c5u - TX_CONTROL,
@@ -36,6 +37,9 @@ enum {
     CAT_ERR_FLAG          = 0x00014B44u, /* nonzero => command rejected */
     CAT_SRC_PORT          = 0x00800ED8u, /* reply port: 0 = internal (no CAT port) */
     DISP_TX_BUSY          = 0x0003C8EFu, /* stock DISPLAY-link transmitter busy */
+    DISP_TX_BUF           = 0x0001B15Fu, /* stock MAIN->DISPLAY frame buffer */
+    DISP_TX_LEN           = 0x0003DF2Eu, /* stock MAIN->DISPLAY frame length */
+    HRI_USB_TX_BUSY       = 0x00031E9Fu, /* stock HRI USB IN busy flag */
 };
 
 /* Layout note: offsets 0..15 are consumed by fxp_main_hooks.S (RX hook, UI state).
@@ -75,6 +79,68 @@ _Static_assert(__builtin_offsetof(struct fxp_main_session, cw_buf) ==
                __builtin_offsetof(struct fxp_main_session, cw_hdr) + 8u, "CW frame layout");
 static struct fxp_main_session *const tx = (void *)0x3f870u;
 
+/* W21 bridge state uses the statically cleaner expansion-RAM tail. The full
+ * 4 KiB candidate still requires the dedicated on-device precheck before release. */
+enum {
+    FXP_BRIDGE_RAM_START = 0x85f000u,
+    FXP_BRIDGE_GUARD_BYTES = 16u,
+    FXP_BRIDGE_STATE_ADDR = 0x85f010u,
+    FXP_BRIDGE_STATE_END = 0x85f464u,
+    FXP_BRIDGE_RAM_END = 0x860000u,
+    FXP_BRIDGE_GUARD_INIT = 0xa5u,
+    FXP_BRIDGE_GUARD_FAULT = 0xdeu,
+};
+struct fxp_bridge_rx_slot {
+    u8 e9[FXP_BRIDGE_LINK_BYTES];
+};
+struct fxp_bridge_tx_slot {
+    u16 hri_len;
+    u8  hri[FXP_BRIDGE_RAW_MAX + 10u]; /* 9B HRI envelope + 266B payload + 1B pad = 276B */
+};
+struct fxp_bridge_state {
+    u32 last_hb_ticks;
+    u8  gate;
+    u8  credit;
+    u8  rx_wr;
+    u8  rx_rd;
+    u8  tx_wr;
+    u8  tx_rd;
+    u8  tx_inflight;
+    u8  pad;
+    struct fxp_bridge_rx_slot rx_slots[2];
+    struct fxp_bridge_tx_slot tx_slots[2];
+};
+_Static_assert(sizeof(struct fxp_bridge_state) == 0x454u,
+               "MAIN bridge state layout must remain 0x454 bytes");
+_Static_assert(FXP_BRIDGE_STATE_ADDR + sizeof(struct fxp_bridge_state) == FXP_BRIDGE_STATE_END,
+               "MAIN bridge state must end at the trailing canary");
+_Static_assert(FXP_BRIDGE_RAM_START + FXP_BRIDGE_GUARD_BYTES == FXP_BRIDGE_STATE_ADDR,
+               "MAIN bridge leading canary layout");
+_Static_assert(FXP_BRIDGE_STATE_END + FXP_BRIDGE_GUARD_BYTES == 0x85f474u,
+               "MAIN bridge trailing canary layout");
+enum {
+    FXP_BRIDGE_GATE_OFFSET = __builtin_offsetof(struct fxp_bridge_state, gate),
+    FXP_BRIDGE_GATE_ADDR = FXP_BRIDGE_STATE_ADDR + FXP_BRIDGE_GATE_OFFSET,
+};
+_Static_assert(FXP_BRIDGE_GATE_OFFSET == 4u, "MAIN bridge gate offset changed");
+_Static_assert(FXP_BRIDGE_GATE_ADDR == 0x85f014u, "MAIN bridge gate address changed");
+__attribute__((used, section(".c2_rodata")))
+const u32 fxp_bridge_gate_addr = (u32)FXP_BRIDGE_GATE_ADDR;
+static struct fxp_bridge_state *const br = (void *)FXP_BRIDGE_STATE_ADDR;
+enum {
+    FXP_DESKTOP_IDLE_ADDR = 0x85f480u,
+    FXP_STATUS_20_LAST_TICKS_ADDR = 0x85f484u,
+    FXP_STATUS_20_INTERVAL_TICKS = 2500u,
+};
+_Static_assert(FXP_BRIDGE_STATE_END + FXP_BRIDGE_GUARD_BYTES <= FXP_DESKTOP_IDLE_ADDR,
+               "desktop-idle state must follow the existing bridge guard");
+_Static_assert(FXP_STATUS_20_LAST_TICKS_ADDR + sizeof(u32) <= FXP_BRIDGE_RAM_END,
+               "status-rate state must remain inside the prechecked RAM range");
+
+extern void stock_disp_send(u16 len); /* 0xFFEE44E8 */
+extern u8   stock_hri_usb_send(const u8 *buf, u16 len); /* 0xFFF3DA45 */
+extern u8   stock_e9_checksum(u8 *frame, u16 len); /* 0xFFEE4544 */
+
 extern void stock_timer_tick(void);
 extern void stock_beep(u32);
 extern void stock_playback_jobs(void);
@@ -98,6 +164,11 @@ extern u8 stock_disp_enqueue(const u8 *buf, u16 len);
 static void set_ui_mode(u8 mode);
 static void tx_hb_fuse(void);
 static void cat_pump_resp(void);
+void fxp_bridge_service(void);
+static void fxp_bridge_ctl(u8 action, u8 value);
+#ifdef FXP_RAM_PRECHECK
+void fxp_main_ram_precheck_service(void);
+#endif
 
 __attribute__((noinline)) unsigned fxp_main_tx_mode(void)
 {
@@ -142,10 +213,17 @@ void fxp_main_timer(void)
 /* Lives in .payload (574 B budget): keep it a thin dispatcher into .c2_text / .c4_text. */
 void fxp_main_service(void)
 {
+#ifdef FXP_RAM_PRECHECK
+    tx->ui_state = (u8)(FXP_LINK_MODE_TAG | FXP_LINK_MODE_PRECHECK |
+                        (tx->ui_state & FXP_LINK_BRIDGE_RAM_FAULT));
+    fxp_main_ram_precheck_service();
+#else
     if (tx->hb_seen && (tx->ticks - tx->last_hb_ticks) >= FXP_HB_TIMEOUT_TICKS)
         tx_hb_fuse();
     if (tx->cat_resp_pending)
         cat_pump_resp();
+    fxp_bridge_service();
+#endif
     const unsigned phase = tx->phase;
     if (phase != FXP_PHASE_ACTIVE) {
         stock_playback_jobs();
@@ -165,7 +243,9 @@ void fxp_main_service(void)
 }
 
 #define C2FN __attribute__((section(".c2_text"), noinline))
+#define C2TAIL __attribute__((section(".c2_tail"), noinline, used))
 #define C4FN __attribute__((section(".c4_text"), noinline))
+#define C4TAIL __attribute__((section(".c4_append"), noinline))
 
 C2FN __attribute__((used))
 void fxp_custom_plugins_click(unsigned arg)
@@ -402,7 +482,7 @@ C2FN static void cw_stop(void)
     tx->cw_len = 0u;
 }
 
-C2FN static void tx_hb_fuse(void)
+C2FN static __attribute__((used)) void tx_hb_fuse(void)
 {
     if (tx->phase == FXP_PHASE_ACTIVE)
         unkey();
@@ -434,6 +514,11 @@ C2FN static void key(u8 token, u8 lease_sec)
 
 C2FN static void set_ui_mode(u8 mode)
 {
+#ifdef FXP_RAM_PRECHECK
+    (void)mode;
+    tx->ui_state = (u8)(FXP_LINK_MODE_TAG | FXP_LINK_MODE_PRECHECK |
+                        (tx->ui_state & FXP_LINK_BRIDGE_RAM_FAULT));
+#else
     const unsigned previous = tx->ui_state;
     if (mode != (previous & FXP_LINK_MODE_MASK)) {
         if (mode == FXP_LINK_MODE_FXP) {
@@ -458,7 +543,9 @@ C2FN static void set_ui_mode(u8 mode)
         tx->hb_seen = 0u;
     }
     const u8 revision = (u8)((previous + FXP_LINK_MODE_STEP) & FXP_LINK_MODE_REVISION);
-    tx->ui_state = (u8)(FXP_LINK_MODE_TAG | revision | mode);
+    tx->ui_state = (u8)(FXP_LINK_MODE_TAG | revision | mode |
+                        (previous & FXP_LINK_BRIDGE_RAM_FAULT));
+#endif
 }
 
 __attribute__((section(".c2_text"))) void fxp_main_swr_open_hook(void)
@@ -486,6 +573,10 @@ __attribute__((section(".c2_text"))) void fxp_main_command(const u8 *packet)
             tx->last_hb_ticks = tx->ticks;
             tx->hb_seen = 1u;
         }
+        return;
+    }
+    if (op == FXP_OP_BRIDGE_CTL) {
+        fxp_bridge_ctl(arg3, packet[4]);
         return;
     }
     if (op == FXP_OP_BEEP) {
@@ -579,3 +670,352 @@ __attribute__((section(".c2_rodata"), aligned(4), used))
 const struct custom_key_entry fxp_custom_key_plugins = {
     0x0596, 0, 0, FXP_CUSTOM_KEY_ID, fxp_custom_plugins_click,
 };
+
+C4FN static u8 br_hex_digit(u8 nib)
+{
+    nib &= 0x0Fu;
+    return (u8)(nib + (nib < 10u ? 0x30u : 0x37u));
+}
+
+C4FN static void br_put_hex(u8 *dst, u16 val, u8 digits)
+{
+    while (digits--) {
+        dst[digits] = br_hex_digit((u8)val);
+        val >>= 4;
+    }
+}
+
+C4FN static void br_reset_queues(void)
+{
+    br->rx_wr = 0u;
+    br->rx_rd = 0u;
+    br->tx_wr = 0u;
+    br->tx_rd = 0u;
+    br->tx_inflight = 0u;
+}
+
+C4FN static u8 br_guard_byte(u8 tail, u8 index)
+{
+    return (u8)((tail ? 0x5Au : 0xA5u) ^ (u8)(index * (tail ? 17u : 13u)));
+}
+
+C4FN static void br_initialize(void)
+{
+    volatile u8 *state = (volatile u8 *)br;
+    volatile u8 *lead = (volatile u8 *)FXP_BRIDGE_RAM_START;
+    volatile u8 *trail = (volatile u8 *)FXP_BRIDGE_STATE_END;
+    for (u32 i = 0u; i < sizeof(*br); ++i)
+        state[i] = 0u;
+    for (u8 i = 0u; i < FXP_BRIDGE_GUARD_BYTES; ++i) {
+        lead[i] = br_guard_byte(0u, i);
+        trail[i] = br_guard_byte(1u, i);
+    }
+    br->pad = FXP_BRIDGE_GUARD_INIT;
+}
+
+C4FN static void br_send_ram_fault(void)
+{
+    u8 frame[10];
+    frame[0] = 0x01u;
+    frame[1] = 0x5Au;
+    br_put_hex(frame + 2u, 1u, 4u);
+    frame[6] = FXP_BRIDGE_ERR_RAM_CORRUPT;
+    frame[7] = 0x04u;
+    u8 sum = 0u;
+    for (u8 i = 0u; i < 8u; ++i)
+        sum = (u8)(sum + frame[i]);
+    br_put_hex(frame + 8u, sum, 2u);
+    (void)stock_hri_usb_send(frame, sizeof(frame));
+}
+
+C4FN static void br_latch_ram_fault(void)
+{
+    if (tx->ui_state & FXP_LINK_BRIDGE_RAM_FAULT)
+        return;
+    br->gate = 0u;
+    br->credit = 0u;
+    br_reset_queues();
+    br->pad = FXP_BRIDGE_GUARD_FAULT;
+    tx->ui_state |= FXP_LINK_BRIDGE_RAM_FAULT;
+    br_send_ram_fault();
+}
+
+C4FN static u8 br_check_integrity(void)
+{
+    volatile u8 *lead = (volatile u8 *)FXP_BRIDGE_RAM_START;
+    volatile u8 *trail = (volatile u8 *)FXP_BRIDGE_STATE_END;
+    if ((tx->ui_state & FXP_LINK_BRIDGE_RAM_FAULT) || br->pad == FXP_BRIDGE_GUARD_FAULT) {
+        br->gate = 0u;
+        br->credit = 0u;
+        br->pad = FXP_BRIDGE_GUARD_FAULT;
+        tx->ui_state |= FXP_LINK_BRIDGE_RAM_FAULT;
+        return 0u;
+    }
+    if (br->pad != FXP_BRIDGE_GUARD_INIT) {
+        br_initialize();
+        return 1u;
+    }
+    for (u8 i = 0u; i < FXP_BRIDGE_GUARD_BYTES; ++i) {
+        if (lead[i] != br_guard_byte(0u, i) || trail[i] != br_guard_byte(1u, i)) {
+            br_latch_ram_fault();
+            return 0u;
+        }
+    }
+    return 1u;
+}
+
+C4FN static __attribute__((used)) void br_check_timeout(void)
+{
+    if (!br_check_integrity())
+        return;
+    if (br->gate && (tx->ticks - br->last_hb_ticks) >= FXP_BRIDGE_HB_TIMEOUT_TICKS) {
+        br->gate = 0u;
+        br->credit = 0u;
+        br_reset_queues();
+    }
+}
+
+C4FN static void br_enqueue_hri(const u8 *opaque, u16 len)
+{
+    if (len > FXP_BRIDGE_RAW_MAX || (u8)(br->tx_wr - br->tx_rd) >= 2u)
+        return;
+    struct fxp_bridge_tx_slot *slot = &br->tx_slots[br->tx_wr & 1u];
+    u8 *dst = slot->hri;
+    dst[0] = 0x01u;
+    dst[1] = 0x5Au; /* 'Z' */
+    br_put_hex(dst + 2u, len, 4u);
+    for (u16 i = 0u; i < len; ++i)
+        dst[6u + i] = opaque[i];
+    dst[6u + len] = 0x04u;
+    u8 sum = 0u;
+    for (u16 i = 0u; i < (u16)(7u + len); ++i)
+        sum = (u8)(sum + dst[i]);
+    br_put_hex(dst + 7u + len, sum, 2u);
+    slot->hri_len = (u16)(9u + len);
+    br->tx_wr++;
+}
+
+C4FN static __attribute__((used)) void br_enqueue_err(u8 code)
+{
+    br_enqueue_hri(&code, 1u);
+}
+
+#ifdef FXP_RAM_PRECHECK
+C4FN static u8 br_precheck_pattern(u32 offset, u8 inverse)
+{
+    u8 value = (u8)((offset * 29u) ^ (offset >> 3) ^ 0xA5u);
+    return inverse ? (u8)~value : value;
+}
+
+C4FN void fxp_main_ram_precheck_service(void)
+{
+    volatile u8 *ram = (volatile u8 *)FXP_BRIDGE_RAM_START;
+    const u8 state = tx->saved_mode_a;
+    if (state == 0u) {
+        for (u32 i = 0u; i < FXP_BRIDGE_RAM_END - FXP_BRIDGE_RAM_START; ++i)
+            ram[i] = br_precheck_pattern(i, 0u);
+        tx->saved_freq_a = 0u;
+        tx->saved_mode_a = 1u;
+        tx->max_ticks = tx->ticks + 10000u;
+        return;
+    }
+    if (state == 3u)
+        return;
+    if ((int)(tx->ticks - tx->max_ticks) < 0)
+        return;
+    const u8 inverse = (u8)(tx->saved_freq_a & 1u);
+    if (state == 1u || state == 2u) {
+        for (u32 i = 0u; i < FXP_BRIDGE_RAM_END - FXP_BRIDGE_RAM_START; ++i) {
+            if (ram[i] != br_precheck_pattern(i, inverse)) {
+                tx->saved_mode_a = 3u;
+                tx->ui_state |= FXP_LINK_BRIDGE_RAM_FAULT;
+                return;
+            }
+        }
+        tx->saved_freq_a |= 2u;
+        tx->saved_freq_a ^= 1u;
+        for (u32 i = 0u; i < FXP_BRIDGE_RAM_END - FXP_BRIDGE_RAM_START; ++i)
+            ram[i] = br_precheck_pattern(i, (u8)(tx->saved_freq_a & 1u));
+        tx->saved_mode_a = (u8)((tx->saved_freq_a & 1u) ? 2u : 1u);
+        tx->max_ticks = tx->ticks + 10000u;
+    }
+}
+#endif
+
+C4FN u8 fxp_main_ram_telem_byte(u8 value)
+{
+#ifdef FXP_RAM_PRECHECK
+    (void)value;
+    if (tx->saved_mode_a == 3u)
+        return 127u;
+    return (tx->saved_freq_a & 2u) ? 126u : 125u;
+#else
+    return (tx->ui_state & FXP_LINK_BRIDGE_RAM_FAULT) ? 127u : value;
+#endif
+}
+
+C4FN void fxp_bridge_service(void)
+{
+#ifdef FXP_RAM_PRECHECK
+    return;
+#else
+    if (!br_check_integrity())
+        return;
+    br_check_timeout();
+    if (br->tx_inflight && B8(HRI_USB_TX_BUSY) == 0u) {
+        br->tx_inflight = 0u;
+        br->tx_rd++;
+    }
+    if (!br->tx_inflight && br->tx_wr != br->tx_rd && B8(HRI_USB_TX_BUSY) == 0u) {
+        struct fxp_bridge_tx_slot *slot = &br->tx_slots[br->tx_rd & 1u];
+        if (stock_hri_usb_send(slot->hri, slot->hri_len))
+            br->tx_inflight = 1u;
+    }
+    if (br->gate && br->rx_wr != br->rx_rd && br->credit > 0u && B8(DISP_TX_BUSY) == 0u) {
+        const u8 *src = br->rx_slots[br->rx_rd & 1u].e9;
+        volatile u8 *dst = (volatile u8 *)DISP_TX_BUF;
+        for (u16 i = 0u; i < FXP_BRIDGE_LINK_BYTES; ++i)
+            dst[i] = src[i];
+        B16(DISP_TX_LEN) = FXP_BRIDGE_LINK_BYTES;
+        stock_disp_send(FXP_BRIDGE_LINK_BYTES);
+        br->rx_rd++;
+        br->credit--;
+    }
+#endif
+}
+
+C4FN static void fxp_bridge_ctl(u8 action, u8 value)
+{
+#ifdef FXP_RAM_PRECHECK
+    (void)action;
+    (void)value;
+#else
+    if (!br_check_integrity())
+        return;
+    if (action == FXP_BRIDGE_CTL_ON) {
+        br_reset_queues();
+        br->gate = 1u;
+        br->credit = (value >= 1u && value <= 2u) ? value : 2u;
+        br->last_hb_ticks = tx->ticks;
+    } else if (action == FXP_BRIDGE_CTL_OFF) {
+        br->gate = 0u;
+        br->credit = 0u;
+        br_reset_queues();
+    } else if (action == FXP_BRIDGE_CTL_HEARTBEAT) {
+        if (br->gate)
+            br->last_hb_ticks = tx->ticks;
+    } else if (action == FXP_BRIDGE_CTL_CREDIT) {
+        if (br->gate) {
+            if (value == 0u)
+                br->credit = 0u;
+            else {
+                u8 c = (u8)(br->credit + value);
+                br->credit = (c > 2u) ? 2u : c;
+            }
+        }
+    }
+#endif
+}
+
+C4FN __attribute__((used))
+void fxp_bridge_hri_z(const u8 *opaque, u16 len)
+{
+#ifdef FXP_RAM_PRECHECK
+    (void)opaque;
+    (void)len;
+#else
+    br_check_timeout();
+    if (!br_check_integrity()) {
+        br_send_ram_fault();
+        return;
+    }
+    if (!br->gate) {
+        br_enqueue_err(FXP_BRIDGE_ERR_CLOSED);
+        return;
+    }
+    if (len > FXP_BRIDGE_RAW_MAX) {
+        br_enqueue_err(FXP_BRIDGE_ERR_TOO_LARGE);
+        return;
+    }
+    const u8 qcnt = (u8)(br->rx_wr - br->rx_rd);
+    if (qcnt >= 2u || br->credit <= qcnt) {
+        br_enqueue_err(FXP_BRIDGE_ERR_BUSY);
+        return;
+    }
+    u8 *e9 = br->rx_slots[br->rx_wr & 1u].e9;
+    e9[0] = FXP_BRIDGE_E9_CMD;
+    e9[1] = (u8)len;
+    e9[2] = (u8)(len >> 8);
+    for (u16 i = 0u; i < FXP_BRIDGE_RAW_MAX; ++i)
+        e9[3u + i] = (i < len) ? opaque[i] : 0u;
+    e9[FXP_BRIDGE_LINK_BYTES - 1u] = 0u;
+    br->rx_wr++;
+#endif
+}
+
+C4FN __attribute__((used))
+void fxp_bridge_disp_e9(const u8 *frame)
+{
+#ifdef FXP_RAM_PRECHECK
+    (void)frame;
+#else
+    br_check_timeout();
+    if (!br_check_integrity() || !br->gate || frame[0] != FXP_BRIDGE_E9_CMD)
+        return;
+    const u16 len = (u16)frame[1] | ((u16)frame[2] << 8);
+    if (len > FXP_BRIDGE_RAW_MAX)
+        return;
+    br_enqueue_hri(frame + 3u, len);
+#endif
+}
+
+C4FN __attribute__((used))
+u8 fxp_d2m_e9_special_try(const u8 *frame, u16 len)
+{
+#ifdef FXP_RAM_PRECHECK
+    (void)frame;
+    (void)len;
+    return 0u;
+#else
+    if (len != FXP_BRIDGE_LINK_BYTES || frame[0] != FXP_BRIDGE_E9_CMD)
+        return 0u;
+    const u16 blen = (u16)frame[1] | ((u16)frame[2] << 8);
+    if (blen > FXP_BRIDGE_RAW_MAX ||
+        stock_e9_checksum((u8 *)frame, FXP_BRIDGE_LINK_BYTES) != 1u)
+        return 0u;
+    fxp_bridge_disp_e9(frame);
+    return 1u;
+#endif
+}
+
+C2TAIL void fxp_main_desktop_idle_dispatch(const u8 *packet)
+{
+    if (packet[0] != FXP_LINK_COMMAND || packet[2] != FXP_LINK_MAGIC_B2)
+        return;
+    const u8 op = packet[1];
+    const u8 action = packet[3];
+    if (op == FXP_OP_MODE_CTRL && action == 3u) {
+        const u8 idle = (u8)(packet[4] != 0u && B8(FXP_BRIDGE_STATE_ADDR + 4u) != 0u);
+        if (idle && B8(FXP_DESKTOP_IDLE_ADDR) == 0u)
+            B32(FXP_STATUS_20_LAST_TICKS_ADDR) = tx->ticks;
+        B8(FXP_DESKTOP_IDLE_ADDR) = idle;
+    } else if ((op == FXP_OP_MODE_CTRL && action < 2u) ||
+               (op == FXP_OP_BRIDGE_CTL && action < 2u)) {
+        B8(FXP_DESKTOP_IDLE_ADDR) = 0u;
+    }
+}
+
+C2TAIL u8 fxp_main_20_periodic_should_send(void)
+{
+    const u32 now = tx->ticks;
+    if (B8(FXP_BRIDGE_STATE_ADDR + 4u) == 0u) {
+        B8(FXP_DESKTOP_IDLE_ADDR) = 0u;
+        return 1u;
+    }
+    if (B8(FXP_DESKTOP_IDLE_ADDR) == 0u || fxp_main_rf_state() != FXP_LINK_IDLE)
+        return 1u;
+    if ((u32)(now - B32(FXP_STATUS_20_LAST_TICKS_ADDR)) < FXP_STATUS_20_INTERVAL_TICKS)
+        return 0u;
+    B32(FXP_STATUS_20_LAST_TICKS_ADDR) = now;
+    return 1u;
+}

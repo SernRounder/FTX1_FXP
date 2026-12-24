@@ -6,6 +6,8 @@
 #include "fsx_vfp.h"
 #include "font_data.h"
 #include "about_data.h"
+#include "fsu_host.h"
+#include "fsu_service_core.h"
 
 #ifndef FSX_BUILD_DATE
 #define FSX_BUILD_DATE "v3"
@@ -71,9 +73,12 @@ static uint32_t icon_prefetch_io_this_step;
 static uint32_t g_selected_idx = ICON_INDEX_INVALID;
 static uint8_t  g_sub_dial_held;
 static uint32_t g_last_beep_ticks;
+static uint32_t g_last_bridge_status_sig = 0xFFFFFFFFu;
 static const fsx_shell_host_t *g_shost = 0;
 static void icon_prefetch_cancel(void);
 static void launcher_sync_selection(uint32_t keep_page);
+static void sh_draw_text_aa(uint32_t fb, int32_t x, int32_t y,
+                            const char *utf8, uint16_t color, uint32_t size_id);
 
 static const char app_dir_path[] = "I:\\FTX-1\\APP";
 static const char app_dir_prefix[] = "I:\\FTX-1\\APP\\";
@@ -200,6 +205,106 @@ static void set_status(const char *msg)
 {
     if (g_shost)
         sh_copy_cstr((char *)g_shost->fsx->status_msg, msg, sizeof(g_shost->fsx->status_msg));
+}
+
+enum {
+    BRIDGE_UI_CLOSED = 0u,
+    BRIDGE_UI_READY = 1u,
+    BRIDGE_UI_BUSY = 2u,
+    BRIDGE_UI_ERROR = 0x100u,
+};
+
+static uint32_t bridge_ui_status(void)
+{
+    const fsx_tx_host_ops_t *tops = g_shost ? g_shost->tx_ops : 0;
+    if (!tops || !tops->bridge_active_ptr)
+        return BRIDGE_UI_CLOSED;
+    const uint8_t state = __atomic_load_n(tops->bridge_active_ptr, __ATOMIC_ACQUIRE);
+    const uint32_t ram = (state >> 1) & 7u;
+    const uint32_t error = (state & FSX_BRIDGE_ERROR_MASK) >> FSX_BRIDGE_ERROR_SHIFT;
+    if (ram == FSX_TX_BRIDGE_RAM_FAIL || ram == FSX_TX_BRIDGE_RAM_CORRUPT)
+        return BRIDGE_UI_ERROR | FSX_BRIDGE_ERR_RAM_CORRUPT;
+    if (error == FSU_BUSY)
+        return BRIDGE_UI_BUSY;
+    if (error != 0u)
+        return BRIDGE_UI_ERROR | error;
+    if ((state & 1u) == 0u)
+        return BRIDGE_UI_CLOSED;
+    if (ram == FSX_TX_BRIDGE_RAM_RUNNING || fsu_host_bridge_busy() != 0u ||
+        (g_shost->v3_app_active && *g_shost->v3_app_active != 0u) ||
+        (g_shost->anim_io_mode && *g_shost->anim_io_mode != 0u) ||
+        g_shost->fsx->swap_busy != 0u || g_shost->fsx->in_anim != 0u ||
+        g_shost->fsx->in_plugin != 0u)
+        return BRIDGE_UI_BUSY;
+    if (tops->bridge_arena) {
+        const fsx_bridge_arena_t *br = tops->bridge_arena;
+        if (__atomic_load_n(&br->rx_rd, __ATOMIC_RELAXED) !=
+                __atomic_load_n(&br->rx_wr, __ATOMIC_ACQUIRE) ||
+            __atomic_load_n(&br->tx_rd, __ATOMIC_RELAXED) !=
+                __atomic_load_n(&br->tx_wr, __ATOMIC_ACQUIRE))
+            return BRIDGE_UI_BUSY;
+    }
+    return BRIDGE_UI_READY;
+}
+
+static int sync_main_ram_status(void)
+{
+    if (!g_shost || !g_shost->tx_ops || !g_shost->tx_ops->bridge_active_ptr)
+        return 0;
+    int changed = 0;
+    fsx_ui_id_t id;
+    uint32_t have_ram_message = 1u;
+    switch ((*g_shost->tx_ops->bridge_active_ptr >> 1) & 7u) {
+    case FSX_TX_BRIDGE_RAM_RUNNING: id = FSX_UI_RAM_PRECHECK_RUNNING; break;
+    case FSX_TX_BRIDGE_RAM_PASS: id = FSX_UI_RAM_PRECHECK_PASS; break;
+    case FSX_TX_BRIDGE_RAM_FAIL: id = FSX_UI_RAM_PRECHECK_FAIL; break;
+    case FSX_TX_BRIDGE_RAM_CORRUPT: id = FSX_UI_BRIDGE_RAM_CORRUPT; break;
+    default: have_ram_message = 0u; id = FSX_UI_ERR_UNKNOWN; break;
+    }
+    if (have_ram_message != 0u) {
+        const char *msg = ui_text(id);
+        const volatile char *old = g_shost->fsx->status_msg;
+        uint32_t i = 0u;
+        while (i + 1u < sizeof(g_shost->fsx->status_msg) && msg[i] != '\0' && old[i] == msg[i])
+            ++i;
+        if (msg[i] != '\0' || old[i] != '\0') {
+            set_status(msg);
+            changed = 1;
+        }
+    }
+    const uint32_t bridge_status = bridge_ui_status();
+    if (bridge_status != g_last_bridge_status_sig) {
+        g_last_bridge_status_sig = bridge_status;
+        changed = 1;
+    }
+    return changed;
+}
+
+static void render_bridge_status(uint32_t target)
+{
+    char *line = (char *)g_shost->fsx->line;
+    uint32_t n = 0u;
+    uint32_t status = bridge_ui_status();
+    uint16_t color = COLOR_CYAN;
+    line[0] = '\0';
+    append_text(line, &n, ui_text(FSX_UI_USB_CHANNEL));
+    append_text(line, &n, ": ");
+    if (status == BRIDGE_UI_CLOSED) {
+        append_text(line, &n, ui_text(FSX_UI_BRIDGE_CLOSED));
+        color = COLOR_MUTED;
+    } else if (status == BRIDGE_UI_READY) {
+        append_text(line, &n, ui_text(FSX_UI_BRIDGE_READY));
+        color = COLOR_CYAN;
+    } else if (status == BRIDGE_UI_BUSY) {
+        append_text(line, &n, ui_text(FSX_UI_BRIDGE_BUSY));
+        color = COLOR_YELLOW;
+    } else {
+        append_text(line, &n, ui_text(FSX_UI_BRIDGE_ERROR_CODE));
+        append_dec(line, &n, status & 0xFFu);
+        color = COLOR_ORANGE;
+    }
+    sh_draw_text_aa(target, 96, 30, line, color, FXF_SIZE_SMALL);
+    g_last_bridge_status_sig = status;
 }
 
 static uint16_t blend_565_int(uint16_t dst, uint16_t src, uint8_t a)
@@ -1220,6 +1325,16 @@ static void desktop_recover_resources(void)
     preload_current_page_icons_sync();
 }
 
+static int32_t shell_set_desktop_idle(uint32_t idle, uint32_t wait_until_sent)
+{
+    const fsx_tx_host_ops_t *ops = g_shost ? g_shost->tx_ops : NULL;
+    if (!ops || ops->struct_size < offsetof(fsx_tx_host_ops_t, desktop_idle_set) +
+                                      sizeof(ops->desktop_idle_set) ||
+        !ops->desktop_idle_set)
+        return 0;
+    return ops->desktop_idle_set(idle, wait_until_sent);
+}
+
 static void finish_plugin_exit_prepare(void)
 {
     fsx_v3_font_service_t *fs = *g_shost->font_service_ptr;
@@ -1233,6 +1348,7 @@ static void finish_plugin_exit_prepare(void)
     *g_shost->v3_app_active = 0u;
     *g_shost->v3_canvas_acquired = 0u;
     *g_shost->lang_plugin = *g_shost->lang_platform;
+    (void)shell_set_desktop_idle(1u, 0u);
 }
 
 static void finish_plugin_exit_recover(void)
@@ -1515,6 +1631,7 @@ void animate_launch_zoom(uint32_t idx, uint32_t reverse)
     const uint32_t steps = 7u;
     icon_rect_for(idx, &ix, &iy);
 
+    fsu_host_poll(0u, 0u);
     g_shost->fsx->in_anim = 1u;
     for (uint32_t s = 0u; s <= steps; ++s) {
         uint32_t q16 = 0u;
@@ -1572,6 +1689,7 @@ static void launch_v3_plugin_with_anim(uint32_t idx, void *fp)
     char display_name[32];
     uint32_t selected_lang = FSX_LANG_EN;
     int32_t app_rc;
+    uint8_t desktop_idle_sync_failed = 0u;
     fsx_v3_font_service_t *fs = *g_shost->font_service_ptr;
     uint32_t zh = (g_shost->fsx->font_atlas_ok != 0u &&
                    *g_shost->lang_platform == FSX_LANG_ZH) ? 1u : 0u;
@@ -1643,6 +1761,7 @@ static void launch_v3_plugin_with_anim(uint32_t idx, void *fp)
     g_shost->fsx->last_launch_idx = idx;
     if (g_shost->active_app_filename)
         sh_copy_cstr(g_shost->active_app_filename, plugins[idx].filename, 64u);
+    fsu_host_poll(0u, 0u);
     g_shost->fsx->in_plugin = 1u;
     *g_shost->enc_claim_mask = 0u;
     *g_shost->back_pressed = 0u;
@@ -1701,10 +1820,15 @@ static void launch_v3_plugin_with_anim(uint32_t idx, void *fp)
     uint32_t app_entry_addr = FSX_V3_APP_LOAD_ADDR + header.entry_offset;
     if ((header.flags & FSX_V3_APP_FLAG_THUMB_ENTRY) != 0u)
         app_entry_addr |= 1u;
-    app_rc = fsx_v3_module_entry(
-        &host, app_entry_addr,
-        (uint32_t)header.required_capabilities,
-        (uint32_t)(header.required_capabilities >> 32), selected_lang);
+    if (shell_set_desktop_idle(0u, 1u) != 0) {
+        app_rc = fsx_v3_module_entry(
+            &host, app_entry_addr,
+            (uint32_t)header.required_capabilities,
+            (uint32_t)(header.required_capabilities >> 32), selected_lang);
+    } else {
+        desktop_idle_sync_failed = 1u;
+        app_rc = -1;
+    }
     finish_plugin_exit_prepare();
     if (g_shost->close_all_plugin_fds() == 0u)
         g_shost->render_exit_and_shutdown();
@@ -1713,7 +1837,9 @@ static void launch_v3_plugin_with_anim(uint32_t idx, void *fp)
         g_shost->tx_ops->force_stop_all();
     finish_plugin_exit_recover();
     animate_launch_zoom(idx, 1u);
-    if (app_rc < 0) {
+    if (desktop_idle_sync_failed) {
+        record_launch_failure(idx, zh ? s_fail_zh : "Launch failed", "MAIN link busy before app start");
+    } else if (app_rc < 0) {
         const char *st_zh = s_fail_zh;
         const char *en = "Launch failed";
         if (app_rc == FSX_V3_E_UNSUPPORTED) {
@@ -1946,6 +2072,7 @@ static void render_top_strip(uint32_t target)
         sh_draw_text_aa(target, 96, 17, line, COLOR_WHITE, FXF_SIZE_SMALL);
     }
 
+    render_bridge_status(target);
     draw_pill_btn(target, 536, 10, 86, 30, 0x066Cu, ui_text(FSX_UI_REFRESH));
     draw_pill_btn(target, 632, 10, 146, 30, 0xE224u, ui_text(FSX_UI_EXIT_REBOOT));
 
@@ -2188,7 +2315,7 @@ void draw_about_screen(uint32_t page)
                 uint32_t used = n;
                 if (line_no == 1u) {
                     append_char(line, &used, ' ');
-                    append_text(line, &used, "FSX v3.1.5c");
+                    append_text(line, &used, "FSX v3.1.6l");
                 } else if (line_no == 2u) {
                     append_char(line, &used, ' ');
                     append_text(line, &used, FSX_BUILD_DATE);
@@ -2326,8 +2453,10 @@ static void finish_launcher_release(int32_t rx, int32_t ry)
         if (g_shost->fsx->down_btn == 1u) {
             g_shost->fsx->rescan_requested = 1u;
         } else if (g_shost->fsx->down_btn == 2u) {
+            fsu_host_shutdown();
             g_shost->fsx->exit_requested = 1u;
         } else if (g_shost->fsx->down_btn == 3u) {
+            fsu_host_shutdown();
             g_shost->fsx->return_radio_requested = 1u;
         }
     } else if (g_shost->fsx->down_btn == 0u && g_shost->fsx->down_slot >= 0 &&
@@ -2835,6 +2964,7 @@ static void fsx_desktop_loop(void)
             input_seen = 1u;
             *g_shost->back_pending = 0u;
             if (g_shost->fsx->swap_ready != 0u) {
+                fsu_host_shutdown();
                 g_shost->fsx->return_radio_requested = 1u;
             } else {
                 set_status(ui_text(FSX_UI_NO_SWAP));
@@ -2872,6 +3002,7 @@ static void fsx_desktop_loop(void)
             if (launch == FSX_LAUNCH_ABOUT) {
                 run_about_application();
             } else {
+                fsu_host_shutdown();
                 *g_shost->enc_claim_mask = 0u;
                 launch_plugin_with_anim(launch - 1u);
             }
@@ -2908,6 +3039,11 @@ static void fsx_desktop_loop(void)
             icon_ready_idx = icon_update - 1u;
         }
 
+        uint32_t host_idle = background_idle != 0u && icon_prefetch_io_this_step == 0u;
+        fsu_host_poll(0u, host_idle);
+
+        if (sync_main_ram_status() != 0)
+            redraw = 1u;
         if (redraw) {
             (void)g_shost->check_canary();
             g_shost->fsx->last_radio_sig = radio_state_sig();
@@ -2988,11 +3124,23 @@ static fsx_shell_service_t g_shell_service = {
     .cancel_io = icon_prefetch_cancel,
 };
 
+static void fsu_on_app_list_changed_cb(void)
+{
+    if (g_shost && g_shost->fsx)
+        g_shost->fsx->rescan_requested = 1u;
+}
+
 __attribute__((section(".text.shell_service_get")))
 fsx_shell_service_t *fsx_v3_get_shell_service(const fsx_shell_host_t *host)
 {
     if (!host || host->struct_size < sizeof(fsx_shell_host_t))
         return 0;
     g_shost = host;
+    fsu_host_hooks_t fsu_hooks = {
+        .shost = host,
+        .cancel_icon_prefetch = icon_prefetch_cancel,
+        .on_app_list_changed = fsu_on_app_list_changed_cb,
+    };
+    fsu_host_init(&fsu_hooks);
     return &g_shell_service;
 }

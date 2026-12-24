@@ -30,6 +30,8 @@ class ResourcePlan:
     cgroup_memory_current_kib: int | None
     reserve_kib: int
     estimated_worker_rss_kib: int
+    rss_history_samples: int
+    rss_p95_kib: int
     memory_jobs: int
     detected_jobs: int
     jobs: int
@@ -48,7 +50,8 @@ class ResourcePlan:
             f"affinity={self.affinity_cpus} cgroup_cpu={quota} effective_cpu={self.effective_cpus:.2f} "
             f"other_busy={self.other_busy_cores:.2f} idle_cpu={self.idle_cpus} "
             f"MemAvailable={mem_gib:.1f}GiB reserve={reserve_gib:.1f}GiB "
-            f"worker_rss_est={est_gib:.2f}GiB memory_jobs={self.memory_jobs} "
+            f"worker_rss_est={est_gib:.2f}GiB rss_p95={self.rss_p95_kib / (1024 * 1024):.2f}GiB "
+            f"rss_samples={self.rss_history_samples} memory_jobs={self.memory_jobs} "
             f"detected_jobs={self.detected_jobs} jobs={self.jobs} source={self.jobs_source}"
         )
 
@@ -188,25 +191,79 @@ def read_test_stats(path: Path) -> dict[str, dict[str, Any]]:
         return {}
 
 
+def _positive_rss_kib(value: Any) -> int:
+    try:
+        peak = int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+    return peak if peak > 0 else 0
+
+
+def _p95_kib(values: Iterable[int]) -> int:
+    ordered = sorted(value for value in values if value > 0)
+    if not ordered:
+        return 0
+    return ordered[max(0, math.ceil(len(ordered) * 0.95) - 1)]
+
+
+def _with_rss_margin_kib(peak_kib: int) -> int:
+    return math.ceil(peak_kib * 1.50)
+
+
 def case_rss_estimate_kib(stats: dict[str, dict[str, Any]], case: str,
                           default_kib: int = DEFAULT_UNKNOWN_RSS_KIB) -> int:
-    row = stats.get(case, {})
-    try:
-        peak = int(row.get("peak_rss_kb") or 0)
-    except (TypeError, ValueError):
-        peak = 0
-    if peak <= 0:
-        return default_kib
-    return max(peak, math.ceil(peak * 1.20))
+    peak = _positive_rss_kib(stats.get(case, {}).get("peak_rss_kb"))
+    return _with_rss_margin_kib(peak) if peak else default_kib
+
+
+def read_state_rss_kib(paths: Iterable[Path]) -> list[int]:
+    values: list[int] = []
+    for path in paths:
+        try:
+            state = json.loads(Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError):
+            continue
+        steps = state.get("steps", {})
+        measured_steps: set[str] = set()
+        if isinstance(steps, dict):
+            for name, row in steps.items():
+                if isinstance(row, dict):
+                    peak = _positive_rss_kib(
+                        row.get("peak_rss_kb") or row.get("observed_peak_rss_kb"))
+                    if peak:
+                        values.append(peak)
+                        measured_steps.add(str(name))
+        cases = state.get("case_results", {})
+        if isinstance(cases, dict):
+            for name, row in cases.items():
+                if str(name) in measured_steps or not isinstance(row, dict):
+                    continue
+                peak = _positive_rss_kib(row.get("peak_rss_kb"))
+                if peak:
+                    values.append(peak)
+    return values
 
 
 def workload_rss_estimate_kib(stats: dict[str, dict[str, Any]], cases: Iterable[str] = (),
                               default_kib: int = DEFAULT_UNKNOWN_RSS_KIB) -> int:
-    estimates = [case_rss_estimate_kib(stats, case, default_kib) for case in cases]
-    return max(estimates, default=default_kib)
+    peaks = (_positive_rss_kib(stats.get(case, {}).get("peak_rss_kb")) for case in cases)
+    p95 = _p95_kib(peaks)
+    return _with_rss_margin_kib(p95) if p95 else default_kib
+
+
+def step_rss_estimate_kib(spec: dict[str, Any], stats: dict[str, dict[str, Any]],
+                          default_kib: int = DEFAULT_UNKNOWN_RSS_KIB) -> int:
+    peak = _positive_rss_kib(spec.get("historical_rss_kb"))
+    if peak:
+        return _with_rss_margin_kib(peak)
+    case = spec.get("case")
+    if case:
+        return case_rss_estimate_kib(stats, str(case), default_kib)
+    return default_kib
 
 
 def detect_resource_plan(*, stats_path: Path, workload_cases: Iterable[str] = (),
+                         history_state_paths: Iterable[Path] = (),
                          jobs_override: int | None = None, mem_reserve_gb: float | None = None,
                          assume_cpus: int | None = None, assume_mem_gb: float | None = None,
                          sample_seconds: float = CPU_SAMPLE_SECONDS,
@@ -246,9 +303,16 @@ def detect_resource_plan(*, stats_path: Path, workload_cases: Iterable[str] = ()
     reserve_kib = int(reserve_gb * 1024 * 1024)
 
     stats = read_test_stats(stats_path)
-    estimate = workload_rss_estimate_kib(
-        stats, workload_cases, default_worker_rss_kib,
+    cases = tuple(str(case) for case in workload_cases)
+    case_peaks = (
+        _positive_rss_kib(stats.get(case, {}).get("peak_rss_kb"))
+        for case in cases
     )
+    rss_history = [value for value in case_peaks if value]
+    rss_history.extend(read_state_rss_kib(history_state_paths))
+    rss_p95 = _p95_kib(rss_history)
+    estimate = (_with_rss_margin_kib(rss_p95)
+                if rss_p95 else default_worker_rss_kib)
     memory_jobs = max(1, (mem_available - reserve_kib) // max(1, estimate))
     detected_jobs = max(1, min(idle_cpus, int(memory_jobs)))
 
@@ -281,6 +345,8 @@ def detect_resource_plan(*, stats_path: Path, workload_cases: Iterable[str] = ()
         cgroup_memory_current_kib=cgroup_current,
         reserve_kib=reserve_kib,
         estimated_worker_rss_kib=estimate,
+        rss_history_samples=len(rss_history),
+        rss_p95_kib=rss_p95,
         memory_jobs=int(memory_jobs),
         detected_jobs=detected_jobs,
         jobs=jobs,

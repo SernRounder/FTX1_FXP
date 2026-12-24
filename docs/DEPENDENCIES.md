@@ -63,9 +63,9 @@ export FSX_FONTS_DIR="${FONTS_DIR}"
 
 ## DISPLAY ROM / 构建绑定点
 
-### 23 个构建差异范围
+### 24 个构建差异范围
 
-`build_r9.py` 维护 23 个允许的构建差异范围：22 个固定 patch site，加一个 FSX 核心差异区 `TAIL`。因此不应把“23 个差异范围”误说成“23 个独立 hook”。地址只对基线 DISPLAY V0110 有效；每个地址仍须先匹配原始字节。定义见 `impl/build_r9.py:62-116`、写入 / diff 校验见 `impl/build_r9.py:1012-1060`。
+v3.1.6c 的 `build_r9.py` 维护 24 个允许的构建差异范围：23 个固定 patch site，加一个 FSX 核心差异区 `TAIL`。相较 v3.1.5c，固定 site 从 22 增至 23，差异范围从 23 增至 24。新增 site 是登记在 `claims.json` 的 E9 RX `0x604C98F4`；E9 TX 复用现有 `PROTO_CLAIM` `0x604146B4`，不改写 `0x60414694`。6 个受保护区域仍逐字节不变。地址只对基线 DISPLAY V0110 有效；每个新 site 均须匹配原始字节。定义见 `impl/build_r9.py:62-120`、写入 / diff 校验见 `impl/build_r9.py:1030-1080`。
 
 | 类型 | 标识 | 地址 | 类型 | 标识 | 地址 |
 |---|---|---:|---|---|---:|
@@ -77,6 +77,7 @@ export FSX_FONTS_DIR="${FONTS_DIR}"
 | A32 | `FUNC_CURSOR` | `0x6041086C` | A32 | `AUDIOCAP` | `0x60445170` |
 | A32 | `DMA_TX_SOURCE` | `0x604452B4` | A32 | `DMA_TX_DONE` | `0x60463DBC` |
 | A32 | `MAIN_STATUS` | `0x604C9D00` | A32 | `SCOPE_CAPTURE` | `0x6044500C` |
+| A32 | `UART_RX_E9` | `0x604C98F4` | 复用 A32 | `PROTO_CLAIM` E9 TX | `0x604146B4` |
 | A32 | `VFP_IRQ_SW` | `0x604BF700` | A32 | `VFP_SVC_SW` | `0x604BF880` |
 | A32 | `VFP_EXT_SW` | `0x604BF9B4` | A32 | `FAT_REMOVE_DIR` | `0x6046BF0C` |
 | Thumb | `LABEL_HOOK` | `0x6041F3A8` | Thumb | `THUMB_GATE` | `0x604C04D6` |
@@ -97,7 +98,7 @@ export FSX_FONTS_DIR="${FONTS_DIR}"
 ## MAIN / DISPLAY 版本变化时的复核清单
 
 1. **确认输入版本及配对：** 核对 SFL 类型、固件版本、容器 CRC、SHA-256、区域和语言；MAIN / DISPLAY 配对关系发生变化时重建两端输入锁。
-2. **重新核对 DISPLAY patch：** 对 22 个固定 patch site 比较原始字节，重新验证 `TAIL` 可用空间、ROM 函数入口、12 字节签名和受保护前缀。当前构建要求 DISPLAY 前 `0x2B40` 字节保持不变，见 `impl/build_r9.py:272,1005-1066`。
+2. **重新核对 DISPLAY patch：** 对 23 个固定 patch site 比较原始字节，重新验证 `TAIL` 可用空间、ROM 函数入口、12 字节签名和受保护前缀。E9 TX 复用 `PROTO_CLAIM`，不新增 `0x60414694` 写入点。当前构建要求 DISPLAY 前 `0x2B40` 字节保持不变，见 `impl/build_r9.py:272,1040-1090`。
 3. **重核显示映射：** 复查 5 个 FB 地址、VDC 图层、shadow pointer、GR1 / FB2 行带和 overlay opcode；用新版本 stock / v17 对照 DUMP 逐行统计。
 4. **重核平台布局：** 检查 B0、B1、B2、AD、A 尾段、冷区、模块槽和栈边界；确认 SWAP 头、区域偏移、容量、旧格式兼容和 cache maintenance。
 5. **重新构建与验证：** 重新生成中英包，复核 hash lock 与 SHA256SUMS，运行完整管线和每种显示页面的全层比较；D-cache clean 的硬件可见性仍要设备验证。

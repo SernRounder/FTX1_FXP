@@ -18,8 +18,6 @@ import struct
 import sys
 from pathlib import Path
 
-from elftools.elf.elffile import ELFFile
-
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
@@ -29,7 +27,7 @@ from sfl_image import read_main  # noqa: E402,F401  (re-exported for the test-su
 from sq9pd_apply import apply_sq9pd_main_records, load_sq9pd_data  # noqa: E402
 
 FW_DIR = ROOT / "firmware"
-FXP_RAM_LIMIT = 0x3F950  # 0x3F870 + sizeof(struct fxp_main_session) = 224 B
+FXP_RAM_LIMIT = 0x3F950  # 0x3F870 + the existing 224-byte FXP session
 
 # Accepted MAIN V01-13 baseline SFLs (whole-file SHA-256): JP/CHN, USA, wideband USA/MARS base.
 BASES = {
@@ -47,15 +45,30 @@ STOCK_ZERO_END = 0xFFE9B7E0   # startup's BSS-zeroing end pointer; extended for 
 
 HOOKS = (
     (0xFFF0CC47, "05e983f9", True, "_fxp_main_timer"),
-    (0xFFEA12FB, "05c2630b", True, "_fxp_main_service"),
-    (0xFFED60CB, "399b082e22", False, "fxp_main_command_hook"),
+    (0xFFEA12FB, "05c2630b", True, "_fxp_main_service_v316g"),
+    (0xFFED60CB, "399b082e22", False, "fxp_main_command_v316i_hook"),
     (0xFFED7AF1, "fecef16c41", True, "fxp_main_voice_status_hook"),
     (0xFFED7F3F, "b981fbe27cb40100660ffe0e1f", True, "fxp_main_status_hook"),
+    (0xFFED7904, "05d2c600", True, "fxp_main_20_periodic_hook"),
     (0xFFF0D076, "05a223ff", True, "_fxp_main_swr_open_hook"),
     (0xFFF0ED42, "0414efff", False, "fxp_custom_key_by_id_hook"),
     (0xFFF0EDC5, "0451daff", False, "fxp_custom_key_by_code_hook"),
     (0xFFF004F3, "04c5db00", False, "fxp_custom_softkey_enable_hook"),
     (0xFFF0F1CE, "04dff0ff", False, "fxp_custom_softkey_fmt_hook"),
+    (0xFFF48E6B, "b88161012b11", False, "fxp_bridge_hri_hook"),
+    (0xFFEA26EF, "755ef03bd200", False, "fxp_sci1_rx_e9_hook"),
+    (0xFFEB7AE6, "04310000", False, "fxp_sci1_rx_e9_gate_hook"),
+    (0xFFED566F, "7551203b0301", False, "fxp_m2d_len_e9_hook"),
+    (0xFFED57F2, "7551f0215e", False, "fxp_d2m_rxlen_e9_hook"),
+    (0xFFED5FDF, "7551f02159", False, "fxp_d2m_opset_e9_hook"),
+    (0xFFED6089, "755ef02164", False, "fxp_d2m_disp_e9_hook"),
+    (0xFFF0E4D5, "755ee92120044e96fa", False, "fxp_d2m_e9_special_hook"),
+    (0xFFED524C, "fbe2efc80300", False, "fxp_m2d_handoff_success_hook"),
+)
+
+BRIDGE_BYTE_EDITS = (
+    (0xFFF48EBD, "6111", "6211"),  # HRI RX whitelist: add 'Z' right after 'Y' (cmp #1 -> cmp #2)
+    (0xFFED5528, "619e", "61ae"),  # SCI1 valid-command range: 0xE0..0xE8 -> 0xE0..0xE9
 )
 
 # Single custom PLUGINS button (0xEE): sq9pd's 70 IDs + 0xEE = 71 entries (max index 70)
@@ -67,6 +80,54 @@ BTN_COUNT_EDITS = (
 )
 
 
+def read_rx_elf(path: Path) -> tuple[dict[str, dict[str, int | bytes]], dict[str, int]]:
+    """Read the ELF32 RX sections and symbols needed by this fixed-layout builder."""
+    image = path.read_bytes()
+    if len(image) < 52 or image[:4] != b"\x7fELF" or image[4:6] != b"\x01\x01":
+        raise ValueError(f"Unsupported RX ELF format: {path}")
+    shoff = struct.unpack_from("<I", image, 32)[0]
+    shentsize, shnum, shstrndx = struct.unpack_from("<HHH", image, 46)
+    if shentsize < 40 or shnum == 0 or shstrndx >= shnum or shoff + shentsize * shnum > len(image):
+        raise ValueError(f"Invalid RX ELF section table: {path}")
+    headers = [struct.unpack_from("<IIIIIIIIII", image, shoff + i * shentsize) for i in range(shnum)]
+    str_header = headers[shstrndx]
+    shstr = image[str_header[4]:str_header[4] + str_header[5]]
+
+    def get_string(table: bytes, offset: int) -> str:
+        if offset >= len(table):
+            return ""
+        end = table.find(b"\0", offset)
+        return table[offset:end if end >= 0 else len(table)].decode("ascii", "replace")
+
+    sections: dict[str, dict[str, int | bytes]] = {}
+    for header in headers:
+        name = get_string(shstr, header[0])
+        if not name:
+            continue
+        offset, size = header[4], header[5]
+        if offset + size > len(image):
+            raise ValueError(f"RX ELF section {name} is out of bounds")
+        sections[name] = {
+            "sh_type": header[1], "sh_flags": header[2], "sh_addr": header[3],
+            "sh_offset": offset, "sh_size": size, "sh_link": header[6],
+            "sh_entsize": header[9], "data": image[offset:offset + size],
+        }
+
+    symbols: dict[str, int] = {}
+    for header in headers:
+        if header[1] != 2 or header[9] < 16 or header[6] >= shnum:
+            continue
+        symbol_bytes = image[header[4]:header[4] + header[5]]
+        string_header = headers[header[6]]
+        strings = image[string_header[4]:string_header[4] + string_header[5]]
+        for offset in range(0, len(symbol_bytes) - 15, header[9]):
+            name_off, value, _size, _info, _other, _shndx = struct.unpack_from("<IIIBBH", symbol_bytes, offset)
+            name = get_string(strings, name_off)
+            if name:
+                symbols[name] = value
+    return sections, symbols
+
+
 def branch(src: int, dst: int, link: bool, span: int) -> bytes:
     displacement = dst - src
     if not -(1 << 23) <= displacement < (1 << 23) or span < 4:
@@ -75,7 +136,7 @@ def branch(src: int, dst: int, link: bool, span: int) -> bytes:
 
 
 def compile_fxp_main(
-    toolchain: Path, work: Path
+    toolchain: Path, work: Path, ram_precheck: bool = False
 ) -> tuple[bytes, bytes, bytes, dict[int, tuple[bytes, bytes]]]:
     """Assemble the RX651 adapter; returns (payload, c2 payload, c4 payload, {address: (original, replacement)})."""
     work.mkdir(parents=True, exist_ok=True)
@@ -84,73 +145,84 @@ def compile_fxp_main(
     hooks = work / "fxp_main_hooks.o"
     elf = work / "fxp_main.elf"
 
-    run(rx_tool(toolchain, "gcc"),
+    cflags = [
         "-S", "-Os", "-fno-tree-tail-merge", "-fno-tree-dominator-opts", "-fno-tree-reassoc",
         "-fno-jump-tables", "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-fno-unwind-tables",
+    ]
+    if ram_precheck:
+        cflags.append("-DFXP_RAM_PRECHECK=1")
+    run(rx_tool(toolchain, "gcc"), *cflags,
         "-I", "firmware", rel(FW_DIR / "fxp_main.c"), "-o", rel(asm))
     run(rx_tool(toolchain, "as"), rel(asm), "-o", rel(obj))
     run(rx_tool(toolchain, "as"), rel(FW_DIR / "fxp_main_hooks.S"), "-o", rel(hooks))
     run(rx_tool(toolchain, "ld"), "--relax", "-T", rel(FW_DIR / "fxp_main.ld"), rel(hooks), rel(obj), "-o", rel(elf))
 
-    with elf.open("rb") as f:
-        ef = ELFFile(f)
-        payload_sec = ef.get_section_by_name(".payload")
-        c2_sec = ef.get_section_by_name(".c2")
-        c4_sec = ef.get_section_by_name(".c4")
-        if payload_sec["sh_addr"] != MAIN_CODE:
-            raise ValueError("Unexpected MAIN payload address")
-        if not payload_sec["sh_size"] or MAIN_CODE + payload_sec["sh_size"] > MAIN_APP_LIMIT:
-            raise ValueError(f"FXP MAIN payload ({payload_sec['sh_size']} B) exceeds limit ({MAIN_APP_LIMIT - MAIN_CODE} B)")
-        if not c2_sec or c2_sec["sh_addr"] != C2_CODE:
-            raise ValueError("Unexpected C2 payload address")
-        if not c2_sec["sh_size"] or C2_CODE + c2_sec["sh_size"] > C2_LIMIT:
-            raise ValueError(f"FXP C2 payload ({c2_sec['sh_size']} B) exceeds limit ({C2_LIMIT - C2_CODE} B)")
-        if not c4_sec or c4_sec["sh_addr"] != C4_CODE:
-            raise ValueError("Unexpected C4 payload address")
-        if not c4_sec["sh_size"] or C4_CODE + c4_sec["sh_size"] > C4_LIMIT:
-            raise ValueError(f"FXP C4 payload ({c4_sec['sh_size']} B) exceeds limit ({C4_LIMIT - C4_CODE} B)")
-        for sec in ef.iter_sections():
-            if sec.name not in (".payload", ".c2", ".c4") and (sec["sh_flags"] & 2) and sec["sh_size"]:
-                raise ValueError(f"Unexpected loadable section {sec.name}")
+    sections, symbols = read_rx_elf(elf)
+    payload_sec = sections.get(".payload")
+    c2_sec = sections.get(".c2")
+    c4_sec = sections.get(".c4")
+    if not payload_sec or payload_sec["sh_addr"] != MAIN_CODE:
+        raise ValueError("Unexpected MAIN payload address")
+    if not payload_sec["sh_size"] or MAIN_CODE + payload_sec["sh_size"] > MAIN_APP_LIMIT:
+        raise ValueError(f"FXP MAIN payload ({payload_sec['sh_size']} B) exceeds limit ({MAIN_APP_LIMIT - MAIN_CODE} B)")
+    if not c2_sec or c2_sec["sh_addr"] != C2_CODE:
+        raise ValueError("Unexpected C2 payload address")
+    if not c2_sec["sh_size"] or C2_CODE + c2_sec["sh_size"] > C2_LIMIT:
+        raise ValueError(f"FXP C2 payload ({c2_sec['sh_size']} B) exceeds limit ({C2_LIMIT - C2_CODE} B)")
+    if not c4_sec or c4_sec["sh_addr"] != C4_CODE:
+        raise ValueError("Unexpected C4 payload address")
+    if not c4_sec["sh_size"] or C4_CODE + c4_sec["sh_size"] > C4_LIMIT:
+        raise ValueError(f"FXP C4 payload ({c4_sec['sh_size']} B) exceeds limit ({C4_LIMIT - C4_CODE} B)")
+    for name, sec in sections.items():
+        if name not in (".payload", ".c2", ".c4") and (sec["sh_flags"] & 2) and sec["sh_size"]:
+            raise ValueError(f"Unexpected loadable section {name}")
 
-        payload_data = payload_sec.data()
-        c2_data = c2_sec.data()
-        c4_data = c4_sec.data()
-        symtab = ef.get_section_by_name(".symtab")
+    payload_data = payload_sec["data"]
+    c2_data = c2_sec["data"]
+    c4_data = c4_sec["data"]
+    if not isinstance(payload_data, bytes) or not isinstance(c2_data, bytes) or not isinstance(c4_data, bytes):
+        raise ValueError("RX ELF section data is unavailable")
 
-        edits = {STOCK_ZERO_END: (struct.pack("<I", 0x3F440), struct.pack("<I", FXP_RAM_LIMIT))}
-        for address, expected, link, symbol in HOOKS:
-            original = bytes.fromhex(expected)
-            target = symtab.get_symbol_by_name(symbol)[0]["st_value"]
-            in_main = MAIN_CODE <= target < MAIN_CODE + len(payload_data)
-            in_c2 = C2_CODE <= target < C2_CODE + len(c2_data)
-            in_c4 = C4_CODE <= target < C4_CODE + len(c4_data)
-            if not (in_main or in_c2 or in_c4):
-                raise ValueError(f"{symbol} ({target:#x}) outside MAIN/C2/C4 payloads")
-            edits[address] = (original, branch(address, target, link, len(original)))
+    def symbol_value(name: str) -> int:
+        if name not in symbols:
+            raise ValueError(f"Missing RX ELF symbol {name}")
+        return symbols[name]
 
-        # C symbols carry the RX ABI's leading underscore.
-        btn_table = symtab.get_symbol_by_name("_fxp_custom_btn_table")[0]["st_value"]
-        count = 71
-        if not C2_CODE <= btn_table <= C2_CODE + len(c2_data) - count:
-            raise ValueError(f"fxp_custom_btn_table ({btn_table:#x}) outside C2 payload")
-        expected_table = bytes.fromhex(load_sq9pd_data()["main"]["button_table_70_hex"]) + b"\xee"
-        actual_table = c2_data[btn_table - C2_CODE: btn_table - C2_CODE + count]
-        if actual_table != expected_table:
-            raise ValueError("Unexpected 71-entry custom button table contents")
-        if btn_table < 0xFF800000:
-            raise ValueError(f"C2 table address {btn_table:#x} cannot be sign-extended from 24 bits")
-        edits[0xFFF0CFF5] = (
-            bytes.fromhex("fbe22ae6f0ff"),
-            b"\xfb\xe2" + struct.pack("<I", btn_table),
-        )
-        edits[0xFFF0D297] = (
-            bytes.fromhex("fbee2ae6f0"),
-            b"\xfb\xee" + btn_table.to_bytes(4, "little")[:3],
-        )
-        for address, old_hex, new_hex in BTN_COUNT_EDITS:
-            edits[address] = (bytes.fromhex(old_hex), bytes.fromhex(new_hex))
-        return payload_data, c2_data, c4_data, edits
+    edits = {STOCK_ZERO_END: (struct.pack("<I", 0x3F440), struct.pack("<I", FXP_RAM_LIMIT))}
+    for address, expected, link, symbol in HOOKS:
+        original = bytes.fromhex(expected)
+        target = symbol_value(symbol)
+        in_main = MAIN_CODE <= target < MAIN_CODE + len(payload_data)
+        in_c2 = C2_CODE <= target < C2_CODE + len(c2_data)
+        in_c4 = C4_CODE <= target < C4_CODE + len(c4_data)
+        if not (in_main or in_c2 or in_c4):
+            raise ValueError(f"{symbol} ({target:#x}) outside MAIN/C2/C4 payloads")
+        edits[address] = (original, branch(address, target, link, len(original)))
+
+    # C symbols carry the RX ABI's leading underscore.
+    btn_table = symbol_value("_fxp_custom_btn_table")
+    count = 71
+    if not C2_CODE <= btn_table <= C2_CODE + len(c2_data) - count:
+        raise ValueError(f"fxp_custom_btn_table ({btn_table:#x}) outside C2 payload")
+    expected_table = bytes.fromhex(load_sq9pd_data()["main"]["button_table_70_hex"]) + b"\xee"
+    actual_table = c2_data[btn_table - C2_CODE: btn_table - C2_CODE + count]
+    if actual_table != expected_table:
+        raise ValueError("Unexpected 71-entry custom button table contents")
+    if btn_table < 0xFF800000:
+        raise ValueError(f"C2 table address {btn_table:#x} cannot be sign-extended from 24 bits")
+    edits[0xFFF0CFF5] = (
+        bytes.fromhex("fbe22ae6f0ff"),
+        b"\xfb\xe2" + struct.pack("<I", btn_table),
+    )
+    edits[0xFFF0D297] = (
+        bytes.fromhex("fbee2ae6f0"),
+        b"\xfb\xee" + btn_table.to_bytes(4, "little")[:3],
+    )
+    for address, old_hex, new_hex in BTN_COUNT_EDITS:
+        edits[address] = (bytes.fromhex(old_hex), bytes.fromhex(new_hex))
+    for address, old_hex, new_hex in BRIDGE_BYTE_EDITS:
+        edits[address] = (bytes.fromhex(old_hex), bytes.fromhex(new_hex))
+    return payload_data, c2_data, c4_data, edits
 
 
 def pack_image(
@@ -229,11 +301,13 @@ def pack_image(
     return digest
 
 
-def build_main_sfl(baseline_path: Path, out_path: Path, toolchain: Path, build_dir: Path) -> str:
+def build_main_sfl(
+    baseline_path: Path, out_path: Path, toolchain: Path, build_dir: Path, ram_precheck: bool = False
+) -> str:
     baseline = baseline_path.read_bytes()
     if hashlib.sha256(baseline).hexdigest() not in BASES:
         raise ValueError(f"Unsupported MAIN V01-13 baseline: {baseline_path}")
-    payload_data, c2_data, c4_data, edits = compile_fxp_main(toolchain, build_dir)
+    payload_data, c2_data, c4_data, edits = compile_fxp_main(toolchain, build_dir, ram_precheck)
     return pack_image(baseline, out_path, payload_data, c2_data, edits, c4_payload=c4_data)
 
 
@@ -242,9 +316,16 @@ def main() -> None:
     ap.add_argument("--baseline", type=Path, default=STOCK_MAIN_SFL, help="Stock MAIN V01-13 SFL")
     ap.add_argument("--toolchain", type=Path, help="GNU-RX bin directory (default: $FXP_RX_TOOLCHAIN, tools/rx-toolchain/bin, or PATH)")
     ap.add_argument("--build-dir", type=Path, default=BUILD_DIR / "main")
-    ap.add_argument("-o", "--out", type=Path, default=BUILD_DIR / "main" / "FTX-1_MAIN_V0113.SFL")
+    ap.add_argument("--ram-precheck", action="store_true", help="build a no-bridge RAM fill/verify diagnostic MAIN")
+    ap.add_argument("-o", "--out", type=Path)
     args = ap.parse_args()
-    build_main_sfl(args.baseline, args.out, args.toolchain or find_rx_toolchain(), args.build_dir)
+    default_out = BUILD_DIR / "main" / (
+        "FTX-1_MAIN_V0113_RAM_PRECHECK.SFL" if args.ram_precheck else "FTX-1_MAIN_V0113.SFL"
+    )
+    build_main_sfl(
+        args.baseline, args.out or default_out, args.toolchain or find_rx_toolchain(),
+        args.build_dir, args.ram_precheck,
+    )
 
 
 if __name__ == "__main__":

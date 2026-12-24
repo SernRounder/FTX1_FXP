@@ -1,6 +1,6 @@
 {
   "schema": "ftx1-fxp-release-inputs-v1",
-  "created_utc": "2026-12-05",
+  "created_utc": "2026-12-15",
   "provenance": {
     "fxp_commit": "752ae00e637623efbfbac4ac2cb39db926895fbb",
     "recipes_commit": "acfaec2dc5f3079c98ffd0b7b453eff9b0ddb864",
@@ -40,8 +40,8 @@
       "size": 5208
     },
     "release-inputs/vendor/fxp/build_fxp_main.py": {
-      "sha256": "eb829531f72da315ad3e4cd3590e536ca0ac3a5b76779ed582a48402044906fe",
-      "size": 12962
+      "sha256": "2a8d81d24b8326cf744301cbb7f2a566ff7ee63acbf5c129f31083e40b482ea0",
+      "size": 16664
     },
     "release-inputs/vendor/fxp/firmware/fxp_display.c": {
       "sha256": "f8772140188df3e3d4de7f66f87420713455169ac2eaf02582a06967a31602f3",
@@ -56,20 +56,20 @@
       "size": 7004
     },
     "release-inputs/vendor/fxp/firmware/fxp_link.h": {
-      "sha256": "52e4ea27dadc2717d8537058cc4207ff2ed3db6176556a073fa81054bbd63c4e",
-      "size": 6045
+      "sha256": "48be98293445335da117fba23a2f4ba07687f8aded65e781d0d43460f449b9f3",
+      "size": 6697
     },
     "release-inputs/vendor/fxp/firmware/fxp_main.c": {
-      "sha256": "018fe1d90f8714cbebd2569733efac994bd2716b855f7b9e510a33912cd415db",
-      "size": 19958
+      "sha256": "16c3cfd681a0db9b828c86caf6c81715057a09e0e02d5e43b183f9605b4babbd",
+      "size": 33680
     },
     "release-inputs/vendor/fxp/firmware/fxp_main.ld": {
-      "sha256": "448084a29985b244da2c31a564bcdae11c4687a276bdf7e161d79efeb1b40f61",
-      "size": 2091
+      "sha256": "1c6273bd0b46a19f7d18c2d2851de2a83e61fb1e55f8b7c54dc7fcf44ce0d549",
+      "size": 3352
     },
     "release-inputs/vendor/fxp/firmware/fxp_main_hooks.S": {
-      "sha256": "0547ea78f468f49a979bd5907fa8f8018679d472aeda73da2ea65c164e2e3b80",
-      "size": 5552
+      "sha256": "777f93aac57c2ee8509f6c5f0deceda5b1a6bb61143dd67fc7496fddaf1d86f4",
+      "size": 11662
     },
     "release-inputs/vendor/fxp/fxp_common.py": {
       "sha256": "cd2befcfeead420c6a0384feca4ae213171e115113c9fd56643ff42a6405ecd2",
@@ -296,8 +296,8 @@
       "size": 724
     },
     "release-inputs/vendor/recipes/registry/DISPLAY/V0110/claims.json": {
-      "sha256": "26e5e88ae9435bb904c5ed04c2539d20c918fb65e7d2b9cf83e24c0fa85f9944",
-      "size": 30163
+      "sha256": "cbd6067b37b31594e9af38af314ec3d99441e35b8fa887bccaea2d4ada27790c",
+      "size": 30386
     },
     "release-inputs/vendor/recipes/tools/flatten.py": {
       "sha256": "c7b9ce23b6a2d7fea0bab3ba7f1e2b7b0918ea00610dbcf2de2ce2c232ddd730",

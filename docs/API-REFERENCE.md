@@ -179,7 +179,7 @@
 
 ### `fsx_v3_fs_api_t`
 
-应用最多同时打开 2 个文件；打开第 2 个时运行时自动让出 `UI/FONT.FXF` 句柄并保留 RAM 索引与字形缓存，应用退出时也会双重挂起并在回桌面时校验恢复。`stat()` 对打开中的文件直接读取原厂 `FILE* + 0x2C` 的 RAM 长度，对已关闭文件或目录经 `opendir`/`readdir` 读取且不消耗文件句柄；`rename()` 同目录调用 `FAT_RENAME`（单级文件名）、跨目录调用 `FAT_MOVE`（`0x60473914`）；`remove()` 拒绝删除打开中的文件并支持删除空目录（通过受 `fsx_allow_rmdir` 门控的 `0x6046BF0C` 钩子）；`mkdir()` 对已存在的目录直接返回 `FSX_V3_OK`。路径仅做 `I:\...` 归一和格式/长度检查，不做平台系统文件路径写保护。 [证据: `apps/fsx_v3_api.h:fsx_v3_fs_api_t`; `impl/fsx_v3_module.c:fsx_v3_module_entry`; A]
+应用最多同时打开 2 个文件；打开第 2 个时运行时自动让出 `UI/FONT.FXF` 句柄并保留 RAM 索引与字形缓存，应用退出时也会双重挂起并在回桌面时校验恢复。`stat()` 对打开中的文件直接读取原厂 `FILE* + 0x2C` 的 RAM 长度，对已关闭文件或目录经 `opendir`/`readdir` 读取且不消耗文件句柄；`rename()` 同目录调用 `FAT_RENAME`（单级文件名）、跨目录调用 `FAT_MOVE`（`0x60473914`）；`remove()` 拒绝删除打开中的文件并支持删除空目录（通过受 `fsx_allow_rmdir` 门控的 `0x6046BF0C` 钩子）；`mkdir()` 对已存在的目录直接返回 `FSX_V3_OK`。路径仅做 `I:\...` 归一和格式/长度检查，不做平台系统文件路径写保护。v3.1.6a 的可选 `FSX_V3_CAP_USB_TRANSPORT`（bit 20）扩展存于既有 `fs.reserved[0]`，通过 `fsx_v3_get_fs_ext()` 获取；`transport_claim/read/write/release` 在同一 ABI 下提供 App 自管传输。 [证据: `apps/fsx_v3_api.h:fsx_v3_fs_api_t`; `impl/fsx_v3_module.c:fsx_v3_module_entry`; A]
 
 #### `open`
 

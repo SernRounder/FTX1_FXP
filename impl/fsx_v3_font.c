@@ -101,6 +101,7 @@ typedef struct {
     uint32_t cache_hits;
     uint32_t cache_misses;
     uint32_t cache_evictions;
+    uint32_t supplement_reserved_bytes;
 } ftx_runtime_t;
 
 typedef struct {
@@ -125,7 +126,6 @@ typedef struct {
 } ftx_page_decoder_t;
 
 static ftx_runtime_t g_font;
-static uint8_t g_supplement_blob[FSX_FONT_SUPPLEMENT_MAX_BYTES];
 static const char g_font_path[] = "I:\\FTX-1\\APP\\UI\\FONT.FXF";
 
 static uint16_t read_le16(const uint8_t *p)
@@ -434,16 +434,21 @@ static uint32_t page_decoder_finish(const ftx_page_decoder_t *decoder)
 static uint32_t cache_configure(void)
 {
     uint32_t metadata_end;
+    uint32_t avail_ws = g_font.workspace_bytes;
+    if (g_font.supplement_reserved_bytes <= avail_ws)
+        avail_ws -= g_font.supplement_reserved_bytes;
+    else
+        return 0u;
     if (!g_font.workspace || g_font.index_used > FSX_FONT_INDEX_BYTES ||
-        g_font.index_used > g_font.workspace_bytes ||
-        FTX_CACHE_TABLE_BYTES > g_font.workspace_bytes - g_font.index_used)
+        g_font.index_used > avail_ws ||
+        FTX_CACHE_TABLE_BYTES > avail_ws - g_font.index_used)
         return 0u;
     g_font.cache_entries = (ftx_cache_entry_t *)(void *)(g_font.workspace + g_font.index_used);
     g_font.cache_buckets = (uint16_t *)(void *)(g_font.workspace + g_font.index_used +
                                                 FTX_CACHE_ENTRY_BYTES);
     metadata_end = g_font.index_used + FTX_CACHE_TABLE_BYTES;
     g_font.cache = g_font.workspace + metadata_end;
-    g_font.cache_bytes = g_font.workspace_bytes - metadata_end;
+    g_font.cache_bytes = avail_ws - metadata_end;
     g_font.cache_used = 0u;
     g_font.cache_clock = 0u;
     for (uint32_t i = 0u; i < FSX_FONT_GLYPH_CACHE_ENTRIES; ++i) {
@@ -1021,24 +1026,34 @@ static uint32_t mount_supplement(void *app_file, uint32_t offset,
                                 uint32_t size, uint32_t expected_crc)
 {
     uint32_t read_done = 0u;
+    uint32_t reserve_bytes;
+    uint8_t *supp_blob;
     ftx_source_t *source = &g_font.supplement;
     if (!app_file || size < FTX_HEADER_BYTES || size > FSX_FONT_SUPPLEMENT_MAX_BYTES ||
         !g_font.legacy || !g_font.legacy->sd_fseek || !g_font.legacy->sd_fread ||
-        !g_font.workspace || !io_allowed() || offset > 0x7FFFFFFFu ||
+        !g_font.workspace || g_font.workspace_bytes < FSX_FONT_SUPPLEMENT_MAX_BYTES ||
+        !io_allowed() || offset > 0x7FFFFFFFu ||
         size > 0x7FFFFFFFu - offset || g_font.index_used > FSX_FONT_INDEX_BYTES)
         return 0u;
     if (fsx_v3_font_lock() != 0)
         return 0u;
+    reserve_bytes = (size + 3u) & ~3u;
+    supp_blob = g_font.workspace + g_font.workspace_bytes - reserve_bytes;
     source->valid = 0u;
     source->file = 0;
     source->mem_data = 0;
     source->index = 0;
+    g_font.supplement_reserved_bytes = reserve_bytes;
     g_font.index_used = g_font.system.valid ? g_font.system.index_bytes : 0u;
     if (!cache_configure()) {
+        g_font.supplement_reserved_bytes = 0u;
+        (void)cache_configure();
         fsx_v3_font_unlock();
         return 0u;
     }
     if (g_font.legacy->sd_fseek(app_file, (int32_t)offset, FSX_SEEK_SET) != 0) {
+        g_font.supplement_reserved_bytes = 0u;
+        (void)cache_configure();
         fsx_v3_font_unlock();
         return 0u;
     }
@@ -1046,18 +1061,22 @@ static uint32_t mount_supplement(void *app_file, uint32_t offset,
         uint32_t chunk = size - read_done;
         if (chunk > 512u)
             chunk = 512u;
-        uint32_t got = g_font.legacy->sd_fread(g_supplement_blob + read_done, 1u, chunk, app_file);
+        uint32_t got = g_font.legacy->sd_fread(supp_blob + read_done, 1u, chunk, app_file);
         if (got == 0u) {
+            g_font.supplement_reserved_bytes = 0u;
+            (void)cache_configure();
             fsx_v3_font_unlock();
             return 0u;
         }
         read_done += got;
     }
-    if (crc32(g_supplement_blob, size) != expected_crc) {
+    if (crc32(supp_blob, size) != expected_crc) {
+        g_font.supplement_reserved_bytes = 0u;
+        (void)cache_configure();
         fsx_v3_font_unlock();
         return 0u;
     }
-    source->mem_data = g_supplement_blob;
+    source->mem_data = supp_blob;
     source->file = 0;
     source->file_base = 0u;
     source->segment_size = size;
@@ -1072,6 +1091,7 @@ static uint32_t mount_supplement(void *app_file, uint32_t offset,
             g_font.index_used -= source->index_bytes;
             source->valid = 0u;
             valid = 0u;
+            g_font.supplement_reserved_bytes = 0u;
             (void)cache_configure();
         }
     }
@@ -1079,6 +1099,7 @@ static uint32_t mount_supplement(void *app_file, uint32_t offset,
         source->mem_data = 0;
         source->index = 0;
         source->valid = 0u;
+        g_font.supplement_reserved_bytes = 0u;
         (void)cache_configure();
     }
     fsx_v3_font_unlock();
@@ -1087,11 +1108,12 @@ static uint32_t mount_supplement(void *app_file, uint32_t offset,
 
 static void unmount_supplement_locked(void)
 {
-    uint32_t had_supp = g_font.supplement.valid;
+    uint32_t had_supp = (g_font.supplement.valid || g_font.supplement_reserved_bytes) ? 1u : 0u;
     g_font.supplement.valid = 0u;
     g_font.supplement.file = 0;
     g_font.supplement.mem_data = 0;
     g_font.supplement.index = 0;
+    g_font.supplement_reserved_bytes = 0u;
     g_font.index_used = g_font.system.valid ? g_font.system.index_bytes : 0u;
     if (had_supp != 0u)
         (void)cache_configure();

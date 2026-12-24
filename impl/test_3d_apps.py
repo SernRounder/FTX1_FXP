@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import struct
 import json
+import os
 import unittest
 from pathlib import Path
 
@@ -16,8 +17,9 @@ from test_fsx_r9 import (FB_BYTES, FB0_ADDR, FB1_ADDR, FB2_ADDR, FB3_ADDR,
                          FB4_ADDR, R9Machine, save_rgb565_png)
 
 ROOT = Path(__file__).resolve().parents[1]
-PACKAGE = ROOT / "out" / "SD" / "FTX-1" / "APP" / "CUBE3D.ftx1app"
-ALIAS = ROOT / "out" / "test-fixtures" / "APP" / "CUBE3D.FXA"
+OUT = Path(os.environ.get("FSX_TEST_OUT", str(ROOT / "out"))).resolve()
+PACKAGE = OUT / "SD" / "FTX-1" / "APP" / "CUBE3D.ftx1app"
+ALIAS = OUT / "test-fixtures" / "APP" / "CUBE3D.FXA"
 W, H = 800, 480
 MAX_V3_POOL_USE = (3 * FB_BYTES + (0x6091C780 - 0x608F278C - 0x18000) + 0x14100)
 
@@ -164,7 +166,7 @@ class Test3DApps(unittest.TestCase):
                         f"CUBE3D exceeded its cacheable pool budget: {budget['pool_peak']} B")
         print(f"CUBE3D_FB_BUDGET | samples={len(budget['per_frame'])} max={max(budget['per_frame'])} B/frame; pool_peak={budget['pool_peak']} B")
         self.assertEqual(machine.call_thumb(machine.syms["api_check_canary"]), 1)
-        save_rgb565_png(frames[-1], ROOT / "out" / "renders" / "cube3d_v3.png")
+        save_rgb565_png(frames[-1], OUT / "renders" / "cube3d_v3.png")
 
     def test_03_cube3d_launch_animation_has_no_glyph_boxes(self) -> None:
         machine = R9Machine(skip_splash=True)
@@ -250,7 +252,7 @@ class Test3DApps(unittest.TestCase):
 
         machine = R9Machine(skip_splash=True)
         install_norti_stubs(machine)
-        package = (ROOT / "out" / "test-fixtures" / "APP" / alias_name).read_bytes()
+        package = (OUT / "test-fixtures" / "APP" / alias_name).read_bytes()
         machine.vfs[alias_name] = package
         machine.touch_queue.clear()
         app_entry = 0x607E8B40 + struct.unpack_from("<I", package, 32)[0]

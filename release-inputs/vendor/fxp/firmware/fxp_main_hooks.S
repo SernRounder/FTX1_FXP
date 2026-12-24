@@ -32,6 +32,7 @@ fxp_main_status_hook:
     and #1,r1
     push.l r1
     bsr.a _fxp_main_telem_byte
+    bsr.a _fxp_main_ram_telem_byte
     mov.l #stock_power_report,r3
     mov.b r1,[r3]
     pop r1
@@ -262,3 +263,294 @@ _fxp_main_telem_byte:
     or r6,r1
     or #0x80,r1
     rtsd #4,r6-r6
+
+    .section .c4_text,"ax"
+    .global fxp_bridge_hri_hook
+fxp_bridge_hri_hook:
+    mov.l 12[r0],r1
+    movu.b 1[r1],r14
+    cmp #0x5a,r14
+    bne.b 1f
+    add #6,r1
+    movu.w 4[r0],r2
+    bsr.a _fxp_bridge_hri_z
+    bra.a stock_hri_ret
+1:
+    movu.w 4[r0],r1
+    cmp #0,r1
+    ble.b 2f
+    bra.a stock_hri_nz
+2:
+    bra.a stock_hri_copy
+
+    .global fxp_sci1_rx_e9_hook
+fxp_sci1_rx_e9_hook:
+    cmp #0xe9,r14
+    beq.b 1f
+    cmp #240,r14
+    beq.b 2f
+    bra.a stock_sci1_rx_err
+1:
+    mov.l #0x3d222,r14
+    mov.w #270,[r14]
+    bra.a stock_sci1_rx_done
+2:
+    bra.a stock_sci1_rx_f0
+
+    .global fxp_m2d_len_e9_hook
+fxp_m2d_len_e9_hook:
+    cmp #0xe9,r1
+    beq.b 1f
+    cmp #32,r1
+    beq.b 2f
+    bra.a stock_m2d_len_miss
+1:
+    mov.w #270,4[r0]
+    bra.a stock_m2d_len_cmp
+2:
+    bra.a stock_m2d_len_20
+
+    .global fxp_d2m_rxlen_e9_hook
+fxp_d2m_rxlen_e9_hook:
+    cmp #0xe9,r1
+    beq.b 1f
+    cmp #240,r1
+    beq.b 2f
+    bra.a stock_d2m_rxlen_miss
+1:
+    mov.w #270,4[r0]
+    bra.a stock_d2m_rxlen_cmp
+2:
+    bra.a stock_d2m_rxlen_f0
+
+    .global fxp_d2m_opset_e9_hook
+fxp_d2m_opset_e9_hook:
+    cmp #0xe9,r1
+    beq.b 1f
+    cmp #240,r1
+    beq.b 2f
+    bra.a stock_d2m_opset_miss
+1:
+    mov.w #270,2[r0]
+    bra.a stock_d2m_opset_done
+2:
+    bra.a stock_d2m_opset_f0
+
+    .global fxp_d2m_disp_e9_hook
+fxp_d2m_disp_e9_hook:
+    cmp #0xe9,r14
+    beq.b 1f
+    cmp #240,r14
+    beq.b 2f
+    bra.a stock_e8_return
+1:
+    mov.l [r0],r1
+    bsr.a _fxp_bridge_disp_e9
+    bra.a stock_e8_return
+2:
+    bra.a stock_d2m_disp_f0
+
+    .section .c4_tail,"ax"
+    .global fxp_d2m_e9_special_hook
+fxp_d2m_e9_special_hook:
+    cmp #0xe9,r14
+    bne.b 3f
+    movu.w 6[r0],r2
+    mov.l #270,r14
+    cmp r14,r2
+    bne.b 1f
+    mov.l 12[r0],r1
+    bsr.a _fxp_d2m_e9_special_try
+    cmp #0,r1
+    beq.b 1f
+    mov.l 28[r0],r1
+    mov.b #0,[r1]
+    bra.a stock_d2m_e9_cleanup
+1:
+    mov.l 12[r0],r1
+    movu.b [r1],r14
+    bra.a sq9pd_e9_legacy
+3:
+    bra.a stock_d2m_e9_non_e9
+
+    .global fxp_m2d_handoff_success_hook
+fxp_m2d_handoff_success_hook:
+    /* Ignore non-bridge frames; only the active E9 may set success. */
+    mov.l #0x1ad46,r14
+    movu.b [r14],r1
+    cmp #0xe9,r1
+    bne.b .L316g_handoff_done
+    mov.l #0x85f34d,r14
+    bset #6,[r14].b
+.L316g_handoff_done:
+    mov.l #0x3c8ef,r14
+    bra.a stock_m2d_handoff_success_return
+
+    .global _fxp_main_service_v316g
+_fxp_main_service_v316g:
+    pushm r6-r15
+    mov.l #0x85f010,r10
+    mov.l #0x3f870,r14
+    mov.l [r14],r8
+    shlr #7,r8
+    movu.b 4[r10],r11
+    cmp #0,r11
+    beq.w .L316g_off
+    movu.b 6[r10],r11
+    movu.b 7[r10],r6
+    cmp r6,r11
+    bne.b .L316g_pending
+    mov.b #0,829[r10]
+.L316g_pending:
+    movu.b 829[r10],r12
+    and #0x80,r12
+    cmp #0,r12
+    beq.w .L316g_normal
+    movu.b 829[r10],r14
+    and #0x40,r14
+    cmp #0,r14
+    beq.w .L316g_pending_failure
+    movu.b 7[r10],r6
+    add #1,r6
+    mov.b r6,7[r10]
+    movu.b 5[r10],r13
+    cmp #0,r13
+    beq.b .L316g_success_no_credit
+    sub #1,r13
+    mov.b r13,5[r10]
+.L316g_success_no_credit:
+    mov.b #0,829[r10]
+    mov.b r8,1107[r10]
+    bra.w .L316g_normal
+.L316g_pending_failure:
+    mov.l #0x3c8ef,r14
+    movu.b [r14],r14
+    cmp #0,r14
+    bne.w .L316g_wait_pending
+    mov.l #0x3c8f0,r14
+    mov.b #0,[r14]
+    mov.b #0,829[r10]
+    bra.w .L316g_normal
+.L316g_wait_pending:
+    movu.b 5[r10],r13
+    mov.b #0,5[r10]
+    mov.l #1,r7
+    bra.w .L316g_call_service
+.L316g_normal:
+    movu.b 5[r10],r13
+    cmp #0,r13
+    beq.b .L316g_credit_zero
+    mov.b r8,1107[r10]
+    bra.b .L316g_queue
+.L316g_credit_zero:
+    mov.l #0x85f463,r14
+    movu.b [r14],r14
+    mov.l r8,r7
+    sub r14,r7
+    and #0xff,r7
+    cmp #234,r7
+    bgtu.b .L316g_recover_credit
+    bra.b .L316g_queue
+.L316g_recover_credit:
+    mov.b #1,5[r10]
+.L316g_queue:
+    movu.b 6[r10],r11
+    movu.b 7[r10],r6
+    cmp r6,r11
+    beq.w .L316g_call_old
+    movu.b 5[r10],r13
+    cmp #0,r13
+    beq.w .L316g_call_old
+    mov.l #0x3c8ef,r14
+    movu.b [r14],r14
+    cmp #0,r14
+    bne.w .L316g_call_old
+    bsr.a _stock_sci1_tend_ready
+    cmp #0,r1
+    beq.w .L316g_tend_false
+    movu.b 7[r10],r6
+    movu.b 5[r10],r13
+    bsr.a _fxp_main_service
+    movu.b 4[r10],r14
+    cmp #0,r14
+    beq.w .L316g_off_clear
+    movu.b 7[r10],r11
+    cmp r6,r11
+    beq.w .L316g_clear_meta
+    mov.l #0x3c8f0,r14
+    movu.b [r14],r14
+    cmp #0,r14
+    beq.w .L316g_sync_success
+    mov.b r6,7[r10]
+    mov.b r13,5[r10]
+    mov.b #0x80,829[r10]
+    bra.a .L316g_exit
+.L316g_sync_success:
+    mov.b #0,829[r10]
+    bra.a .L316g_exit
+.L316g_clear_meta:
+    mov.b #0,829[r10]
+    bra.a .L316g_exit
+.L316g_tend_false:
+    movu.b 5[r10],r13
+    mov.b #0,5[r10]
+.L316g_call_suppressed:
+    mov.l #1,r7
+    bra.a .L316g_call_service
+.L316g_call_old:
+    mov.l #0,r7
+.L316g_call_service:
+    bsr.a _fxp_main_service
+    movu.b 4[r10],r14
+    cmp #0,r14
+    beq.w .L316g_off_clear
+    cmp #0,r7
+    beq.b .L316g_exit
+    mov.b r13,5[r10]
+    bra.a .L316g_exit
+.L316g_off:
+    mov.b #0,829[r10]
+    bra.b .L316g_call_old
+.L316g_off_clear:
+    mov.b #0,829[r10]
+.L316g_exit:
+    popm r6-r15
+    rts
+
+    /* Keep legacy 7-byte E9 for SWR SCAN unless the MAIN bridge is open. */
+    .global fxp_sci1_rx_e9_early_hook
+fxp_sci1_rx_e9_early_hook:
+    mov.l #0x8515,r15
+    mov.b #1,[r15]
+    bra.a fxp_sci1_rx_e9_hook
+
+    .section .c2_tail,"ax"
+    .global fxp_main_20_periodic_hook
+fxp_main_20_periodic_hook:
+    bsr.a _fxp_main_20_periodic_should_send
+    cmp #0,r1
+    beq.b .L20_periodic_skip
+    bra.a stock_20_builder
+.L20_periodic_skip:
+    rts
+
+    .section .payload_tail,"ax"
+    .global fxp_main_command_v316i_hook
+fxp_main_command_v316i_hook:
+    push.l r1
+    bsr.a _fxp_main_desktop_idle_dispatch
+    pop r1
+    bsr.a _fxp_main_command
+    bra.a stock_e8_return
+
+    /* r15 is saved by the SCI1 RXI prologue before this gate check. */
+    .global fxp_sci1_rx_e9_gate_hook
+fxp_sci1_rx_e9_gate_hook:
+    mov.l #_fxp_bridge_gate_addr,r15
+    mov.l [r15],r15
+    movu.b [r15],r15
+    cmp #0,r15
+    bne.b 1f
+    bra.a stock_sci1_rx_e9_legacy
+1:
+    bra.a fxp_sci1_rx_e9_early_hook

@@ -267,6 +267,14 @@
    "note": "1 个写入点（text:本地标签），CSV 驱动（conditional: sq9pd-v40-v35-external）"
   },
   {
+   "start": "0x604c98f4",
+   "end": "0x604c98f8",
+   "zone": "entry",
+   "patch": "usb-file-bridge-e9-rx",
+   "owner": "iCassius",
+   "note": "W21 FSU1 E9 RX hook；单条 A32 分支补丁，保护区保持不变"
+  },
+  {
    "start": "0x604cef54",
    "end": "0x604cef5c",
    "zone": "entry",

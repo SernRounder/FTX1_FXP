@@ -2,7 +2,7 @@
 
 ## 目标与证据等级
 
-本指南以 FSX v3.1.5c 为目标，平台版本为 `0x00030105`，App 与模块 ABI 为 `0x0301`。SDK 文档、格式头文件和实现提供的是源码约束；速率、时延和电台行为只有在标明 HIL 实测时才可视为设备结果。来源：`RELEASE-NOTES.md:2-4`、`docs/API-V3.md:6-8`、`docs/CONTRACT-V3.md:4-7`。
+本指南以 FSX v3.1.6c 为目标，平台版本为 `0x00030106`，App 与模块 ABI 为 `0x0301`。SDK 文档、格式头文件和实现提供的是源码约束；速率、时延和电台行为只有在标明 HIL 实测时才可视为设备结果。来源：`RELEASE-NOTES.md:2-4`、`docs/API-V3.md:6-8`、`docs/CONTRACT-V3.md:4-7`。
 
 ## 快速开始
 
@@ -17,7 +17,7 @@ python3 sdk/tools/build_app.py sdk/template/main.c \
   --out out/MyApp.ftx1app \
   --name-zh "我的应用" --name-en "My App" \
   --summary-zh "FSX v3 示例" --summary-en "FSX v3 example" \
-  --capabilities 0x49 --min-platform 0x00030105
+  --capabilities 0x49 --min-platform 0x00030106
 ```
 
 `build_app.py` 要求输入源文件、输出路径、中英文名称与摘要；图标、能力位、最低平台版本、Clang、LLD 和临时目录可以指定。默认能力掩码为 `0x1FF`，默认最低平台版本为 `0x00030000`。新 App 应显式声明实际使用的能力，不要依赖默认宽能力集。打包器拒绝覆盖已有输出。来源：`sdk/tools/build_app.py:29-58`。
@@ -162,7 +162,7 @@ int app_main(const fsx_v3_ctx *ctx)
 
 App 与模块 ABI 为 `0x0301`。加载器要求 ABI 精确匹配，并拒绝高于当前平台版本的 `min_platform_version`。App 应按需检查 context 与每张 API 子表的 `struct_size`、`version`、可选函数指针，以及 `ctx->capabilities`；将链路能力设为可选时，运行时探测后应安全降级。平台在 ABI 与结构兼容时可更新而不要求 App 重编，但不得调用未知尾部或 `reserved` 槽。来源：`RELEASE-NOTES.md:2-4`、`docs/API-V3.md:6-8,32,81-100`、`impl/fsx_v3_module.c:193-234`、`sdk/include/fsx_v3_api.h:466-495`。
 
-`min_platform_version` 应声明 App 实际依赖的最低平台版本。当前加载器只拒绝高于运行平台版本的声明；ABI 仍须精确匹配。依赖 v3.1.5 能力的 App 应声明 `0x00030105`；较低值只有在对应 API 组合经过兼容测试后才使用。来源：`impl/fsx_v3_module.c:217-218`、`sdk/include/fsx_v3_api.h:6-9`。
+`min_platform_version` 应声明 App 实际依赖的最低平台版本。当前加载器只拒绝高于运行平台版本的声明；ABI 仍须精确匹配。依赖 FSX v3.1.6 平台能力的 App 应声明 `0x00030106`；较低值只有在对应 API 组合经过兼容测试后才使用。来源：`impl/fsx_v3_module.c:217-218`、`sdk/include/fsx_v3_api.h:6-9`。
 
 ## 进一步阅读
 

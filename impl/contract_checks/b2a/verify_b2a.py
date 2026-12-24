@@ -44,7 +44,7 @@ def check_1_build_margins_and_safety() -> None:
         rt_free = 98304 - rt_used
         # ABI sets a 20 KiB hard minimum for runtime module free space.
         assert rt_free >= 20480, f"{label}: module slot free {rt_free} < 20480"
-        assert len(man["writes"]) == 23, f"{label}: patch site count {len(man['writes'])} != 23"
+        assert len(man["writes"]) == 24, f"{label}: patch site count {len(man['writes'])} != 24"
 
         elf = Elf32(out_dir / "fsx-r9.elf")
         mod_elf = Elf32(out_dir / "fsx_v3_module.elf")

@@ -103,6 +103,29 @@ SNAPSHOT_SAFE_CASES = {
     "test_r12.FsxR12Tests.test_06_r12_2_2_20_forced_back_roundtrips_constant_pool_and_stack",
     "test_r12.FsxR12Tests.test_07_r13_sdx_3layer_bmp_numbering_persistence_and_toast",
     "test_r12.FsxR12Tests.test_08_r12_2_3_png_cfg_all_8_plugins_deferral_errors_and_write_watch",
+    "test_fsx_r9.FSXR9FullTests.test_01_r13_single_layer_desktop_disables_gr0_gr1_and_flips_gr2",
+    "test_fsx_r9.FSXR9FullTests.test_02_r13_single_layer_selects_gr2_flm2_when_shadow_zero",
+    "test_fsx_r9.FSXR9FullTests.test_03_r13_unidentified_gr2_uses_fb0_fallback_without_gr1_drawing",
+    "test_fsx_r9.FSXR9FullTests.test_04_r4_stack_canary_and_high_water",
+    "test_fsx_r9.FSXR9FullTests.test_09_r4_active_sender_swallows_non_power_keys",
+    "test_fsx_r9.FSXR9FullTests.test_30_r6_empty_sd_state_and_rescan",
+    "test_fsx_r9.FSXR9FullTests.test_32_r7_p0_2_leftover_app_tap_does_not_shorten_splash",
+    "test_fsx_r9.FSXR9FullTests.test_43_r13_touch_dev_page_removed_from_platform",
+    "test_fsx_r9.FSXR9FullTests.test_60_launcher_displays_only_first_10_plugins",
+    "test_fsx_r9.FSXR9FullTests.test_63_u2_scan_limits_sorting_and_header_only_reads",
+    "test_fsx_r9.FSXR9FullTests.test_64_u2_page_icon_cache_is_chunked_bounded_and_evictable",
+    "test_fsx_r9.FSXR9FullTests.test_66_u2_mixed_case_sort_and_truncation_boundary",
+    "test_fsx_r9.FSXR9FullTests.test_67_data_animation_rejects_bad_crc_oversize_and_zero_frames",
+    "test_fsx_r9.FSXR9FullTests.test_70_missing_animation_keeps_radio_until_desktop",
+    "test_fsx_r9.FSXR9FullTests.test_71_u3_secondary_cache_serves_11_and_40_app_page_roundtrips",
+    "test_fsx_r9.FSXR9FullTests.test_73_u3_app_pool_handoff_invalidates_secondary_and_keeps_primary",
+    "test_fsx_r9.FSXR9FullTests.test_74_u3_secondary_refills_in_background_with_512_byte_reads",
+    "test_fsx_r9.FSXR9FullTests.test_77_u4_background_icon_refill_changes_only_its_grid_cell",
+    "test_fsx_r9.FSXR9FullTests.test_80_u5_missing_icon_defaults_and_failures_commit_locally",
+    "test_fsx_r9.FSXR9FullTests.test_82_w8_idle_prefetches_the_next_page_before_flip",
+    "test_fsx_r9.FSXR9FullTests.test_83_w8_app_return_restarts_next_page_prefetch",
+    "test_fsx_r9.FSXR9FullTests.test_84_w8_page_turn_synchronously_fills_unready_icons",
+    "test_fsx_r9.FSXR9FullTests.test_85_w8_continuous_touch_yields_to_background_prefetch",
 }
 
 RESULT_MARKER = "@@TESTOPT_CASE@@"
@@ -116,7 +139,7 @@ DEFAULT_MEM_RESERVE_GB = 4.0
 DEFAULT_MEM_RESERVE_KB = int(DEFAULT_MEM_RESERVE_GB * GIB_KB)
 SYSTEM_MEMORY_RESERVE_KB = DEFAULT_MEM_RESERVE_KB
 MIN_LAUNCH_MEM_AVAILABLE_KB = SYSTEM_MEMORY_RESERVE_KB + 2 * GIB_KB
-EXPECTED_UNITTEST_CASES = 331
+EXPECTED_UNITTEST_CASES = 351
 
 LATENCY_CRITICAL_CASES: frozenset[str] = frozenset()
 LATENCY_CRITICAL_COUNT = 11
@@ -361,11 +384,23 @@ class RssSampler:
 
 
 def _set_snapshot_test(test_id: str) -> None:
+    enabled = (test_id in SNAPSHOT_SAFE_CASES
+               and os.environ.get("FSX_NO_SNAPSHOT") != "1")
     for module_name in ("test_fsx_r9", "test_r12"):
         module = sys.modules.get(module_name)
         machine = getattr(module, "R9Machine", None) if module else None
         if machine is not None:
-            machine._ALLOW_DESKTOP_SNAPSHOT = test_id in SNAPSHOT_SAFE_CASES
+            machine._ALLOW_DESKTOP_SNAPSHOT = enabled
+
+
+def _worker_snapshot_warmup(impl_dir: Path) -> int:
+    os.chdir(impl_dir)
+    sys.path.insert(0, str(impl_dir))
+    import test_fsx_r9
+
+    captures, restores = test_fsx_r9.warm_desktop_snapshot()
+    print(f"desktop snapshot warmup: captures={captures} restores={restores}", flush=True)
+    return 0
 
 
 def _worker_case(case: str, impl_dir: Path) -> int:
@@ -466,7 +501,18 @@ def _worker_case(case: str, impl_dir: Path) -> int:
         print(f"worker exception: {exc!r}", file=sys.stderr, flush=True)
     finally:
         sampler.stop()
+    snapshot_module = sys.modules.get("test_fsx_r9")
+    machine = getattr(snapshot_module, "R9Machine", None) if snapshot_module else None
+    sfl_module = sys.modules.get("sfl_tool")
     for record in records:
+        record["desktop_snapshot_captures"] = int(
+            getattr(machine, "_DESKTOP_SNAPSHOT_CAPTURES", 0))
+        record["desktop_snapshot_restores"] = int(
+            getattr(machine, "_DESKTOP_SNAPSHOT_RESTORES", 0))
+        record["sfl_transform_cache_hits"] = int(
+            getattr(sfl_module, "_TRANSFORM_CACHE_HITS", 0))
+        record["sfl_payload_cache_hits"] = int(
+            getattr(sfl_module, "_PAYLOAD_CACHE_HITS", 0))
         print(f"{RESULT_MARKER}{json.dumps(record, sort_keys=True)}", flush=True)
     worker_data = {"case": case, "successful": all(
         row.get("status") in ("pass", "skip", "xfail") for row in records), "records": records}
@@ -776,7 +822,9 @@ def _fingerprints(impl_dir: Path, cases: list[str]) -> dict[str, str]:
         candidates = list((source_root / "out").glob("*.SFL")) if (source_root / "out").is_dir() else []
         sfl = candidates[0] if candidates else sfl
     shared_paths = [source_root / "apps", source_root / "device-logs", source_root / "out" / "SD",
-                    impl_dir / "build_r9.py", impl_dir / "test_impact.json"]
+                    impl_dir / "build_r9.py", impl_dir / "mutation_checks.py",
+                    impl_dir / "test_impact.json", impl_dir / "verify_pipeline.py",
+                    impl_dir / "v3_test_support.py", source_root / "tools" / "sfl_tool.py"]
     shared_digest = _digest_tree(shared_paths)
     runner_digest = _sha256_file(Path(__file__).resolve())
     sfl_digest = _sha256_file(sfl) if sfl.is_file() else "missing"
@@ -1067,6 +1115,110 @@ def _plan_impact(impl_dir: Path, baseline_root: Path | None, impact: dict[str, o
     }
 
 
+def _normalize_affected_files(impl_dir: Path, changed_files: list[str]) -> list[str]:
+    root = impl_dir.resolve().parent
+    normalized: set[str] = set()
+    for raw in changed_files:
+        value = os.fspath(raw)
+        if not value or "\0" in value:
+            raise ValueError("--affected paths must be non-empty file names")
+        path = Path(value)
+        if path.is_absolute():
+            try:
+                relative = path.resolve(strict=False).relative_to(root).as_posix()
+            except ValueError as exc:
+                raise ValueError(f"affected path is outside the project tree: {value}") from exc
+        else:
+            value = value.replace("\\", "/")
+            while value.startswith("./"):
+                value = value[2:]
+            parts = value.split("/")
+            if ".." in parts:
+                raise ValueError(f"affected path must stay inside the project tree: {value}")
+            relative = "/".join(part for part in parts if part not in ("", "."))
+        if not relative:
+            raise ValueError("--affected paths must name files inside the project tree")
+        normalized.add(relative)
+    return sorted(normalized)
+
+
+def _plan_affected_files(impl_dir: Path, changed_files: list[str],
+                         impact: dict[str, object], full_cases: list[str]) -> dict[str, object]:
+    normalized = _normalize_affected_files(impl_dir, changed_files)
+    tags_config = impact.get("tags", {})
+    tests = impact.get("tests", {})
+    if not isinstance(tags_config, dict) or not isinstance(tests, dict):
+        raise RuntimeError("Impact map must define tag and test mappings")
+
+    mapping_errors: list[str] = []
+    always_cases = set(impact.get("always_run_cases", []))
+    invalid_always = sorted(always_cases - set(full_cases))
+    missing_cases = sorted(set(full_cases) - set(tests) - always_cases)
+    stale_cases = sorted(set(tests) - set(full_cases))
+    if invalid_always:
+        mapping_errors.append("未知 always-run 用例：" + ", ".join(invalid_always))
+    if missing_cases:
+        mapping_errors.append("未登记测试用例：" + ", ".join(missing_cases))
+    if stale_cases:
+        mapping_errors.append("映射表残留旧用例：" + ", ".join(stale_cases))
+
+    found_tags: set[str] = set()
+    unknown_paths: list[str] = []
+    danger_reasons: list[str] = []
+    dangerous_paths = impact.get("dangerous_path_patterns", [])
+    for relative in normalized:
+        matched = False
+        for tag, config in tags_config.items():
+            paths = config.get("paths", []) if isinstance(config, dict) else []
+            if any(fnmatch.fnmatchcase(relative, pattern) for pattern in paths):
+                found_tags.add(tag)
+                matched = True
+        if not matched:
+            unknown_paths.append(relative)
+        for pattern in dangerous_paths:
+            if fnmatch.fnmatchcase(relative, pattern):
+                danger_reasons.append(f"危险路径改动：{relative}")
+                break
+
+    invalid_tags = sorted({tag for case_tags in tests.values()
+                           if isinstance(case_tags, list) for tag in case_tags
+                           if tag not in tags_config})
+    if invalid_tags:
+        mapping_errors.append("映射表含未知标签：" + ", ".join(invalid_tags))
+    affected = sorted(
+        (case for case, case_tags in tests.items()
+         if case in full_cases and isinstance(case_tags, list)
+         and set(case_tags) & found_tags),
+        key=full_cases.index,
+    )
+    hit_danger_tags = sorted(found_tags & set(impact.get("dangerous_tags", [])))
+    if hit_danger_tags:
+        danger_reasons.append("危险标签：" + ", ".join(hit_danger_tags))
+    if not normalized:
+        mapping_errors.append("没有提供可分析的改动文件")
+    if unknown_paths:
+        mapping_errors.append("未登记改动路径：" + ", ".join(unknown_paths))
+
+    fallback_full = bool(mapping_errors or danger_reasons)
+    selected = (list(full_cases) if fallback_full else
+                sorted(set(affected) | always_cases, key=full_cases.index))
+    reasons = list(mapping_errors)
+    if danger_reasons:
+        reasons.append("改动命中危险路径或标签，安全默认回退 full")
+    return {
+        "changed_files": normalized,
+        "changed_functions": {},
+        "tags": sorted(found_tags),
+        "affected_cases": affected,
+        "selected_cases": selected,
+        "fallback_full": fallback_full,
+        "reasons": reasons,
+        "dangerous": bool(danger_reasons or mapping_errors),
+        "danger_reasons": danger_reasons,
+        "mapping_errors": mapping_errors,
+    }
+
+
 def _format_plan(plan: dict[str, object]) -> None:
     print("影响分析：")
     for path in plan.get("changed_files", []):
@@ -1227,10 +1379,13 @@ def _run_suite(args: argparse.Namespace) -> int:
         print(f"WARNING expected {EXPECTED_UNITTEST_CASES} unittest methods, discovered {len(full_cases)}",
               file=sys.stderr)
     impact = _load_impact(impl_dir)
+    if args.affected and args.changed_since:
+        raise ValueError("--affected and --changed-since cannot be combined")
     baseline_root = (_quick_baseline(args.changed_since)
                      if args.suite == "quick" else
                      (Path(args.changed_since).resolve() if args.changed_since else None))
-    plan = _plan_impact(impl_dir, baseline_root, impact, full_cases)
+    plan = (_plan_affected_files(impl_dir, args.affected, impact, full_cases)
+            if args.affected else _plan_impact(impl_dir, baseline_root, impact, full_cases))
 
     if args.suite in ("full", "platform", "apps"):
         _write_tier_manifest(impl_dir, full_cases)
@@ -1245,8 +1400,13 @@ def _run_suite(args: argparse.Namespace) -> int:
     else:
         cases = list(plan["selected_cases"])
         include_audit = True
-        if args.suite == "quick":
+        if args.suite == "quick" and not args.affected:
             cases = list(dict.fromkeys([*cases, *_quick_harness_cases(full_cases)]))
+    if args.affected:
+        selected_cases = set(plan["selected_cases"])
+        cases = [case for case in cases if case in selected_cases]
+        include_audit = bool(
+            plan["fallback_full"] or "impl/audit_r9.py" in plan["changed_files"])
     scheduled = cases + (["audit_r9.py"] if include_audit else [])
     plan["suite_cases"] = cases
     plan["suite"] = args.suite
@@ -1291,6 +1451,16 @@ def _run_suite(args: argparse.Namespace) -> int:
         else:
             tasks.append(case)
     tasks.extend(case for case in scheduled if case == "audit_r9.py")
+
+    if (tasks and os.environ.get("FSX_NO_SNAPSHOT") != "1"
+            and any(case in SNAPSHOT_SAFE_CASES for case in tasks)):
+        warmup = subprocess.run(
+            _worker_command("snapshot-warmup", [
+                "--worker-snapshot-warmup", "--impl-dir", str(impl_dir),
+            ]), cwd=impl_dir,
+        )
+        if warmup.returncode != 0:
+            raise RuntimeError(f"desktop snapshot warmup failed with exit {warmup.returncode}")
 
     run_id = f"{args.suite}-{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
     if args.suite == "quick":
@@ -1543,6 +1713,8 @@ def main() -> int:
     parser.add_argument("--cache-file")
     parser.add_argument("--no-cache", action="store_true")
     parser.add_argument("--changed-since", help="directory snapshot to compare for impact analysis")
+    parser.add_argument("--affected", nargs="+", metavar="PATH",
+                        help="git-style changed project paths; unknown or dangerous paths run full")
     parser.add_argument("--plan-only", action="store_true", help="print impact analysis without running")
     parser.add_argument("--resource-plan-only", action="store_true",
                         help="print the adaptive resource plan without scheduling tests")
@@ -1550,6 +1722,7 @@ def main() -> int:
     parser.add_argument("--assume-mem-gb", type=float, help="simulate this MemTotal and available-memory ratio")
     parser.add_argument("--worker-case", help=argparse.SUPPRESS)
     parser.add_argument("--worker-audit", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--worker-snapshot-warmup", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.jobs is not None and args.jobs <= 0:
         parser.error("--jobs must be a positive integer")
@@ -1562,6 +1735,8 @@ def main() -> int:
         return _worker_case(args.worker_case, impl_dir)
     if args.worker_audit:
         return _worker_audit(impl_dir)
+    if args.worker_snapshot_warmup:
+        return _worker_snapshot_warmup(impl_dir)
     if args.suite == "status":
         if not args.status_file:
             parser.error("status requires a status JSON path")
@@ -1570,6 +1745,12 @@ def main() -> int:
         parser.error("suite must be quick, smoke, full, platform, apps or status")
     if args.suite is None:
         parser.error("suite must be quick, smoke or full")
+    if args.affected and args.changed_since:
+        parser.error("--affected and --changed-since cannot be combined")
+    scratch_root = Path(args.scratch_root).resolve()
+    os.environ.setdefault("FSX_SFL_CACHE_DIR", str(scratch_root / "sfl-cache"))
+    os.environ.setdefault("FSX_DESKTOP_SNAPSHOT_CACHE_DIR",
+                          str(scratch_root / "desktop-snapshots"))
     os.environ.setdefault("FSX_TEST_TIER", "dev" if args.suite == "quick" else "full")
     impl_dir = Path(args.impl_dir).resolve()
     full_cases = _collect_full_cases(impl_dir)

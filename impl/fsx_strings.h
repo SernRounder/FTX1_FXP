@@ -67,6 +67,15 @@ typedef enum {
     FSX_UI_IGNORED_PREFIX,
     FSX_UI_IGNORED_APP_SUFFIX,
     FSX_UI_IGNORED_APPS_SUFFIX,
+    FSX_UI_RAM_PRECHECK_RUNNING,
+    FSX_UI_RAM_PRECHECK_PASS,
+    FSX_UI_RAM_PRECHECK_FAIL,
+    FSX_UI_BRIDGE_RAM_CORRUPT,
+    FSX_UI_USB_CHANNEL,
+    FSX_UI_BRIDGE_CLOSED,
+    FSX_UI_BRIDGE_READY,
+    FSX_UI_BRIDGE_BUSY,
+    FSX_UI_BRIDGE_ERROR_CODE,
     FSX_UI_COUNT
 } fsx_ui_id_t;
 
@@ -84,7 +93,8 @@ static const char *const fsx_ui_strings[2][FSX_UI_COUNT] = {
         "已截图 ", "无有效SWAP，请用退出(重启)", "v1 应用已不再支持", "关于", "上页",
         "下页", "返回桌面", "一致", "编译与检测不一致，使用检测语言", "语言特征未知，使用英文",
         "不可用", "FXP V2 应用已不支持，请升级到 v3", "补充字库超出 12 KiB 上限", "补充字库挂载失败",
-        "已忽略 ", " 个应用", " 个应用"
+        "已忽略 ", " 个应用", " 个应用", "RAM 预检进行中", "RAM 预检通过",
+        "RAM 预检失败", "BRIDGE_RAM_CORRUPT", "USB 文件通道", "关闭", "就绪", "忙", "错误码 "
     },
     {
         "Release the POWER key", "Powering off…", "Restarting…", "Rejected ", "Unknown",
@@ -99,7 +109,8 @@ static const char *const fsx_ui_strings[2][FSX_UI_COUNT] = {
         "Captured ", "No valid SWAP; use Exit (Restart)", "v1 applications are no longer supported", "About", "Previous",
         "Next", "Back to Desktop", "OK", "Compiler and detection differ; detected language selected", "Language marker unknown; using English",
         "Unavailable", "FXP V2 is no longer supported; upgrade to v3", "Supplement font exceeds 12 KiB limit", "Supplement font mount failed",
-        "Ignored ", " app", " apps"
+        "Ignored ", " app", " apps", "RAM precheck running", "RAM precheck passed",
+        "RAM precheck failed", "BRIDGE_RAM_CORRUPT", "USB channel", "Closed", "Ready", "Busy", "Error code "
     }
 };
 

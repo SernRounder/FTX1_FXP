@@ -5,11 +5,13 @@
 #include <stdint.h>
 
 #include "fsx_tx.h"
+#include "fsu_service_core.h"
 
 #define FSX_DATA   __attribute__((used, section(".stub_data_ext")))
 #define FSX_RODATA __attribute__((used))
 #define FSX_NOINL  __attribute__((noinline))
-#define FSX_COLD   __attribute__((noinline, section(".second_code")))
+#define FSX_COLD      __attribute__((noinline, section(".second_code")))
+#define FSX_STUB_TAIL __attribute__((noinline, section(".stub_payload_tail")))
 #define CALL(type, addr) ((type)(uintptr_t)(addr))
 
 #define REG8(addr)  (*(volatile uint8_t *)(uintptr_t)(addr))
@@ -18,6 +20,11 @@
 
 #define LOAD(p)     __atomic_load_n((p), __ATOMIC_ACQUIRE)
 #define STORE(p, v) __atomic_store_n((p), (v), __ATOMIC_RELEASE)
+
+static int32_t tx_e9_send_raw(const uint8_t *pkt269);
+static void tx_bridge_set_error(uint8_t code);
+static void tx_bridge_diag_flush_internal(uint32_t force);
+static void tx_bridge_diag_path_flush_internal(void);
 
 /* Verified RZ/A1H DISPLAY V01-10 stock addresses (ZH & EN parity checked). */
 #define STOCK_PROTO_SEND        0x60414A1Cu
@@ -76,7 +83,9 @@ typedef struct {
     uint8_t  ui_tid;
     uint8_t  uart_busy_tracking;
     volatile uint8_t dimmer_wake_needed;
-    uint8_t  pad1[3];
+    volatile uint8_t bridge_active;
+    volatile uint8_t desktop_idle;
+    uint8_t  pad1;
 
     uint32_t uart_busy_since_ms;
     uint32_t last_dimmer_wake_ms;
@@ -131,9 +140,40 @@ typedef char fsx_tx_rt_align_must_be_4[(_Alignof(fsx_tx_rt_t) == 4u) ? 1 : -1];
 typedef char fsx_tx_lease_offset_must_be_172[
     (__builtin_offsetof(fsx_tx_rt_t, tx_lease_ms) == 172u) ? 1 : -1];
 
+typedef struct {
+    volatile uint32_t first_e9;
+    volatile uint32_t first_e9_seen;
+    volatile uint32_t credit_returns;
+    volatile uint32_t drop_unsafe;
+    volatile uint32_t drop_inactive;
+    volatile uint32_t drop_short;
+    volatile uint32_t drop_long;
+    volatile uint32_t drop_blen;
+    volatile uint32_t drop_checksum;
+    volatile uint32_t drop_queue_full;
+    volatile uint32_t first_drop_state;
+    uint32_t first_drop_length;
+    uint8_t first_drop_head[8];
+    uint32_t last_log_ms;
+    volatile uint32_t rx_valid;
+    volatile uint32_t e9_tx_attempt;
+    volatile uint32_t e9_tx_ok;
+    volatile uint32_t e9_tx_fail;
+    volatile uint32_t e9_tx_busy;
+    volatile uint32_t main_hb_rx;
+    volatile uint32_t main_f8_rx;
+    volatile uint32_t bridge_hb_attempt;
+    volatile uint32_t bridge_hb_ok;
+    volatile uint32_t bridge_hb_busy;
+    volatile uint32_t bridge_hb_last_ok_ms;
+    volatile uint32_t bridge_hb_ok_seen;
+    volatile uint32_t bridge_hb_max_gap_ms;
+} fsx_bridge_diag_t;
+
 volatile uint32_t fsx_rx_ring_enabled FSX_DATA = 0u;
 volatile uint32_t fsx_scope_enabled FSX_DATA = 0u;
 static fsx_tx_rt_t g_tx_rt FSX_DATA = { .magic = 0u };
+static fsx_bridge_diag_t g_bridge_diag FSX_DATA;
 static fsx_audio_dma_arena_t *const AD = (fsx_audio_dma_arena_t *)(uintptr_t)FSX_AD_BASE;
 
 static uint64_t u64_unpack(fsx_u64_w_t w)
@@ -401,6 +441,33 @@ static int cat_is_cw_tx_cmd(uint8_t c0, uint8_t c1, uint8_t c2, uint8_t c3)
     return 0;
 }
 
+static __attribute__((noinline)) int uart_tx_busy(void)
+{
+    return REG8(0x607C02BDu) != 0u || REG8(0x608AE2A1u) != 0u ||
+           REG8(0x607C02BEu) != 0u || REG32(0x607C02D4u) != 0u;
+}
+
+static void tx_bridge_hb_note_attempt(void)
+{
+    (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_attempt, 1u, __ATOMIC_RELAXED);
+    if (uart_tx_busy() || __atomic_load_n(&g_tx_rt.link_pumping, __ATOMIC_ACQUIRE) != 0u)
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy, 1u, __ATOMIC_RELAXED);
+}
+
+static void tx_bridge_hb_note_success(uint32_t now_ms)
+{
+    if (__atomic_exchange_n(&g_bridge_diag.bridge_hb_ok_seen, 1u, __ATOMIC_ACQ_REL) != 0u) {
+        const uint32_t last = __atomic_load_n(&g_bridge_diag.bridge_hb_last_ok_ms, __ATOMIC_ACQUIRE);
+        const uint32_t gap = now_ms - last;
+        uint32_t max_gap = __atomic_load_n(&g_bridge_diag.bridge_hb_max_gap_ms, __ATOMIC_RELAXED);
+        while (gap > max_gap &&
+               !__atomic_compare_exchange_n(&g_bridge_diag.bridge_hb_max_gap_ms, &max_gap, gap, 0,
+                                            __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+    }
+    __atomic_store_n(&g_bridge_diag.bridge_hb_last_ok_ms, now_ms, __ATOMIC_RELEASE);
+    (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_ok, 1u, __ATOMIC_RELAXED);
+}
+
 static void fsx_link_pump(void)
 {
     /* Guard stock proto_send with an atomic mutex so UI and worker tasks never
@@ -409,8 +476,7 @@ static void fsx_link_pump(void)
     if (__atomic_exchange_n(&g_tx_rt.link_pumping, 1u, __ATOMIC_ACQUIRE))
         return;
     for (;;) {
-        if (REG8(0x607C02BDu) != 0u || REG8(0x608AE2A1u) != 0u ||
-            REG8(0x607C02BEu) != 0u || REG32(0x607C02D4u) != 0u)
+        if (uart_tx_busy())
             break;
         uint8_t pkt[FSX_LINK_BYTES];
         int found = 0;
@@ -432,8 +498,12 @@ static void fsx_link_pump(void)
         irq_restore(cpsr);
         if (!found)
             break;
-        if (send)
+        if (send) {
             CALL(void (*)(const uint8_t *, uint32_t), STOCK_PROTO_SEND)(pkt, FSX_LINK_BYTES);
+            if (pkt[0] == FSX_LINK_COMMAND && pkt[1] == FSX_OP_BRIDGE_CTL &&
+                pkt[2] == FSX_LINK_MAGIC_B2 && pkt[3] == FSX_BRIDGE_CTL_HEARTBEAT)
+                tx_bridge_hb_note_success(tx_time_now_ms());
+        }
     }
     STORE(&g_tx_rt.link_pumping, 0u);
 }
@@ -486,8 +556,10 @@ static void send_link_pkt_raw(const uint8_t pkt[FSX_LINK_BYTES])
     const int cw_abort = (op == FSX_OP_CW_CTRL && arg3 == FSX_CW_SUB_ABORT) ||
                          (op == FSX_OP_CAT_REQ && (arg3 & FSX_CAT_SEQ_MASK) == FSX_CAT_SEQ_ABORT);
     const int tx_stop = (op == FSX_OP_TX_STOP);
-    const int is_p0 = cw_abort || tx_stop || (op == FSX_OP_MODE_CTRL && arg3 == 0u);
-    const int is_p2 = (op == FSX_OP_BEEP) || (op == FSX_OP_MODE_CTRL && arg3 == 2u);
+    const int is_p0 = cw_abort || tx_stop || (op == FSX_OP_MODE_CTRL && arg3 == 0u) ||
+                      (op == FSX_OP_BRIDGE_CTL && arg3 == FSX_BRIDGE_CTL_OFF);
+    const int is_p2 = (op == FSX_OP_BEEP) || (op == FSX_OP_MODE_CTRL && arg3 == 2u) ||
+                      (op == FSX_OP_BRIDGE_CTL && arg3 == FSX_BRIDGE_CTL_HEARTBEAT);
 
     if (!is_p0)
         fsx_link_pump();
@@ -541,7 +613,7 @@ static void send_link_pkt(uint8_t op, uint8_t b3, uint32_t w4_7, uint8_t b8)
     send_link_pkt_raw(pkt);
 }
 
-static FSX_COLD void send_link_cat6(uint8_t op, const char *p6)
+static __attribute__((noinline)) void send_link_cat6(uint8_t op, const char *p6)
 {
     uint8_t pkt[FSX_LINK_BYTES];
     pkt[0] = FSX_LINK_COMMAND;
@@ -762,7 +834,7 @@ static FSX_COLD int32_t audio_tx_end(void)
     return FSX_V3_OK;
 }
 
-static FSX_COLD void audio_tx_abort(void)
+static __attribute__((noinline)) void audio_tx_abort(void)
 {
     begin_tx_stop_drain();
 }
@@ -938,7 +1010,7 @@ static FSX_COLD int32_t scope_rx_enable(uint32_t enabled)
     return FSX_V3_OK;
 }
 
-static FSX_COLD int32_t beep_send(uint32_t type)
+static __attribute__((noinline)) int32_t beep_send(uint32_t type)
 {
     tx_init_once();
     if (!fsx_tx_link_ready())
@@ -1164,8 +1236,20 @@ void FSX_COLD fsx_tx_enter_mode(void)
     g_tx_rt.last_dimmer_wake_ms = 0u;
     g_tx_rt.link_active_mode = 1u;
     g_tx_rt.last_hb_ms = tx_time_now_ms();
+    mem_zero_b(&g_bridge_diag, (uint32_t)sizeof(g_bridge_diag));
+    g_bridge_diag.last_log_ms = g_tx_rt.last_hb_ms;
+    g_tx_rt.bridge_active = (uint8_t)((g_tx_rt.bridge_active & 0x0Eu) | 1u);
+    tx_bridge_set_error(0u);
+    if (fsx_is_ad_safe()) {
+        volatile uint32_t *bw = &AD->bridge.rx_wr;
+        for (uint32_t i = 0u; i < 4u; ++i)
+            STORE(&bw[i], 0u);
+    }
     sync_rtc_anchor(1);
     send_link_pkt(FSX_OP_MODE_CTRL, 1u, 0u, 0u);
+    send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_ON, 1u, 0u);
+    (void)fsx_tx_set_desktop_idle(1u, 0u);
+    fsx_bridge_log_event("INFO", "I_BRIDGE_ON", "v=316l credit=1");
 }
 
 void fsx_tx_leave_mode(void)
@@ -1176,10 +1260,15 @@ void fsx_tx_leave_mode(void)
     if (REG8(0x607C02BDu) != 0u && REG8(0x607C02BFu) >= 3u && REG8(0x607C02C4u) == 0u)
         (void)uart_tx_reset_if_valid();
     fsx_tx_force_stop_all();
+    tx_bridge_diag_flush_internal(1u);
+    (void)fsx_tx_set_desktop_idle(0u, 0u);
     g_tx_rt.link_active_mode = 0u;
+    g_tx_rt.bridge_active &= 0x0Eu;
     STORE(&g_tx_rt.mode_report, 0u);
     STORE(&g_tx_rt.s.cat_rpc_ready, 0u);
+    send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_OFF, 0u, 0u);
     send_link_pkt(FSX_OP_MODE_CTRL, 0u, 0u, 0u);
+    fsx_bridge_log_event("INFO", "I_BRIDGE_OFF", "desktop exit");
     /* Bounded drain of all pending P0/P1 cleanup frames (TX_STOP, CW_ABORT, SWR, MODE_CTRL(0)). */
     const uint32_t deadline = tx_time_now_ms() + 500u;
     for (;;) {
@@ -1264,8 +1353,7 @@ void fsx_tx_poll(void)
     if ((LOAD(&g_tx_rt.dimmer_wake_needed) != 0u ||
          (REG8(STOCK_SNAPSHOT_ADDR) == 0x7Bu && REG8(STOCK_SNAPSHOT_ADDR + 1u) != 0u)) &&
         (uint32_t)(now - g_tx_rt.last_dimmer_wake_ms) >= 500u &&
-        REG8(0x607C02BDu) == 0u && REG8(0x608AE2A1u) == 0u &&
-        REG8(0x607C02BEu) == 0u && REG32(0x607C02D4u) == 0u &&
+        !uart_tx_busy() &&
         REG8(0x607C07CBu) == 0u && REG8(0x607C07C9u) == 0u &&
         REG8(0x607C07D1u) == 0u) {
         if (!__atomic_exchange_n(&g_tx_rt.link_pumping, 1u, __ATOMIC_ACQUIRE)) {
@@ -1291,6 +1379,11 @@ void fsx_tx_poll(void)
     if ((int32_t)(now - g_tx_rt.last_hb_ms) >= (int32_t)FSX_HB_PERIOD_MS) {
         g_tx_rt.last_hb_ms = now;
         send_link_pkt(FSX_OP_MODE_CTRL, 2u, 0u, 0u);
+        send_link_pkt(FSX_OP_MODE_CTRL, 3u, g_tx_rt.desktop_idle, 0u);
+        if (g_tx_rt.bridge_active & 1u) {
+            tx_bridge_hb_note_attempt();
+            send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_HEARTBEAT, 0u, 0u);
+        }
     }
     fsx_link_pump();
 }
@@ -1409,15 +1502,476 @@ void fsx_radio_dma_done(void)
     irq_restore(cpsr);
 }
 
+static __attribute__((noinline)) uint8_t tx_bridge_ram_status_from_frame(uint8_t flags, uint8_t pwr_or_telem)
+{
+    if ((flags & FSX_LINK_MODE_TAG) != 0u &&
+        (flags & FSX_LINK_MODE_MASK) == FSX_LINK_MODE_PRECHECK) {
+        if (pwr_or_telem == 125u)
+            return FSX_TX_BRIDGE_RAM_RUNNING;
+        if (pwr_or_telem == 126u)
+            return FSX_TX_BRIDGE_RAM_PASS;
+        return FSX_TX_BRIDGE_RAM_FAIL;
+    }
+    /* Flags bit 0 reports SPA presence; RAM corruption uses the 127 telemetry sentinel. */
+    if (pwr_or_telem == 127u)
+        return FSX_TX_BRIDGE_RAM_CORRUPT;
+    return FSX_TX_BRIDGE_RAM_NONE;
+}
+
+static FSX_COLD uint32_t tx_update_status_telemetry(uint8_t pwr_or_telem,
+                                                     uint8_t flags,
+                                                     uint8_t tx_leds,
+                                                     uint32_t now)
+{
+    const uint8_t ram_status = tx_bridge_ram_status_from_frame(flags, pwr_or_telem);
+    uint32_t valid = 0u;
+
+    if (g_tx_rt.bridge_active & 1u)
+        g_tx_rt.bridge_active = (uint8_t)((g_tx_rt.bridge_active & 0xF1u) |
+                                          ((ram_status & 7u) << 1));
+
+    if (ram_status == FSX_TX_BRIDGE_RAM_NONE) {
+        if ((pwr_or_telem & FSX_TELEM_EXT_BIT) == 0u) {
+            if (pwr_or_telem <= 100u) {
+                g_tx_rt.s.tx_power_tenths = (uint16_t)(g_tx_rt.s.spa_present
+                                                       ? (pwr_or_telem * 10u) : pwr_or_telem);
+                valid |= FSX_TX_VALID_POWER;
+            } else if (pwr_or_telem >= FSX_TELEM_PO_BASE && pwr_or_telem <= FSX_TELEM_PO_MAX) {
+                if (tx_leds != 0u && (!g_tx_rt.po_meter_native ||
+                                      (uint32_t)(now - g_tx_rt.po_meter_ms) > TX_METER_HOLD_MS)) {
+                    const uint8_t lv = (uint8_t)(((uint32_t)(pwr_or_telem - FSX_TELEM_PO_BASE) * 255u + 12u) / 25u);
+                    if (lv != 0u || !LOAD(&g_tx_rt.s.po_meter_valid) || g_tx_rt.s.po_meter_raw == 0u ||
+                        (uint32_t)(now - g_tx_rt.po_meter_ms) > 250u) {
+                        g_tx_rt.po_meter_ms = now;
+                        g_tx_rt.po_meter_native = 0u;
+                        STORE(&g_tx_rt.s.po_meter_raw, lv);
+                        STORE(&g_tx_rt.s.po_meter_valid, 1u);
+                    }
+                }
+            }
+        } else {
+            const uint8_t ch = (pwr_or_telem >> FSX_TELEM_CH_SHIFT) & FSX_TELEM_CH_MASK;
+            const uint8_t v5 = pwr_or_telem & FSX_TELEM_VAL_MASK;
+            if (ch == FSX_TELEM_CH_ALC) {
+                g_tx_rt.s.alc_percent = (uint8_t)((v5 * 100u) / 31u);
+                valid |= FSX_TX_VALID_ALC;
+            } else if (ch == FSX_TELEM_CH_SWR) {
+                /* Calibrated FTX-1 SWR curve (matches stock meter & FXP v2.2 swr_level_to_x100). */
+                static const uint16_t swr_x100_by_v5[32] = {
+                    100u, 105u, 113u, 119u, 127u, 135u, 144u, 153u,
+                    164u, 178u, 192u, 209u, 230u, 248u, 270u, 291u,
+                    336u, 373u, 418u, 464u, 510u, 560u, 600u, 650u,
+                    700u, 750u, 799u, 839u, 889u, 939u, 999u, 999u
+                };
+                g_tx_rt.s.swr_x100 = swr_x100_by_v5[v5];
+                valid |= FSX_TX_VALID_SWR;
+            } else if (ch == FSX_TELEM_CH_CW_WPM) {
+                g_tx_rt.s.cw_wpm = (uint8_t)(v5 * 2u);
+                valid |= FSX_TX_VALID_CW_WPM;
+            } else {
+                g_tx_rt.s.vdd_deci_volts = (uint8_t)(70u + v5 * 3u);
+                valid |= FSX_TX_VALID_VDD;
+            }
+        }
+    }
+    return valid;
+}
+
+enum {
+    TX_BRIDGE_DROP_UNSAFE = 0u,
+    TX_BRIDGE_DROP_INACTIVE = 1u,
+    TX_BRIDGE_DROP_SHORT = 2u,
+    TX_BRIDGE_DROP_LONG = 3u,
+    TX_BRIDGE_DROP_BLEN = 4u,
+    TX_BRIDGE_DROP_CHECKSUM = 5u,
+    TX_BRIDGE_DROP_QUEUE_FULL = 6u,
+    TX_BRIDGE_DIAG_INTERVAL_MS = 60000u,
+};
+
+static void tx_bridge_set_error(uint8_t code)
+{
+    uint32_t cpsr = irq_save();
+    g_tx_rt.bridge_active = (uint8_t)((g_tx_rt.bridge_active & 0x0Fu) | ((code & 0x0Fu) << 4));
+    irq_restore(cpsr);
+}
+
+static void tx_bridge_note_drop(uint32_t reason)
+{
+    volatile uint32_t *counter = 0;
+    switch (reason) {
+    case TX_BRIDGE_DROP_UNSAFE: counter = &g_bridge_diag.drop_unsafe; break;
+    case TX_BRIDGE_DROP_INACTIVE: counter = &g_bridge_diag.drop_inactive; break;
+    case TX_BRIDGE_DROP_SHORT: counter = &g_bridge_diag.drop_short; break;
+    case TX_BRIDGE_DROP_LONG: counter = &g_bridge_diag.drop_long; break;
+    case TX_BRIDGE_DROP_BLEN: counter = &g_bridge_diag.drop_blen; break;
+    case TX_BRIDGE_DROP_CHECKSUM: counter = &g_bridge_diag.drop_checksum; break;
+    case TX_BRIDGE_DROP_QUEUE_FULL: counter = &g_bridge_diag.drop_queue_full; break;
+    default: return;
+    }
+    (void)__atomic_fetch_add(counter, 1u, __ATOMIC_RELAXED);
+}
+
+static void tx_bridge_note_drop_frame(uint32_t reason, const uint8_t *packet, uint32_t length)
+{
+    tx_bridge_note_drop(reason);
+    if (packet == 0)
+        return;
+
+    uint32_t expected = 0u;
+    if (__atomic_compare_exchange_n(&g_bridge_diag.first_drop_state, &expected, 1u, 0,
+                                   __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
+        g_bridge_diag.first_drop_length = length;
+        for (uint32_t i = 0u; i < sizeof(g_bridge_diag.first_drop_head); ++i)
+            g_bridge_diag.first_drop_head[i] = (i < length) ? packet[i] : 0u;
+        __atomic_store_n(&g_bridge_diag.first_drop_state, 2u, __ATOMIC_RELEASE);
+    }
+}
+
+static void tx_bridge_log_text(char *buf, uint32_t cap, uint32_t *length, const char *text)
+{
+    while (*text != '\0' && *length + 1u < cap)
+        buf[(*length)++] = *text++;
+}
+
+static void tx_bridge_log_num(char *buf, uint32_t cap, uint32_t *length, uint32_t value)
+{
+    char digits[10];
+    uint32_t count = 0u;
+    do {
+        const uint32_t q = value / 10u;
+        digits[count++] = (char)('0' + value - q * 10u);
+        value = q;
+    } while (value != 0u && count < sizeof(digits));
+    while (count != 0u && *length + 1u < cap)
+        buf[(*length)++] = digits[--count];
+}
+
+static void tx_bridge_log_hex(char *buf, uint32_t cap, uint32_t *length,
+                              uint32_t value, uint32_t digits)
+{
+    for (uint32_t i = 0u; i < digits && *length + 1u < cap; ++i) {
+        const uint32_t shift = (digits - 1u - i) * 4u;
+        const uint32_t nibble = (value >> shift) & 0x0Fu;
+        buf[(*length)++] = (char)(nibble < 10u ? '0' + nibble : 'A' + nibble - 10u);
+    }
+}
+
+static void tx_bridge_diag_flush_internal(uint32_t force)
+{
+    const uint32_t now = tx_time_now_ms();
+    if (!force && (uint32_t)(now - g_bridge_diag.last_log_ms) < TX_BRIDGE_DIAG_INTERVAL_MS)
+        return;
+    g_bridge_diag.last_log_ms = now;
+    const uint32_t first = __atomic_exchange_n(&g_bridge_diag.first_e9, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t credit = __atomic_exchange_n(&g_bridge_diag.credit_returns, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t unsafe = __atomic_exchange_n(&g_bridge_diag.drop_unsafe, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t inactive = __atomic_exchange_n(&g_bridge_diag.drop_inactive, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t short_drop = __atomic_exchange_n(&g_bridge_diag.drop_short, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t long_drop = __atomic_exchange_n(&g_bridge_diag.drop_long, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t blen_drop = __atomic_exchange_n(&g_bridge_diag.drop_blen, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t checksum = __atomic_exchange_n(&g_bridge_diag.drop_checksum, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t full = __atomic_exchange_n(&g_bridge_diag.drop_queue_full, 0u, __ATOMIC_ACQ_REL);
+    if (first == 0u && credit == 0u && unsafe == 0u && inactive == 0u &&
+        short_drop == 0u && long_drop == 0u && blen_drop == 0u && checksum == 0u && full == 0u) {
+        tx_bridge_diag_path_flush_internal();
+        return;
+    }
+
+    const int has_drop = unsafe || inactive || short_drop || long_drop || blen_drop || checksum || full;
+    char detail[160];
+    uint32_t n = 0u;
+    tx_bridge_log_text(detail, sizeof(detail), &n, "first_e9=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, first);
+    if (has_drop &&
+        __atomic_load_n(&g_bridge_diag.first_drop_state, __ATOMIC_ACQUIRE) == 2u) {
+        tx_bridge_log_text(detail, sizeof(detail), &n, " len=0x");
+        tx_bridge_log_hex(detail, sizeof(detail), &n, g_bridge_diag.first_drop_length, 8u);
+        tx_bridge_log_text(detail, sizeof(detail), &n, " head=");
+        for (uint32_t i = 0u; i < sizeof(g_bridge_diag.first_drop_head); ++i)
+            tx_bridge_log_hex(detail, sizeof(detail), &n, g_bridge_diag.first_drop_head[i], 2u);
+    }
+    tx_bridge_log_text(detail, sizeof(detail), &n, " credit=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, credit);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " drop_unsafe=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, unsafe);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " drop_inactive=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, inactive);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " drop_short=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, short_drop);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " drop_long=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, long_drop);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " drop_blen=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, blen_drop);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " drop_checksum=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, checksum);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " drop_queue=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, full);
+    detail[n] = '\0';
+    if (fsx_bridge_log_event(has_drop ? "WARN" : "INFO",
+                             has_drop ? "W_BRIDGE_DROP" : "I_BRIDGE_ACTIVITY", detail) == 0u) {
+        (void)__atomic_fetch_add(&g_bridge_diag.first_e9, first, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.credit_returns, credit, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.drop_unsafe, unsafe, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.drop_inactive, inactive, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.drop_short, short_drop, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.drop_long, long_drop, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.drop_blen, blen_drop, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.drop_checksum, checksum, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.drop_queue_full, full, __ATOMIC_RELAXED);
+    }
+    tx_bridge_diag_path_flush_internal();
+}
+
+static void tx_bridge_diag_path_flush_internal(void)
+{
+    const uint32_t rx_valid = __atomic_exchange_n(&g_bridge_diag.rx_valid, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t tx_attempt = __atomic_exchange_n(&g_bridge_diag.e9_tx_attempt, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t tx_ok = __atomic_exchange_n(&g_bridge_diag.e9_tx_ok, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t tx_fail = __atomic_exchange_n(&g_bridge_diag.e9_tx_fail, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t tx_busy = __atomic_exchange_n(&g_bridge_diag.e9_tx_busy, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t main_hb = __atomic_exchange_n(&g_bridge_diag.main_hb_rx, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t main_f8 = __atomic_exchange_n(&g_bridge_diag.main_f8_rx, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t hb_attempt = __atomic_exchange_n(&g_bridge_diag.bridge_hb_attempt, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t hb_ok = __atomic_exchange_n(&g_bridge_diag.bridge_hb_ok, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t hb_busy = __atomic_exchange_n(&g_bridge_diag.bridge_hb_busy, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t hb_max_gap = __atomic_load_n(&g_bridge_diag.bridge_hb_max_gap_ms, __ATOMIC_ACQUIRE);
+    if (rx_valid == 0u && tx_attempt == 0u && tx_ok == 0u && tx_fail == 0u &&
+        tx_busy == 0u && main_hb == 0u && main_f8 == 0u) {
+        /* HB statistics alone never open a log window: carry them to the next
+         * window that has bridge traffic so the FSX.LOG write cadence is unchanged. */
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_attempt, hb_attempt, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_ok, hb_ok, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy, hb_busy, __ATOMIC_RELAXED);
+        return;
+    }
+
+    const uint32_t fsu_rx_handled = fsx_is_ad_safe() ? LOAD(&AD->bridge.rx_rd) : 0u;
+    char detail[160];
+    uint32_t n = 0u;
+    tx_bridge_log_text(detail, sizeof(detail), &n, "rx=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, rx_valid);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " fsu=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, fsu_rx_handled);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " tx_try=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, tx_attempt);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " tx_ok=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, tx_ok);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " tx_fail=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, tx_fail);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " tx_busy=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, tx_busy);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " main_hb=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, main_hb);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " main_f8=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, main_f8);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " hb_try=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, hb_attempt);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " hb_ok=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, hb_ok);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " hb_busy=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, hb_busy);
+    tx_bridge_log_text(detail, sizeof(detail), &n, " hb_gap_max_ms=");
+    tx_bridge_log_num(detail, sizeof(detail), &n, hb_max_gap);
+    detail[n] = '\0';
+    if (fsx_bridge_log_event("INFO", "I_BRIDGE_PATH", detail) == 0u) {
+        (void)__atomic_fetch_add(&g_bridge_diag.rx_valid, rx_valid, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_attempt, tx_attempt, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_ok, tx_ok, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_fail, tx_fail, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_busy, tx_busy, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.main_hb_rx, main_hb, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.main_f8_rx, main_f8, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_attempt, hb_attempt, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_ok, hb_ok, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy, hb_busy, __ATOMIC_RELAXED);
+    }
+}
+
+static void tx_bridge_diag_flush(uint32_t idle_safe)
+{
+    if (idle_safe != 0u)
+        tx_bridge_diag_flush_internal(0u);
+    fsx_bridge_log_flush_one(tx_time_now_ms(), idle_safe);
+}
+
+static uint16_t tx_bridge_get_le16(const uint8_t *p)
+{
+    return (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+}
+
+static uint32_t tx_bridge_get_le32(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void tx_bridge_put_le16(uint8_t *p, uint16_t value)
+{
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+}
+
+static void tx_bridge_put_le32(uint8_t *p, uint32_t value)
+{
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16);
+    p[3] = (uint8_t)(value >> 24);
+}
+
+static uint32_t tx_bridge_fsu_crc32(const uint8_t *data, uint32_t length)
+{
+    uint32_t crc = 0xFFFFFFFFu;
+    for (uint32_t i = 0u; i < length; ++i) {
+        crc ^= data[i];
+        for (uint32_t bit = 0u; bit < 8u; ++bit) {
+            const uint32_t mask = 0u - (crc & 1u);
+            crc = (crc >> 1) ^ (0xEDB88320u & mask);
+        }
+    }
+    return crc ^ 0xFFFFFFFFu;
+}
+
+static void tx_bridge_busy_reply(const uint8_t *request, uint16_t request_len)
+{
+    uint8_t response[FSU_HEADER_BYTES + 4u];
+    uint8_t e9[FSX_BRIDGE_LINK_BYTES - 1u];
+    if (!request || request_len < FSU_HEADER_BYTES + 4u ||
+        request[0] != 'F' || request[1] != 'S' || request[2] != 'U' || request[3] != '1' ||
+        request[4] != 1u || (tx_bridge_get_le16(request + 6u) & (uint16_t)~1u) != 0u)
+        return;
+    const uint16_t payload_len = tx_bridge_get_le16(request + 20u);
+    if (payload_len > FSU_MAX_DATA || request_len != FSU_HEADER_BYTES + payload_len + 4u ||
+        tx_bridge_fsu_crc32(request, FSU_HEADER_BYTES + payload_len) !=
+            tx_bridge_get_le32(request + FSU_HEADER_BYTES + payload_len))
+        return;
+
+    response[0] = 'F'; response[1] = 'S'; response[2] = 'U'; response[3] = '1';
+    response[4] = 1u;
+    response[5] = FSU_NAK;
+    response[6] = 0u; response[7] = 0u;
+    tx_bridge_put_le32(response + 8u, tx_bridge_get_le32(request + 8u));
+    tx_bridge_put_le32(response + 12u, tx_bridge_get_le32(request + 12u));
+    tx_bridge_put_le32(response + 16u, 0u);
+    tx_bridge_put_le16(response + 20u, 0u);
+    tx_bridge_put_le16(response + 22u, FSU_BUSY);
+    tx_bridge_put_le32(response + FSU_HEADER_BYTES,
+                       tx_bridge_fsu_crc32(response, FSU_HEADER_BYTES));
+    volatile uint8_t *clear = e9;
+    for (uint32_t i = 0u; i < sizeof(e9); ++i)
+        clear[i] = 0u;
+    e9[0] = FSX_BRIDGE_E9_CMD;
+    tx_bridge_put_le16(e9 + 1u, (uint16_t)sizeof(response));
+    for (uint16_t i = 0u; i < (uint16_t)sizeof(response); ++i)
+        e9[3u + i] = response[i];
+    (void)tx_e9_send_raw(e9);
+}
+
+static void tx_bridge_return_credit(void)
+{
+    tx_init_once();
+    if (g_tx_rt.link_active_mode != 0u || (g_tx_rt.bridge_active & 1u) != 0u) {
+        send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_CREDIT, 1u, 0u);
+        (void)__atomic_fetch_add(&g_bridge_diag.credit_returns, 1u, __ATOMIC_RELAXED);
+    }
+}
+
+uint32_t fsx_uart_rx_e9_dispatch(uint8_t *packet, uint32_t length)
+{
+    if (!packet || !length || packet[0] != FSX_BRIDGE_E9_CMD)
+        return length;
+    if (__atomic_exchange_n(&g_bridge_diag.first_e9_seen, 1u, __ATOMIC_ACQ_REL) == 0u)
+        (void)__atomic_fetch_add(&g_bridge_diag.first_e9, 1u, __ATOMIC_RELAXED);
+    if (length < FSX_BRIDGE_LINK_BYTES) {
+        tx_bridge_set_error(FSU_BAD_FRAME);
+        tx_bridge_note_drop_frame(TX_BRIDGE_DROP_SHORT, packet, length);
+        tx_bridge_return_credit();
+        return 0u;
+    }
+    if (length != FSX_BRIDGE_LINK_BYTES) {
+        tx_bridge_set_error(FSU_BAD_FRAME);
+        tx_bridge_note_drop_frame(TX_BRIDGE_DROP_LONG, packet, length);
+        tx_bridge_return_credit();
+        return length;
+    }
+
+    const uint16_t blen = (uint16_t)packet[1] | ((uint16_t)packet[2] << 8);
+    uint8_t checksum = 0u;
+    for (uint32_t i = 0u; i < FSX_BRIDGE_LINK_BYTES - 1u; ++i)
+        checksum = (uint8_t)(checksum + packet[i]);
+    if (blen > FSX_BRIDGE_RAW_MAX) {
+        tx_bridge_set_error(FSU_BAD_FRAME);
+        tx_bridge_note_drop_frame(TX_BRIDGE_DROP_BLEN, packet, length);
+        tx_bridge_return_credit();
+        return length;
+    }
+    if (checksum != packet[FSX_BRIDGE_LINK_BYTES - 1u]) {
+        tx_bridge_set_error(FSU_BAD_CRC);
+        tx_bridge_note_drop_frame(TX_BRIDGE_DROP_CHECKSUM, packet, length);
+        tx_bridge_return_credit();
+        return length;
+    }
+
+    (void)__atomic_fetch_add(&g_bridge_diag.rx_valid, 1u, __ATOMIC_RELAXED);
+    (void)fsx_on_uart_packet(packet, length);
+    return length;
+}
+
 int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
 {
     if (!packet || !length)
         return 0;
     tx_init_once();
+    if (packet[0] == FSX_LINK_COMMAND && length == FSX_LINK_BYTES &&
+        packet[2] == FSX_LINK_MAGIC_B2)
+        (void)__atomic_fetch_add(&g_bridge_diag.main_f8_rx, 1u, __ATOMIC_RELAXED);
+
+    /* Consume 0xE9 bridge data frames before stock dispatch. */
+    if (packet[0] == FSX_BRIDGE_E9_CMD && length == FSX_BRIDGE_LINK_BYTES) {
+        const uint16_t blen = (uint16_t)packet[1] | ((uint16_t)packet[2] << 8);
+        const uint32_t safe = fsx_is_ad_safe();
+        const uint32_t active = g_tx_rt.bridge_active & 1u;
+        uint32_t queued = 0u;
+        uint32_t queue_full = 0u;
+        if (safe && active && blen <= FSX_BRIDGE_RAW_MAX) {
+            const uint32_t wr = LOAD(&AD->bridge.rx_wr);
+            if ((uint32_t)(wr - LOAD(&AD->bridge.rx_rd)) < 2u) {
+                fsx_bridge_slot_t *slot = &AD->bridge.rx_slots[wr & 1u];
+                slot->len = blen;
+                mem_copy_b(slot->data, packet + 3u, blen);
+                STORE(&AD->bridge.rx_wr, wr + 1u);
+                queued = 1u;
+            } else {
+                queue_full = 1u;
+            }
+        }
+        if (queued) {
+            tx_bridge_set_error(0u);
+        } else {
+            if (!safe) {
+                tx_bridge_set_error(FSX_BRIDGE_ERR_RAM_CORRUPT);
+                tx_bridge_note_drop_frame(TX_BRIDGE_DROP_UNSAFE, packet, length);
+            } else if (!active) {
+                tx_bridge_set_error(FSX_BRIDGE_ERR_CLOSED);
+                tx_bridge_note_drop_frame(TX_BRIDGE_DROP_INACTIVE, packet, length);
+            } else if (blen > FSX_BRIDGE_RAW_MAX) {
+                tx_bridge_set_error(FSX_BRIDGE_ERR_TOO_LARGE);
+                tx_bridge_note_drop_frame(TX_BRIDGE_DROP_BLEN, packet, length);
+            } else if (queue_full) {
+                tx_bridge_set_error(FSU_BUSY);
+                tx_bridge_note_drop_frame(TX_BRIDGE_DROP_QUEUE_FULL, packet, length);
+            }
+            tx_bridge_return_credit();
+            if (queue_full)
+                tx_bridge_busy_reply(packet + 3u, blen);
+        }
+        return 1;
+    }
 
     /* Consume magic-tagged 0x43 CAT RPC response frames before stock dispatch. */
     if (packet[0] == FSX_CAT_RESP_CMD && length == FSX_CAT_RESP_BYTES &&
         packet[1] == FSX_CAT_RESP_MAGIC0 && packet[2] == FSX_CAT_RESP_MAGIC1) {
+        (void)__atomic_fetch_add(&g_bridge_diag.main_f8_rx, 1u, __ATOMIC_RELAXED);
         const uint8_t seq = (uint8_t)(packet[3] & FSX_CAT_SEQ_MASK);
         const uint8_t rflags = packet[4];
         const uint8_t n = (uint8_t)(rflags & FSX_CAT_RLEN_MASK);
@@ -1450,6 +2004,8 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
 
     if (!fxp_status_frame(packet[0], length))
         return 0;
+    if (packet[0] == 0x20u && length == 0x13Cu)
+        (void)__atomic_fetch_add(&g_bridge_diag.main_hb_rx, 1u, __ATOMIC_RELAXED);
 
     /* Publish all telemetry validity bits together after the status packet is
      * decoded. This keeps the shared mask atomic while avoiding one exclusive
@@ -1517,53 +2073,10 @@ int fsx_on_uart_packet(uint8_t *packet, uint32_t length)
     }
     const uint8_t pwr_or_telem = packet[FSX_LINK_POWER_OFFSET];
     const uint8_t flags = packet[FSX_LINK_MODE_FLAGS_OFFSET];
-
     g_tx_rt.s.spa_present = (flags & FSX_LINK_SPA) ? 1u : 0u;
     telemetry_valid_add |= FSX_TX_VALID_SPA;
-    if ((pwr_or_telem & FSX_TELEM_EXT_BIT) == 0u) {
-        if (pwr_or_telem <= 100u) {
-            g_tx_rt.s.tx_power_tenths = (uint16_t)(g_tx_rt.s.spa_present
-                                                   ? (pwr_or_telem * 10u) : pwr_or_telem);
-            telemetry_valid_add |= FSX_TX_VALID_POWER;
-        } else if (pwr_or_telem >= FSX_TELEM_PO_BASE && pwr_or_telem <= FSX_TELEM_PO_MAX) {
-            if (tx_leds != 0u && (!g_tx_rt.po_meter_native ||
-                                  (uint32_t)(now - g_tx_rt.po_meter_ms) > TX_METER_HOLD_MS)) {
-                const uint8_t lv = (uint8_t)(((uint32_t)(pwr_or_telem - FSX_TELEM_PO_BASE) * 255u + 12u) / 25u);
-                if (lv != 0u || !LOAD(&g_tx_rt.s.po_meter_valid) || g_tx_rt.s.po_meter_raw == 0u ||
-                    (uint32_t)(now - g_tx_rt.po_meter_ms) > 250u) {
-                    g_tx_rt.po_meter_ms = now;
-                    g_tx_rt.po_meter_native = 0u;
-                    STORE(&g_tx_rt.s.po_meter_raw, lv);
-                    STORE(&g_tx_rt.s.po_meter_valid, 1u);
-                }
-            }
-        }
-    } else {
-        uint8_t ch = (pwr_or_telem >> FSX_TELEM_CH_SHIFT) & FSX_TELEM_CH_MASK;
-        uint8_t v5 = pwr_or_telem & FSX_TELEM_VAL_MASK;
-        if (ch == FSX_TELEM_CH_ALC) {
-            g_tx_rt.s.alc_percent = (uint8_t)((v5 * 100u) / 31u);
-            telemetry_valid_add |= FSX_TX_VALID_ALC;
-        } else if (ch == FSX_TELEM_CH_SWR) {
-            /* Calibrated FTX-1 SWR curve (matches stock meter & FXP v2.2 swr_level_to_x100). */
-            static const uint16_t swr_x100_by_v5[32] = {
-                100u, 105u, 113u, 119u, 127u, 135u, 144u, 153u,
-                164u, 178u, 192u, 209u, 230u, 248u, 270u, 291u,
-                336u, 373u, 418u, 464u, 510u, 560u, 600u, 650u,
-                700u, 750u, 799u, 839u, 889u, 939u, 999u, 999u
-            };
-            g_tx_rt.s.swr_x100 = swr_x100_by_v5[v5];
-            telemetry_valid_add |= FSX_TX_VALID_SWR;
-        }
-        else if (ch == FSX_TELEM_CH_CW_WPM) {
-            g_tx_rt.s.cw_wpm = (uint8_t)(v5 * 2u);
-            telemetry_valid_add |= FSX_TX_VALID_CW_WPM;
-        }
-        else {
-            g_tx_rt.s.vdd_deci_volts = (uint8_t)(70u + v5 * 3u);
-            telemetry_valid_add |= FSX_TX_VALID_VDD;
-        }
-    }
+    if (g_tx_rt.link_active_mode != 0u)
+        telemetry_valid_add |= tx_update_status_telemetry(pwr_or_telem, flags, tx_leds, now);
 
     if (flags & FSX_LINK_MODE_TAG) {
         /* Record MAIN mode echo only; never trigger FSX enter/exit from status flags. */
@@ -1594,6 +2107,28 @@ static uint32_t tx_telemetry_valid_mask(void)
     return __atomic_load_n(&g_tx_rt.telemetry_valid_mask, __ATOMIC_ACQUIRE);
 }
 
+static int32_t tx_e9_send_raw(const uint8_t *pkt269)
+{
+    (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_attempt, 1u, __ATOMIC_RELAXED);
+    if ((g_tx_rt.bridge_active & 1u) == 0u) {
+        (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_fail, 1u, __ATOMIC_RELAXED);
+        return -1;
+    }
+    fsx_link_pump();
+    if (uart_tx_busy()) {
+        (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_busy, 1u, __ATOMIC_RELAXED);
+        return -1;
+    }
+    if (__atomic_exchange_n(&g_tx_rt.link_pumping, 1u, __ATOMIC_ACQUIRE)) {
+        (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_busy, 1u, __ATOMIC_RELAXED);
+        return -1;
+    }
+    CALL(void (*)(const uint8_t *, uint32_t), STOCK_PROTO_SEND)(pkt269, FSX_BRIDGE_LINK_BYTES - 1u);
+    STORE(&g_tx_rt.link_pumping, 0u);
+    (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_ok, 1u, __ATOMIC_RELAXED);
+    return 0;
+}
+
 const fsx_tx_host_ops_t g_fsx_tx_host_ops FSX_RODATA = {
     .struct_size          = (uint32_t)sizeof(fsx_tx_host_ops_t),
     .version              = FSX_V3_TX_API_VERSION,
@@ -1621,4 +2156,34 @@ const fsx_tx_host_ops_t g_fsx_tx_host_ops FSX_RODATA = {
     .cat_rpc              = cat_rpc,
     .beep_send            = beep_send,
     .telemetry_valid_mask = tx_telemetry_valid_mask,
+    .bridge_arena         = &AD->bridge,
+    .bridge_active_ptr    = &g_tx_rt.bridge_active,
+    .e9_send_raw          = tx_e9_send_raw,
+    .bridge_diag_flush    = tx_bridge_diag_flush,
+    .bridge_log_event     = fsx_bridge_log_event,
+    .desktop_idle_set     = fsx_tx_set_desktop_idle,
 };
+
+int32_t FSX_STUB_TAIL fsx_tx_set_desktop_idle(uint32_t idle, uint32_t wait_until_sent)
+{
+    const uint8_t desired = idle != 0u ? 1u : 0u;
+    g_tx_rt.desktop_idle = desired;
+    send_link_pkt(FSX_OP_MODE_CTRL, 3u, desired, 0u);
+    if (wait_until_sent == 0u)
+        return 1;
+
+    const uint32_t deadline = tx_time_now_ms() + 500u;
+    for (;;) {
+        fsx_link_pump();
+        uint32_t cpsr = irq_save();
+        const int drained = (g_tx_rt.link_p0_rd == g_tx_rt.link_p0_wr &&
+                             g_tx_rt.link_p1_rd == g_tx_rt.link_p1_wr &&
+                             g_tx_rt.link_p2_rd == g_tx_rt.link_p2_wr);
+        irq_restore(cpsr);
+        if (drained && !uart_tx_busy())
+            return 1;
+        if ((int32_t)(tx_time_now_ms() - deadline) >= 0)
+            return 0;
+        CALL(int32_t (*)(int32_t), STOCK_DLY_TSK)(1);
+    }
+}
