@@ -1,0 +1,49 @@
+name: 问题反馈 / Bug report
+description: 固件、平台或 App 工作不正常 / Something in the firmware, platform, or an app does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        上传前请检查日志和截图里有没有呼号、DMR ID 等个人信息。
+        Check logs and screenshots for personal data such as callsigns or DMR IDs before uploading.
+  - type: input
+    id: version
+    attributes:
+      label: 固件版本 / Firmware version
+      description: 见“关于”页 / Shown on the About page
+      placeholder: v3.1.10
+    validations:
+      required: true
+  - type: dropdown
+    id: language
+    attributes:
+      label: 语言包 / Language package
+      options: [中文 zh, English en]
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 出现在哪里 / Where it happens
+      options:
+        - 电台功能 / Radio features
+        - 平台桌面 / Platform desktop
+        - App
+        - USB 或网页安装 / USB or web installation
+        - 刷写与安装 / Flashing and setup
+        - 其他 / Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 操作步骤和现象 / Steps and what happened
+      description: 做了什么、预期怎样、实际怎样 / What you did, what you expected, what you got
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: 日志和照片 / Log and photos
+      description: SD 卡上的 FTX-1/APP/FSX.LOG，可直接拖进来 / FTX-1/APP/FSX.LOG from the SD card; drag it here

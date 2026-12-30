@@ -2,17 +2,17 @@
 
 This document centralizes the toolchain, input assets, test dumps, and ROM bindings required for reproducible builds and regression tests. A separate `DEPENDENCIES_en.md` is used instead of expanding `ARCHITECTURE_en.md` because tool versions, hashes, environment variables, and patch bindings form the build / test input contract, not the runtime memory architecture.
 
-This document targets DISPLAY V0110 and MAIN V0113 for v3.1.5c. Toolchain paths use environment variables or directory placeholders, not machine-specific absolute paths. See `README_en.md:3-5,28-55` and `docs/TESTING_en.md:21-38,70-75` for the current platform version, build, and test entry points.
+This document targets DISPLAY V0110 and MAIN V0113 for v3.1.5c. Toolchain paths use environment variables or directory placeholders, not machine-specific absolute paths. See `docs/BUILD_en.md` and `docs/TESTING_en.md:21-38,70-75` for the current platform version, build, and test entry points.
 
 ## Toolchain
 
 | Dependency | Version / flags | Use and constraints | Evidence |
 |---|---|---|---|
-| Zig | `0.14.1` | DISPLAY / MAIN build entry points accept environment variables such as `FXP_ZIG`. Keep the version aligned with the release lock for the build | `README_en.md:28-30`; `impl/build_r9.py:122-135` |
-| GNU RX | `gcc-rx-elf 13.2.0` | MAIN audit and RX target tools; specify the toolchain `bin` directory through `FXP_RX_TOOLCHAIN` | `README_en.md:30`; `docs/TESTING_en.md:72-75` |
+| Zig | `0.14.1` | DISPLAY / MAIN build entry points accept environment variables such as `FXP_ZIG`. Keep the version aligned with the release lock for the build | `docs/BUILD_en.md`; `impl/build_r9.py:122-135` |
+| GNU RX | `gcc-rx-elf 13.2.0` | MAIN audit and RX target tools; specify the toolchain `bin` directory through `FXP_RX_TOOLCHAIN` | `docs/BUILD_en.md`; `docs/TESTING_en.md:72-75` |
 | Clang / LLD | Version is supplied by the calling environment; the snapshot does not lock it | Select `-mthumb` or `-marm` by target unit. Floating-point configurations include `-mfloat-abi=soft`, `softfp`, and `-mfpu=vfpv3-d16` | Do not treat a maintainer workstation compiler version as a project lock | Flags: `impl/build_r9.py:425-446,545-569`; SDK requirements: `sdk/README_en.md:18-29` |
 | Python test environment | Python 3; test dependencies are listed in the testing guide | Use a dedicated Python venv. Package versions are managed by the calling environment, not locked by this snapshot. Before dump analysis, set `ulimit -v 16000000`; workers use the same default limit | `docs/TESTING_en.md:49,70-75` |
-| FXP build environment | Python 3 and repository-listed build dependencies | Provide tool locations through `FXP_ZIG` / `FXP_RX_TOOLCHAIN`; do not hard-code a machine path | Exact interpreter and package versions are maintainer workstation records, not public version locks. See `README_en.md:30` and `docs/TESTING_en.md:70-75` |
+| FXP build environment | Python 3 and repository-listed build dependencies | Provide tool locations through `FXP_ZIG` / `FXP_RX_TOOLCHAIN`; do not hard-code a machine path | Exact interpreter and package versions are maintainer workstation records, not public version locks. See `docs/BUILD_en.md` and `docs/TESTING_en.md:70-75` |
 | General analysis venv | Packages include `unicorn`, `capstone`, `keystone-engine`, and `fontTools` | Track separately from the FXP-specific environment; this snapshot does not lock local package versions | Package names: `docs/TESTING_en.md:70-75`; exact versions are supplied by the calling environment |
 
 Portable path example using placeholders only, not new project options:
@@ -34,9 +34,9 @@ When Python dependencies need separation, `build_release.py` accepts distinct in
 | Official MAIN SFL | V0113 paired build input | `de02ce415b37ca6621ed0bac2f8e7bd63d45f3022a62868598950502ed033f5c` | Recorded in the maintainer's local official-input inventory; the raw input is not distributed publicly |
 | Chinese derived DISPLAY baseline | V0110 | `f7edc06917483fcfefcf9519bd6f20863338600d21530e69a9d2fe27d794e9ac` | `impl/build_r9.py:48-58`; not the original official SFL |
 | SQ9PD English DISPLAY baseline | V35-derived baseline | `82bee0eb41937819ec03be5a7528c595365850dad9cdf0582c9df7473849be7c` | `impl/build_r9.py:48-58`; used as the English baseline, not a substitute for official MAIN / DISPLAY |
-| `NotoSans-Regular.ttf` | Noto Sans | `89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d` | `README_en.md:32-40`; use the file from the locked Ubuntu package |
-| `NotoSansCJK-Regular.ttc` | Noto Sans CJK `2.004` | `b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a` | `README_en.md:32-40` |
-| `DejaVuSans.ttf` | DejaVu Sans | `b4c632e3cdf9acc7f28758fb5a323c8524d7fc6660d46904d9b6cbe2809c419c` | `README_en.md:32-40` |
+| `NotoSans-Regular.ttf` | Noto Sans | `89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d` | `docs/BUILD_en.md`; use the file from the locked Ubuntu package |
+| `NotoSansCJK-Regular.ttc` | Noto Sans CJK `2.004` | `b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a` | `docs/BUILD_en.md` |
+| `DejaVuSans.ttf` | DejaVu Sans | `b4c632e3cdf9acc7f28758fb5a323c8524d7fc6660d46904d9b6cbe2809c419c` | `docs/BUILD_en.md` |
 | SQ9PD font fixture `sq9pd-v35-font.SFL` | English-baseline font input | `d77fd9bdae140bee25096a5c867f8e46086c24320ce80fff6eb991314fe82bdc` | `release-inputs/SHA256SUMS.json:7,22-28` |
 
 Original official SFL files and font sources are not distributed with the release-root snapshot. Their locked hashes identify the expected inputs; without those original files, this task cannot independently recompute them. See `release-inputs/README.md:2-4` for the public-input boundary.

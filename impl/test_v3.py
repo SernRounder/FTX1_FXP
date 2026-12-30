@@ -222,29 +222,36 @@ class AboutPageTests(unittest.TestCase):
         about_dir = ROOT / "apps" / "about"
         zh_pages = (about_dir / "about_zh.txt").read_text(encoding="utf-8").split("---PAGE---")
         en_pages = (about_dir / "about_en.txt").read_text(encoding="utf-8").split("---PAGE---")
-        self.assertEqual(len(zh_pages), 2)
-        self.assertEqual(len(en_pages), 2)
+        self.assertEqual(len(zh_pages), 3)
+        self.assertEqual(len(en_pages), 3)
+        zh = [page.strip().splitlines() for page in zh_pages]
+        en = [page.strip().splitlines() for page in en_pages]
+        self.assertEqual(zh[0][:5], ["FSX v3", "平台版本：", "构建日期：", "SFL 短哈希：", "语言："])
+        self.assertEqual(en[0][:5], ["FSX v3", "Platform version:", "Build date:",
+                                     "SFL short hash:", "Language:"])
+        # 28 px text: at most 9 lines fit, and a line holds 26 full-width characters.
+        for page in zh + en:
+            self.assertLessEqual(len(page), 9)
+            for line in page:
+                cells = sum(2 if ord(ch) > 0x2000 else 1 for ch in line)
+                self.assertLessEqual(cells, 52, line)
 
-        zh_first = zh_pages[0].strip().splitlines()
-        en_first = en_pages[0].strip().splitlines()
-        self.assertEqual(zh_first[:5], ["FSX v3", "平台版本：", "构建日期：", "SFL 短哈希：", "语言："])
-        self.assertEqual(en_first[:5], ["FSX v3", "Platform version:", "Build date:",
-                                        "SFL short hash:", "Language:"])
-        self.assertEqual(sum("By " in line for line in zh_first[6:]), 4)
-        self.assertEqual(sum("By " in line for line in en_first[6:]), 4)
-        for author in ("BI7KGD", "BD8DIN", "BD7PPA", "SQ9PD"):
-            self.assertTrue(any(author in line for line in zh_first), author)
-            self.assertTrue(any(author in line for line in en_first), author)
-
-        zh_status = zh_pages[1].strip().splitlines()
-        en_status = en_pages[1].strip().splitlines()
-        for author in ("SQ9PD", "BI7KGD", "BD7PPA", "BD8DIN"):
-            self.assertTrue(any(author in line for line in zh_status), author)
-            self.assertTrue(any(author in line for line in en_status), author)
-        self.assertEqual(zh_status[9], "已修复的问题")
-        self.assertEqual(en_status[9], "Fixed issues")
-        self.assertEqual(len(zh_status[10:]), 4)
-        self.assertEqual(len(en_status[10:]), 4)
+        authors = ("SQ9PD", "BI7KGD", "BD7PPA", "BD8DIN")
+        # The platform is joint work by two authors; the others contributed separate features.
+        for lines, prefix in ((zh[0], "FSX 平台 By"), (en[0], "FSX platform By")):
+            platform = [line for line in lines if line.startswith(prefix)]
+            self.assertEqual(len(platform), 1, prefix)
+            self.assertEqual({a for a in authors if a in platform[0]}, {"BI7KGD", "BD8DIN"}, prefix)
+        for lines in (zh[1], en[1]):
+            self.assertTrue(all(" By " in line for line in lines[1:]), lines)
+            self.assertEqual({a for a in authors if any(line.endswith(a) for line in lines)},
+                             set(authors))
+            owner = {key: next(line for line in lines if key in line).rsplit(" ", 1)[-1]
+                     for key in ("ATAS", "CW", "SWR SCAN", "98-99 MHz")}
+            self.assertEqual(owner, {"ATAS": "BI7KGD", "CW": "BD8DIN",
+                                     "SWR SCAN": "SQ9PD", "98-99 MHz": "BD7PPA"})
+        self.assertEqual(zh[2][0], "状态与修复")
+        self.assertEqual(en[2][0], "Status and fixes")
 
         shell = (ROOT / "impl" / "fsx_shell.c").read_text(encoding="utf-8")
         draw_start = shell.index("void draw_about_screen(uint32_t page)\n{")

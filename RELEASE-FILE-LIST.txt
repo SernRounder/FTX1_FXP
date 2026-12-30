@@ -1,4 +1,8 @@
 FSX v3 release package files (paths relative to this directory):
+.github/ISSUE_TEMPLATE/bug_report.yml
+.github/ISSUE_TEMPLATE/config.yml
+.github/ISSUE_TEMPLATE/feature_request.yml
+.github/PULL_REQUEST_TEMPLATE.md
 .gitignore
 COMPOSITION.md
 COMPOSITION_en.md
@@ -98,6 +102,8 @@ docs/APP-DEVELOPMENT_en.md
 docs/ARCHITECTURE.md
 docs/ARCHITECTURE_en.md
 docs/BD8DIN-TODO.md
+docs/BUILD.md
+docs/BUILD_en.md
 docs/CONTRACT-V3.md
 docs/CONTRACT-V3_en.md
 docs/DATA-SOURCES.md
@@ -119,6 +125,18 @@ docs/TESTING.md
 docs/TESTING_en.md
 docs/TX-API.md
 docs/TX-API_en.md
+docs/images/app-audiocap-en.png
+docs/images/app-audiocap-zh.png
+docs/images/app-cube3d-en.png
+docs/images/app-cube3d-zh.png
+docs/images/app-cw-en.png
+docs/images/app-cw-zh.png
+docs/images/app-freqhud-en.png
+docs/images/app-freqhud-zh.png
+docs/images/desktop-en.png
+docs/images/desktop-zh.png
+docs/images/web-apps-en.png
+docs/images/web-apps-zh.png
 impl/EXPECTED_FAILURES.md
 impl/TESTING.md
 impl/TEST_TIERS.md

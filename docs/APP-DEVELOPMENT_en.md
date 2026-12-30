@@ -2,7 +2,7 @@
 
 ## Target and evidence levels
 
-This guide targets FSX v3.1.6c, platform version `0x00030106`, with app and module ABI `0x0301`. SDK headers and implementation describe source-level limits. Treat rates, latency, and radio behavior as measured device results only when explicitly marked HIL-tested. Evidence: `RELEASE-NOTES_en.md:2-4`; `docs/API-V3_en.md:6-8`; `docs/CONTRACT-V3_en.md:4-7`.
+This guide targets FSX v3.1.10, platform version `0x0003010A`, with app and module ABI `0x0301`. SDK headers and implementation describe source-level limits. Treat rates, latency, and radio behavior as measured device results only when explicitly marked HIL-tested. Evidence: `RELEASE-NOTES_en.md:2-4`; `docs/API-V3_en.md:6-8`; `docs/CONTRACT-V3_en.md:4-7`.
 
 ## Quick start
 
@@ -30,7 +30,7 @@ Language bitmap bit 0 denotes Chinese and bit 1 denotes English; the current for
 
 ### Install to SD card
 
-Place an app in `I:\FTX-1\APP\`. The runtime module is `I:\FTX-1\APP\UI\FSX.ftx1sys` and must match the accompanying firmware. For a complete platform install or upgrade, copy the entire `FTX-1` directory from one language package to the SD-card root, then update MAIN and DISPLAY with files from that same package. Do not mix languages or versions. Evidence: `docs/API-V3_en.md:57-61`; `docs/MIGRATE-FXP-V2-TO-V3_en.md:170`; `README_en.md:17-20`.
+Place an app in `I:\FTX-1\APP\`. The runtime module is `I:\FTX-1\APP\UI\FSX.ftx1sys` and must match the accompanying firmware. For a complete platform install or upgrade, copy the entire `FTX-1` directory from one language package to the SD-card root, then update MAIN and DISPLAY with files from that same package. Do not mix languages or versions. Evidence: `docs/API-V3_en.md:57-61`; `docs/MIGRATE-FXP-V2-TO-V3_en.md:170`; `README_en.md`.
 
 ## Lifecycle and scheduling
 

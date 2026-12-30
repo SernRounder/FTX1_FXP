@@ -36,7 +36,7 @@ class Batch1RegressionTests(unittest.TestCase):
         self._run("verify_05_reproducible_build.py")
 
     def test_contract_V1_platform_version_is_v319(self) -> None:
-        """contract_V1: require v3.1.9 and gate-aware SCI1 E9 RX in release metadata."""
+        """contract_V1: require v3.1.10 and gate-aware SCI1 E9 RX in release metadata."""
         self._run("verify_06_version_v20.py")
         self._run("verify_07_main_sci1_e9_rx.py")
 

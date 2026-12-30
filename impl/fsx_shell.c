@@ -21,9 +21,13 @@
 #define ICON_BACKGROUND_DIRECT_DELAY_LOOPS 8u
 #define ICON_INDEX_INVALID 0xFFFFFFFFu
 #define ICON_PREFETCH_FULL_REDRAW 0xFFFFFFFFu
-#define ICON_SLOT_DIRTY_TOP_PAD 8u
-#define ICON_SLOT_DIRTY_HEIGHT 82u
-#define DESKTOP_TOP_STRIP_HEIGHT 78u
+#define ICON_DRAW_SIZE 128
+#define ICON_SELECTED_SIZE 112
+#define ICON_LABEL_WIDTH 154u
+#define ICON_SLOT_DIRTY_TOP_PAD 4u
+#define ICON_SLOT_DIRTY_HEIGHT 140u
+#define DESKTOP_TOP_STRIP_HEIGHT 64u
+#define DESKTOP_ROW_HEIGHT 188u
 #define KEY_SUB_DIAL 0x0320u
 #define ICON_SECONDARY_CACHE_ADDR FB1_ADDR
 #define ICON_SECONDARY_ICON_BYTES 12288u
@@ -251,7 +255,7 @@ static int sync_main_ram_status(void)
 {
     if (!g_shost || !g_shost->tx_ops || !g_shost->tx_ops->bridge_active_ptr)
         return 0;
-    int changed = 0;
+    int changed = 0; /* 1: full desktop redraw, 2: title bar only */
     fsx_ui_id_t id;
     uint32_t have_ram_message = 1u;
     switch ((*g_shost->tx_ops->bridge_active_ptr >> 1) & 7u) {
@@ -275,12 +279,13 @@ static int sync_main_ram_status(void)
     const uint32_t bridge_status = bridge_ui_status();
     if (bridge_status != g_last_bridge_status_sig) {
         g_last_bridge_status_sig = bridge_status;
-        changed = 1;
+        if (changed == 0)
+            changed = 2;
     }
     return changed;
 }
 
-static void render_bridge_status(uint32_t target)
+static void render_bridge_status(uint32_t target, int32_t x)
 {
     char *line = (char *)g_shost->fsx->line;
     uint32_t n = 0u;
@@ -288,7 +293,6 @@ static void render_bridge_status(uint32_t target)
     uint16_t color = COLOR_CYAN;
     line[0] = '\0';
     append_text(line, &n, ui_text(FSX_UI_USB_CHANNEL));
-    append_text(line, &n, ": ");
     if (status == BRIDGE_UI_CLOSED) {
         append_text(line, &n, ui_text(FSX_UI_BRIDGE_CLOSED));
         color = COLOR_MUTED;
@@ -303,7 +307,7 @@ static void render_bridge_status(uint32_t target)
         append_dec(line, &n, status & 0xFFu);
         color = COLOR_ORANGE;
     }
-    sh_draw_text_aa(target, 96, 30, line, color, FXF_SIZE_SMALL);
+    sh_draw_text_aa(target, x, 10, line, color, SH_TEXT_UI);
     g_last_bridge_status_sig = status;
 }
 
@@ -575,15 +579,20 @@ static void sh_draw_utf8(uint32_t frame, uint32_t x, uint32_t y,
     sh_draw_utf8_scale(frame, (int32_t)x, (int32_t)y, text, color, 1u);
 }
 
+/* LARGE and the shell UI size are integer enlargements of the 14 px font. */
+static uint32_t sh_text_scale(uint32_t size_id)
+{
+    return (size_id == FXF_SIZE_LARGE) ? 3u : (size_id == SH_TEXT_UI) ? 2u : 1u;
+}
+
 static uint32_t sh_measure_text_aa(const char *utf8, uint32_t size_id)
 {
     if (!utf8) return 0u;
     fsx_v3_font_service_t *fs = g_shost ? *g_shost->font_service_ptr : 0;
     if (fs && fs->measure_text)
-        return size_id == FXF_SIZE_LARGE
-            ? fs->measure_text(utf8, FXF_SIZE_SMALL, 3u)
-            : fs->measure_text(utf8, size_id, 1u);
-    uint32_t scale = (size_id == FXF_SIZE_LARGE) ? 3u : 1u;
+        return fs->measure_text(utf8, sh_text_scale(size_id) > 1u ? FXF_SIZE_SMALL : size_id,
+                                sh_text_scale(size_id));
+    uint32_t scale = sh_text_scale(size_id);
     uint32_t width = 0u;
     const uint8_t *p = (const uint8_t *)utf8;
     while (*p != 0u) {
@@ -606,12 +615,12 @@ static void sh_draw_text_aa(uint32_t fb, int32_t x, int32_t y,
     fsx_v3_font_service_t *fs = g_shost ? *g_shost->font_service_ptr : 0;
     if (fs && fs->draw_text) {
         fs->draw_text(fb, x, y, utf8, color,
-                      (size_id == FXF_SIZE_LARGE) ? FXF_SIZE_SMALL : size_id,
-                      (size_id == FXF_SIZE_LARGE) ? 3u : 1u);
+                      sh_text_scale(size_id) > 1u ? FXF_SIZE_SMALL : size_id,
+                      sh_text_scale(size_id));
         return;
     }
     sh_draw_utf8_scale(fb, x, y, utf8, color,
-                       (size_id == FXF_SIZE_LARGE) ? 3u : 1u);
+                       sh_text_scale(size_id));
 }
 
 static void draw_text_aa_ellipsis(uint32_t fb, int32_t cx, int32_t y,
@@ -623,7 +632,7 @@ static void draw_text_aa_ellipsis(uint32_t fb, int32_t cx, int32_t y,
         sh_draw_text_aa(fb, cx - (int32_t)(full_w / 2u), y, utf8, color, size_id);
         return;
     }
-    char buf[40];
+    char buf[72];
     uint32_t ell_w = sh_measure_text_aa("…", size_id);
     uint32_t limit = (max_w > (int32_t)ell_w) ? (uint32_t)(max_w - (int32_t)ell_w) : 0u;
     uint32_t cur_w = 0u, out_n = 0u;
@@ -655,9 +664,19 @@ static void draw_pill_btn(uint32_t fb, int32_t x, int32_t y,
                           int32_t w, int32_t h, uint16_t bg,
                           const char *label)
 {
-    sh_fill_rrect_aa(fb, x, y, w, h, 10, bg, 240u);
-    uint32_t tw = sh_measure_text_aa(label, FXF_SIZE_SMALL);
-    sh_draw_text_aa(fb, x + (w - (int32_t)tw) / 2, y + 6, label, COLOR_WHITE, FXF_SIZE_SMALL);
+    /* A light outline marks the button; the label never relies on the fill colour. */
+    sh_fill_rrect_aa(fb, x, y, w, h, 10, COLOR_WHITE, 255u);
+    sh_fill_rrect_aa(fb, x + 2, y + 2, w - 4, h - 4, 8, bg, 255u);
+    uint32_t size_id = SH_TEXT_UI;
+    int32_t half_line = 22;
+    uint32_t tw = sh_measure_text_aa(label, size_id);
+    if ((int32_t)tw > w - 12) {
+        size_id = FXF_SIZE_MEDIUM;
+        half_line = 14;
+        tw = sh_measure_text_aa(label, size_id);
+    }
+    sh_draw_text_aa(fb, x + (w - (int32_t)tw) / 2, y + h / 2 - half_line,
+                    label, COLOR_WHITE, size_id);
 }
 
 static uint32_t icon_cache_slot_for(uint32_t idx)
@@ -1645,21 +1664,21 @@ void animate_launch_zoom(uint32_t idx, uint32_t reverse)
 
         int32_t rx = ix + ((0 - ix) * (int32_t)q16) / 65536;
         int32_t ry = iy + ((0 - iy) * (int32_t)q16) / 65536;
-        int32_t rw = 64 + ((800 - 64) * (int32_t)q16) / 65536;
-        int32_t rh = 64 + ((480 - 64) * (int32_t)q16) / 65536;
-        int32_t rr = 16 - (16 * (int32_t)q16) / 65536;
+        int32_t rw = 128 + ((800 - 128) * (int32_t)q16) / 65536;
+        int32_t rh = 128 + ((480 - 128) * (int32_t)q16) / 65536;
+        int32_t rr = 32 - (32 * (int32_t)q16) / 65536;
         uint8_t icon_a = (uint8_t)(255u - (q16 * 160u) / 65536u);
 
         uint32_t fb = OFFSCREEN_B0_ADDR;
         render_launcher(fb);
         sh_fill_rrect_aa(fb, rx, ry, rw, rh, rr, COLOR_CARD, 240u);
-        int32_t isz = 64 + (64 * (int32_t)q16) / 65536;
+        int32_t isz = 128 + (32 * (int32_t)q16) / 65536;
         int32_t icx = rx + (rw - isz) / 2;
         int32_t icy = ry + (rh - isz) / 2;
         if (plugins[idx].has_icon != 0u && icon_cache_is_ready(idx)) {
             blit_icon_scaled_safe(fb, icx, icy, isz, isz,
                                   icon_rgb_for(idx), icon_a8_for(idx),
-                                  icon_a, 14, 256u);
+                                  icon_a, 28, 256u);
         } else {
             draw_default_icon(fb, icx, icy, isz, idx, icon_a);
         }
@@ -1895,63 +1914,12 @@ void launch_plugin_with_anim(uint32_t idx)
     record_launch_failure(idx, status_msg, detail);
 }
 
-static const char *mode_label(uint8_t m)
-{
-    switch (m) {
-    case 0x00u: return "LSB";
-    case 0x01u: return "USB";
-    case 0x02u: return "CW-L";
-    case 0x03u: return "CW-U";
-    case 0x04u: return "AM";
-    case 0x05u: return "AM-N";
-    case 0x06u: return "FM";
-    case 0x07u: return "FM-N";
-    case 0x08u: return "DATA-L";
-    case 0x09u: return "DATA-U";
-    case 0x0Au: return "DATA-FM";
-    case 0x0Bu: return "D-FM-N";
-    case 0x0Cu: return "RTTY-L";
-    case 0x0Du: return "RTTY-U";
-    case 0x0Eu: return "PSK";
-    case 0x11u: return "DN";
-    case 0x12u: return "VW";
-    case 0x13u: return "DW";
-    default:    return "UNK";
-    }
-}
-
-static void append_freq(char *line, uint32_t *n, uint32_t hz)
-{
-    static const uint32_t pow10[6] = {100000u, 10000u, 1000u, 100u, 10u, 1u};
-    uint32_t mhz = sh_u32_div(hz, 1000000u);
-    uint32_t rem = hz - mhz * 1000000u;
-    append_dec(line, n, mhz);
-    append_char(line, n, '.');
-    for (uint32_t i = 0u; i < 6u; ++i) {
-        uint32_t d = 0u;
-        while (rem >= pow10[i]) {
-            rem -= pow10[i];
-            ++d;
-        }
-        append_char(line, n, (char)('0' + d));
-    }
-}
-
-static uint32_t radio_state_sig(void)
-{
-    fsx_radio_state_t rs;
-    (void)g_shost->get_radio_state(&rs);
-    return rs.main_freq_hz ^ (rs.sub_freq_hz << 1) ^
-           ((uint32_t)rs.main_mode << 16) ^ ((uint32_t)rs.main_s_cal << 24) ^
-           (rs.tx_active << 31);
-}
-
 static void icon_rect_for_slot(uint32_t slot, int32_t *ox, int32_t *oy)
 {
     uint32_t col = slot % DESKTOP_COLS;
     uint32_t row = slot / DESKTOP_COLS;
-    *ox = 48 + (int32_t)col * 160;
-    *oy = 106 + (int32_t)row * 176;
+    *ox = 16 + (int32_t)col * 160;
+    *oy = 72 + (int32_t)row * (int32_t)DESKTOP_ROW_HEIGHT;
 }
 
 static void icon_rect_for(uint32_t idx, int32_t *ox, int32_t *oy)
@@ -1996,21 +1964,20 @@ static void render_launcher_app_icon(uint32_t target, uint32_t slot, uint32_t id
     icon_rect_for_slot(slot, &ix, &iy);
     int32_t is_pressed = (g_shost->fsx->pressed_slot == (int32_t)slot) ? 1 : 0;
     int32_t is_selected = (g_shost->fsx->plugin_count > 0u && g_selected_idx == idx) ? 1 : 0;
-    int32_t sz = is_selected ? (is_pressed ? 48 : 52) : (is_pressed ? 56 : 64);
-    int32_t dx = ix + (64 - sz) / 2;
-    int32_t dy = iy + (64 - sz) / 2;
+    int32_t sz = is_selected ? (is_pressed ? 104 : ICON_SELECTED_SIZE)
+                             : (is_pressed ? 112 : ICON_DRAW_SIZE);
+    int32_t dx = ix + (ICON_DRAW_SIZE - sz) / 2;
+    int32_t dy = iy + (ICON_DRAW_SIZE - sz) / 2;
     uint16_t bright = is_pressed ? 210u : 256u;
 
     if (is_selected != 0) {
         uint16_t ring_col = is_pressed ? COLOR_WHITE : COLOR_CYAN;
-        sh_fill_rrect_aa(target, ix, iy, 64, 64, 18, ring_col, 255u);
-    } else {
-        sh_fill_rrect_aa(target, dx + 2, dy + 6, sz, sz, 18, 0x0841u, 95u);
+        sh_fill_rrect_aa(target, ix, iy, ICON_DRAW_SIZE, ICON_DRAW_SIZE, 34, ring_col, 255u);
     }
     if (plugins[idx].has_icon != 0u) {
         if (icon_cache_is_ready(idx)) {
             blit_icon_scaled_safe(target, dx, dy, sz, sz,
-                                  icon_rgb_for(idx), icon_a8_for(idx), 255u, 16, bright);
+                                  icon_rgb_for(idx), icon_a8_for(idx), 255u, 32, bright);
         } else {
             draw_icon_placeholder(target, dx, dy, sz);
         }
@@ -2023,10 +1990,11 @@ __attribute__((used))
 __attribute__((noinline, used))
 int32_t hit_test_grid(int32_t tx, int32_t ty)
 {
-    if (tx < 0 || tx >= (int32_t)DISPLAY_W || ty < 88 || ty >= 440)
+    if (tx < 0 || tx >= (int32_t)DISPLAY_W || 
+        ty < (int32_t)DESKTOP_TOP_STRIP_HEIGHT || ty >= 440)
         return -1;
     uint32_t col = (uint32_t)tx / (DISPLAY_W / DESKTOP_COLS);
-    uint32_t row = (uint32_t)(ty - 88) / 176u;
+    uint32_t row = (uint32_t)(ty - (int32_t)DESKTOP_TOP_STRIP_HEIGHT) / DESKTOP_ROW_HEIGHT;
     if (col >= DESKTOP_COLS || row >= DESKTOP_ROWS)
         return -1;
     uint32_t slot = row * DESKTOP_COLS + col;
@@ -2037,78 +2005,70 @@ int32_t hit_test_grid(int32_t tx, int32_t ty)
 static void render_top_strip(uint32_t target)
 {
     char *line = (char *)g_shost->fsx->line;
-    fsx_radio_state_t rs;
-    uint32_t n;
+    int32_t x = 20;
 
-    (void)g_shost->get_radio_state(&rs);
-
-    sh_frosted_rrect(target, 12, 6, 776, 38, 14, 0x218Au, 155u);
-    sh_draw_text_aa(target, 24, 15, "FTX-1", COLOR_CYAN, FXF_SIZE_MEDIUM);
-
-    n = 0u; line[0] = '\0';
-    if (g_shost->fsx->swap_ready != 0u) {
-        append_text(line, &n, (const char *)g_shost->fsx->status_msg);
-        append_text(line, &n, " | SPL:");
-        if (g_shost->fsx->splash_result == 0u) append_text(line, &n, ui_text(FSX_UI_SD_SHORT));
-        else append_text(line, &n, ui_text(FSX_UI_BUILTIN_SHORT));
-        append_text(line, &n, " | ");
-        append_dec(line, &n, g_shost->pool_avail() / 1024u);
-        append_text(line, &n, ui_text(FSX_UI_POOL_K));
-        sh_draw_text_aa(target, 96, 17, line, COLOR_WHITE, FXF_SIZE_SMALL);
-
-        draw_pill_btn(target, 424, 10, 104, 30, 0x04E9u, ui_text(FSX_UI_RETURN_RADIO));
-    } else {
-        append_text(line, &n, (const char *)g_shost->fsx->status_msg);
-        append_text(line, &n, " | SPL:");
-        if (g_shost->fsx->splash_result == 0u) append_text(line, &n, ui_text(FSX_UI_SD_SHORT));
-        else append_text(line, &n, ui_text(FSX_UI_BUILTIN_SHORT));
-        append_text(line, &n, " | VFP:");
-        append_text(line, &n, g_shost->fsx->vfp_enabled ? ui_text(FSX_UI_ON) : ui_text(FSX_UI_OFF));
-        append_text(line, &n, " | ");
-        append_dec(line, &n, g_shost->pool_avail() / 1024u);
-        append_text(line, &n, "K | ");
-        append_dec(line, &n, g_shost->fsx->last_fps);
-        append_text(line, &n, ui_text(FSX_UI_FPS));
-        sh_draw_text_aa(target, 96, 17, line, COLOR_WHITE, FXF_SIZE_SMALL);
-    }
-
-    render_bridge_status(target);
-    draw_pill_btn(target, 536, 10, 86, 30, 0x066Cu, ui_text(FSX_UI_REFRESH));
-    draw_pill_btn(target, 632, 10, 146, 30, 0xE224u, ui_text(FSX_UI_EXIT_REBOOT));
-
+    sh_frosted_rrect(target, 8, 4, 784, 56, 14, 0x218Au, 155u);
+    sh_draw_text_aa(target, x, 10, "FSX", COLOR_WHITE, SH_TEXT_UI);
+    x += (int32_t)sh_measure_text_aa("FSX", SH_TEXT_UI) + 14;
     if (g_shost->fsx->num_pages > 1u) {
-        n = 0u; line[0] = '\0';
+        uint32_t n = 0u;
         append_dec(line, &n, g_shost->fsx->cur_page + 1u);
         append_char(line, &n, '/');
         append_dec(line, &n, g_shost->fsx->num_pages);
-        sh_draw_text_aa(target, 382, 17, line, COLOR_CYAN, FXF_SIZE_SMALL);
+        sh_draw_text_aa(target, x, 10, line, COLOR_YELLOW, SH_TEXT_UI);
+        x += (int32_t)sh_measure_text_aa(line, SH_TEXT_UI) + 14;
     }
+    render_bridge_status(target, x);
 
-    sh_frosted_rrect(target, 12, 50, 776, 28, 11, 0x1927u, 145u);
-    if (g_shost->fsx->reject_msg[0] != '\0') {
-        sh_draw_text_aa(target, 24, 56, (const char *)g_shost->fsx->reject_msg, COLOR_ORANGE, FXF_SIZE_SMALL);
-    } else {
-        n = 0u; line[0] = '\0';
-        append_text(line, &n, ui_text(FSX_UI_MAIN));
-        append_freq(line, &n, rs.main_freq_hz);
-        append_text(line, &n, " ");
-        append_text(line, &n, mode_label(rs.main_mode));
-        append_text(line, &n, ui_text(FSX_UI_S_METER));
-        append_dec(line, &n, rs.main_s_cal);
-        append_text(line, &n, "  |  SUB ");
-        append_freq(line, &n, rs.sub_freq_hz);
-        append_text(line, &n, " ");
-        append_text(line, &n, mode_label(rs.sub_mode));
-        append_text(line, &n, rs.tx_active ? ui_text(FSX_UI_TX) : ui_text(FSX_UI_RX));
-        sh_draw_text_aa(target, 24, 56, line, COLOR_YELLOW, FXF_SIZE_SMALL);
+    if (g_shost->fsx->swap_ready != 0u)
+        draw_pill_btn(target, 372, 8, 144, 48, COLOR_BTN_GREEN, ui_text(FSX_UI_RETURN_RADIO));
+    draw_pill_btn(target, 524, 8, 128, 48, COLOR_BTN_BLUE, ui_text(FSX_UI_REFRESH));
+    draw_pill_btn(target, 660, 8, 128, 48, COLOR_BTN_RED, ui_text(FSX_UI_EXIT_REBOOT));
+}
+
+static uint32_t text_equal(const char *a, const char *b)
+{
+    while (*a != '\0' && *a == *b) {
+        ++a;
+        ++b;
     }
+    return *a == *b;
+}
+
+/* One line below the icons: a problem first, then the last event, then the help text. */
+static void render_bottom_line(uint32_t target)
+{
+    char *line = (char *)g_shost->fsx->line;
+    const char *text = (const char *)g_shost->fsx->status_msg;
+    uint16_t color = COLOR_WHITE;
+    if (g_shost->fsx->stack_ok == 0u) {
+        uint32_t n = 0u;
+        append_text(line, &n, ui_text(FSX_UI_STACK));
+        append_text(line, &n, ui_text(FSX_UI_STACK_OVERFLOW));
+        text = line;
+        color = COLOR_ORANGE;
+    } else if (g_shost->fsx->reject_msg[0] != '\0') {
+        text = (const char *)g_shost->fsx->reject_msg;
+        color = COLOR_ORANGE;
+    } else if (text[0] == '\0' || text_equal(text, ui_text(FSX_UI_SD_READY)) != 0u ||
+               text_equal(text, ui_text(FSX_UI_RAM_PRECHECK_PASS)) != 0u) {
+        text = ui_text(g_shost->fsx->num_pages > 1u ? FSX_UI_PAGE_MULTI_HELP
+                                                    : FSX_UI_PAGE_SINGLE_HELP);
+        /* A shortened icon label gets its full name here while it is selected. */
+        if (g_selected_idx < g_shost->fsx->plugin_count) {
+            const char *name = plugins[g_selected_idx].display_name;
+            if (sh_measure_text_aa(name, SH_TEXT_UI) > ICON_LABEL_WIDTH) {
+                text = name;
+                color = COLOR_CYAN;
+            }
+        }
+    }
+    draw_text_aa_ellipsis(target, (int32_t)DISPLAY_W / 2, 438, 776, text, color, SH_TEXT_UI);
 }
 
 __attribute__((noinline, used))
 static void render_launcher(uint32_t target)
 {
-    char *line = (char *)g_shost->fsx->line;
-    uint32_t n;
     fsx_v3_font_service_t *fs = *g_shost->font_service_ptr;
 
     if (*g_shost->launcher_font_prepared == 0u && fs && fs->prewarm_text) {
@@ -2118,6 +2078,9 @@ static void render_launcher(uint32_t target)
                 (void)fs->prewarm_text(plugins[item].display_name, FXF_SIZE_SMALL);
         }
         draw_about_screen(UINT32_MAX);
+        /* Live counters in apps must not hit the SD card when a new digit appears.
+           Warm digits last so they are the newest cache entries at app launch. */
+        (void)fs->prewarm_text("0123456789.:-/%", FXF_SIZE_SMALL);
         *g_shost->launcher_font_prepared = 1u;
     }
 
@@ -2133,37 +2096,26 @@ static void render_launcher(uint32_t target)
         uint32_t is_about = item == -2;
         uint32_t idx = (item >= 0) ? (uint32_t)item : 0u;
         int32_t is_pressed = (g_shost->fsx->pressed_slot == (int32_t)slot) ? 1 : 0;
-        int32_t sz = is_pressed ? 56 : 64;
-        int32_t dx = is_pressed ? ix + 4 : ix;
-        int32_t dy = is_pressed ? iy + 4 : iy;
+        int32_t is_selected = (is_about == 0u && g_shost->fsx->plugin_count > 0u &&
+                               g_selected_idx == idx) ? 1 : 0;
 
         if (is_about != 0u) {
-            sh_fill_rrect_aa(target, dx + 2, dy + 6, sz, sz, 18, 0x0841u, 95u);
-            draw_default_icon(target, dx, dy, sz, 0xA80u, is_pressed ? 215u : 255u);
-            sh_draw_text_aa(target, dx + 23, dy + 6, "i", COLOR_WHITE, FXF_SIZE_LARGE);
-            draw_text_aa_ellipsis(target, ix + 32, iy + 76, 132,
-                                  ui_text(FSX_UI_ABOUT_LABEL),
-                                  is_pressed ? COLOR_CYAN : COLOR_WHITE, FXF_SIZE_SMALL);
+            int32_t sz = is_pressed ? 112 : ICON_DRAW_SIZE;
+            int32_t dx = ix + (ICON_DRAW_SIZE - sz) / 2;
+            int32_t dy = iy + (ICON_DRAW_SIZE - sz) / 2;
+            sh_fill_rrect_aa(target, dx, dy, sz, sz, 32, COLOR_BTN_BLUE, 255u);
+            sh_fill_circle_aa(target, (ix + 64) * 256, (iy + 36) * 256, 9 * 256, COLOR_WHITE, 255u);
+            sh_fill_rrect_aa(target, ix + 56, iy + 54, 16, 46, 6, COLOR_WHITE, 255u);
         } else {
-            int32_t is_selected = (g_shost->fsx->plugin_count > 0u && g_selected_idx == idx) ? 1 : 0;
             render_launcher_app_icon(target, slot, idx);
-            draw_text_aa_ellipsis(target, ix + 32, iy + 76, 132,
-                                  plugins[idx].display_name,
-                                  (is_pressed || is_selected) ? COLOR_CYAN : COLOR_WHITE, FXF_SIZE_SMALL);
-            if (is_selected != 0)
-                sh_fill_rrect_aa(target, ix + 16, iy + 96, 32, 3, 1,
-                                 is_pressed ? COLOR_WHITE : COLOR_CYAN, 255u);
         }
+        draw_text_aa_ellipsis(target, ix + ICON_DRAW_SIZE / 2, iy + ICON_DRAW_SIZE + 4,
+                              (int32_t)ICON_LABEL_WIDTH,
+                              is_about != 0u ? ui_text(FSX_UI_ABOUT_LABEL)
+                                             : plugins[idx].display_name,
+                              (is_pressed || is_selected) ? COLOR_CYAN : COLOR_WHITE, SH_TEXT_UI);
     }
-
-    uint32_t pages = g_shost->fsx->num_pages ? g_shost->fsx->num_pages : 1u;
-    n = 0u; line[0] = '\0';
-    append_text(line, &n, pages > 1u ? ui_text(FSX_UI_PAGE_MULTI_HELP) : ui_text(FSX_UI_PAGE_SINGLE_HELP));
-    append_text(line, &n, g_shost->fsx->font_atlas_ok ? ui_text(FSX_UI_FONT_AA) : ui_text(FSX_UI_FONT_BUILTIN));
-    append_text(line, &n, " | ");
-    append_text(line, &n, ui_text(FSX_UI_STACK));
-    append_text(line, &n, g_shost->fsx->stack_ok ? ui_text(FSX_UI_STACK_OK) : ui_text(FSX_UI_STACK_OVERFLOW));
-    sh_draw_text_aa(target, 104, 452, line, COLOR_MUTED, FXF_SIZE_SMALL);
+    render_bottom_line(target);
 }
 
 static void render_and_present_launcher(uint32_t top_only)
@@ -2201,7 +2153,8 @@ static void render_and_present_launcher_icon(uint32_t idx)
         int32_t ix = 0, iy = 0;
         icon_rect_for_slot(slot, &ix, &iy);
         fill_desktop_bg_rect(OFFSCREEN_B0_ADDR, ix - ICON_SLOT_DIRTY_TOP_PAD,
-                             iy - ICON_SLOT_DIRTY_TOP_PAD, 80, ICON_SLOT_DIRTY_HEIGHT);
+                             iy - ICON_SLOT_DIRTY_TOP_PAD, ICON_DRAW_SIZE + 8,
+                             ICON_SLOT_DIRTY_HEIGHT);
         render_launcher_app_icon(OFFSCREEN_B0_ADDR, slot, idx);
         g_shost->present_buffer_ex(OFFSCREEN_B0_ADDR,
                                    (uint32_t)(iy - ICON_SLOT_DIRTY_TOP_PAD),
@@ -2231,6 +2184,8 @@ static uint32_t about_page_from_touch_swipe(uint32_t page, int32_t start_y, int3
     return page;
 }
 
+#define ABOUT_LINE_STEP 38u
+
 static void draw_about_line(uint32_t fb, const char *text, uint32_t *y, uint16_t color)
 {
     char row[192];
@@ -2246,8 +2201,8 @@ static void draw_about_line(uint32_t fb, const char *text, uint32_t *y, uint16_t
         if (n + bytes >= sizeof(row)) {
             if (n != 0u) {
                 row[n] = '\0';
-                sh_draw_text_aa(fb, 36, (int32_t)*y, row, color, FXF_SIZE_SMALL);
-                *y += 21u;
+                sh_draw_text_aa(fb, 24, (int32_t)*y, row, color, SH_TEXT_UI);
+                *y += ABOUT_LINE_STEP;
                 n = 0u;
             }
             if (bytes >= sizeof(row))
@@ -2256,10 +2211,10 @@ static void draw_about_line(uint32_t fb, const char *text, uint32_t *y, uint16_t
         for (uint32_t i = 0u; i < bytes; ++i)
             row[n + i] = (char)p[i];
         row[n + bytes] = '\0';
-        if (n != 0u && sh_measure_text_aa(row, FXF_SIZE_SMALL) > 728u) {
+        if (n != 0u && sh_measure_text_aa(row, SH_TEXT_UI) > 752u) {
             row[n] = '\0';
-            sh_draw_text_aa(fb, 36, (int32_t)*y, row, color, FXF_SIZE_SMALL);
-            *y += 21u;
+            sh_draw_text_aa(fb, 24, (int32_t)*y, row, color, SH_TEXT_UI);
+            *y += ABOUT_LINE_STEP;
             n = 0u;
         }
         for (uint32_t i = 0u; i < bytes; ++i)
@@ -2268,8 +2223,8 @@ static void draw_about_line(uint32_t fb, const char *text, uint32_t *y, uint16_t
         p += bytes;
     }
     if (n != 0u) {
-        sh_draw_text_aa(fb, 36, (int32_t)*y, row, color, FXF_SIZE_SMALL);
-        *y += 21u;
+        sh_draw_text_aa(fb, 24, (int32_t)*y, row, color, SH_TEXT_UI);
+        *y += ABOUT_LINE_STEP;
     }
 }
 
@@ -2279,7 +2234,7 @@ void draw_about_screen(uint32_t page)
     uint32_t fb = OFFSCREEN_B0_ADDR;
     uint32_t prewarm_only = (page == UINT32_MAX);
     uint32_t lang = about_language_index();
-    uint32_t y = 88u;
+    uint32_t y = 70u;
     char text[1536];
     fsx_v3_font_service_t *fs = *g_shost->font_service_ptr;
     if (prewarm_only != 0u)
@@ -2289,21 +2244,21 @@ void draw_about_screen(uint32_t page)
     if (text_size != 0u && fs && fs->prewarm_text)
         (void)fs->prewarm_text(text, FXF_SIZE_SMALL);
     sh_fill_grad_v(fb, 0u, 0u, DISPLAY_W, DISPLAY_H, 0x0843u, 0x10E7u);
-    sh_frosted_rrect(fb, 12, 6, 776, 38, 14, 0x218Au, 155u);
-    sh_draw_text_aa(fb, 24, 15, "FSX v3", COLOR_CYAN, FXF_SIZE_MEDIUM);
+    sh_frosted_rrect(fb, 8, 4, 784, 56, 14, 0x218Au, 155u);
+    sh_draw_text_aa(fb, 24, 10, "FSX v3", COLOR_WHITE, SH_TEXT_UI);
     char page_id[12];
     uint32_t pi = 0u;
     append_dec(page_id, &pi, page + 1u);
     append_char(page_id, &pi, '/');
     append_dec(page_id, &pi, FSX_ABOUT_PAGE_COUNT);
-    sh_draw_text_aa(fb, 736, 16, page_id, COLOR_WHITE, FXF_SIZE_SMALL);
+    sh_draw_text_aa(fb, 720, 10, page_id, COLOR_YELLOW, SH_TEXT_UI);
 
     if (text_size == 0u) {
-        sh_draw_text_aa(fb, 36, 96, ui_text(FSX_UI_ERR_UNKNOWN), COLOR_RED, FXF_SIZE_MEDIUM);
+        sh_draw_text_aa(fb, 24, 70, ui_text(FSX_UI_ERR_UNKNOWN), COLOR_ORANGE, SH_TEXT_UI);
     } else {
         uint32_t line_no = 0u;
         const char *p = text;
-        while (*p != '\0' && y < 398u) {
+        while (*p != '\0' && y < 410u) {
             char line[192];
             uint32_t n = 0u;
             while (p[n] != '\0' && p[n] != '\n' && n + 1u < sizeof(line))
@@ -2315,7 +2270,7 @@ void draw_about_screen(uint32_t page)
                 uint32_t used = n;
                 if (line_no == 1u) {
                     append_char(line, &used, ' ');
-                    append_text(line, &used, "FSX v3.1.9");
+                    append_text(line, &used, "FSX v3.1.10");
                 } else if (line_no == 2u) {
                     append_char(line, &used, ' ');
                     append_text(line, &used, FSX_BUILD_DATE);
@@ -2335,9 +2290,9 @@ void draw_about_screen(uint32_t page)
         }
     }
 
-    sh_draw_text_aa(fb, 36, 424,
+    sh_draw_text_aa(fb, 24, 438,
                     lang == FSX_ABOUT_LANG_ZH ? "按 BACK 返回" : "Press BACK to return",
-                    COLOR_CYAN, FXF_SIZE_SMALL);
+                    COLOR_CYAN, SH_TEXT_UI);
     if (prewarm_only != 0u)
         return;
     g_shost->present_buffer_ex(OFFSCREEN_B0_ADDR, 0u, DISPLAY_H, 1u);
@@ -2425,12 +2380,14 @@ __attribute__((used))
 __attribute__((noinline, used))
 uint32_t launcher_hit_btn(int32_t x, int32_t y)
 {
-    if (g_shost->fsx->swap_ready != 0u && y >= 0 && y < 48 && x >= 420 && x < 530)
-        return 3u;
-    if (y >= 0 && y < 48 && x >= 530 && x < 626)
-        return 1u;
-    if (y >= 0 && y < 48 && x >= 628 && x < 800)
+    if (y < 0 || y >= (int32_t)DESKTOP_TOP_STRIP_HEIGHT || x >= (int32_t)DISPLAY_W)
+        return 0u;
+    if (x >= 656)
         return 2u;
+    if (x >= 520)
+        return 1u;
+    if (g_shost->fsx->swap_ready != 0u && x >= 368)
+        return 3u;
     return 0u;
 }
 
@@ -2845,7 +2802,7 @@ void handle_pending_capture(void)
             toast_ok[tn++] = fname[i];
         toast_ok[tn] = '\0';
         toast_msg = toast_ok;
-        toast_bg = 0x04E9u;
+        toast_bg = COLOR_BTN_GREEN;
     }
 
 done_unlock:
@@ -2859,7 +2816,6 @@ static void fsx_desktop_loop(void)
 {
     launcher_sync_selection(0u);
     launcher_enter_desktop_input();
-    g_shost->fsx->last_radio_sig = radio_state_sig();
     g_shost->fsx->last_powon_sig =
         ((uint32_t)(*(const volatile uint8_t *)(uintptr_t)POWON_STATE) << 16) ^ *g_shost->pwr_events;
     /* Keep first-page icons synchronous before the first desktop frame. */
@@ -3042,33 +2998,31 @@ static void fsx_desktop_loop(void)
         uint32_t host_idle = background_idle != 0u && icon_prefetch_io_this_step == 0u;
         fsu_host_poll(0u, host_idle);
 
-        if (sync_main_ram_status() != 0)
+        int status_change = sync_main_ram_status();
+        if (status_change == 1)
             redraw = 1u;
         if (redraw) {
             (void)g_shost->check_canary();
-            g_shost->fsx->last_radio_sig = radio_state_sig();
             render_and_present_launcher(0u);
             g_shost->fsx->draw_cycle = now;
             g_shost->delay_ticks(TICK_DELAY);
         } else if (icon_ready_idx != ICON_INDEX_INVALID) {
             (void)g_shost->check_canary();
-            g_shost->fsx->last_radio_sig = radio_state_sig();
+            if (status_change != 0)
+                render_and_present_launcher(1u);
             render_and_present_launcher_icon(icon_ready_idx);
             g_shost->fsx->draw_cycle = now;
             g_shost->delay_ticks(TICK_DELAY);
         } else {
             uint32_t prev_ok = g_shost->fsx->stack_ok;
             uint32_t cur_ok = g_shost->check_canary();
-            uint32_t rsig = radio_state_sig();
             uint32_t psig = ((uint32_t)(*(const volatile uint8_t *)(uintptr_t)POWON_STATE) << 16) ^
                             *g_shost->pwr_events;
-            if (psig != g_shost->fsx->last_powon_sig) {
+            if (psig != g_shost->fsx->last_powon_sig || cur_ok != prev_ok) {
                 g_shost->fsx->last_powon_sig = psig;
-                g_shost->fsx->last_radio_sig = rsig;
                 render_and_present_launcher(0u);
                 g_shost->fsx->draw_cycle = now;
-            } else if (rsig != g_shost->fsx->last_radio_sig || cur_ok != prev_ok) {
-                g_shost->fsx->last_radio_sig = rsig;
+            } else if (status_change != 0) {
                 render_and_present_launcher(1u);
                 g_shost->fsx->draw_cycle = now;
             }

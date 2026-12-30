@@ -31,7 +31,7 @@ v3.1.6a 增加桌面自带的 FSU1 文件通道，v3.1.6l 保持 `fsx_v3_ctx` �
 | 8 | u32 | `abi_version` | `0x0301` |
 | 12 | u32 | `flags` | bit 0 Thumb 入口、bit 1 固定加载、bit 2 受信任诊断；其他位拒绝 |
 | 16 | u64 | `required_capabilities` | 必须是实际提供能力的子集 |
-| 24 | u32 | `min_platform_version` | 必须 ≤ `0x00030106`（`0x00030001`/`0x00030000` 兼容） |
+| 24 | u32 | `min_platform_version` | 必须 ≤ `0x0003010A`（`0x00030001`/`0x00030000` 兼容） |
 | 28 | u32 | `load_addr` | 固定为 B0 `0x607E8B40`；不支持重定位记录 |
 | 32 | u32 | `entry_offset` | 必须指向代码映像内部 |
 | 36 | u32 | `code_offset` | 不小于 272；指向平坦代码/数据映像 |

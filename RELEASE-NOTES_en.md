@@ -1,4 +1,31 @@
-# Release Notes: FSX v3.1.9 (real-radio tested 2026-12-30)
+[简体中文](RELEASE-NOTES.md) | **English**
+
+# Release Notes: FSX v3.1.10 (2026-12-31, tested on a real radio)
+
+This version reworks the platform interface so that text and buttons are easy to read on the radio's screen. Display, speed, and web app installation were confirmed on a real radio.
+
+## Main changes since v3.1.9
+
+- **Larger text**: the desktop, About pages, screenshot notice, and exit screen grow from 14 px to 28 px, with smoothed strokes.
+- **Larger icons**: from 64 px to 128 px, still 10 slots per page.
+- **Simpler title bar**: one row instead of two, with only the page number, USB status, and three buttons. Frequency, mode, S-meter, memory, and frame rate are gone.
+- **Clearer buttons**: dark fill, white text, and a white outline, with larger touch areas. "Exit (Restart)" is now "Restart" and works as before.
+- **Bottom line**: shows how to operate the desktop, or the reason when something goes wrong. It shows the full name of a selected app whose label is shortened.
+- **About pages**: credits corrected; now three pages instead of two.
+- **Smoother apps**: the desktop loads digit glyphs in advance, so live numbers in apps no longer cause SD card reads.
+
+## Upgrading
+
+From v3.1.9, flash DISPLAY only. From v3.1.6 or earlier, flash both MAIN and DISPLAY. Update the `FTX-1` folder on the SD card in either case. The platform version field is `0x0003010A`; the app ABI `0x0301` is unchanged, so existing apps keep working.
+
+| File | SHA-256 |
+|---|---|
+| Chinese MAIN | `66ad159da22ad3309f177732b99393bfd2e36ecf61e6adc4a8946e4fce05da97` |
+| Chinese DISPLAY | `fa33303ab7f7cf0f18488d68ef4caecad834a74be892538653cf960e1a0679eb` |
+| English MAIN | `a2c1a83221cd70adf350227329c0a3aacbf6912ba61a88379d599393fe27290e` |
+| English DISPLAY | `ca085967a82edaa6112ea74c8a0875aa377f310b5ae23a0a1a2749261cd30075` |
+
+# Earlier release: FSX v3.1.9 (tested on a real radio 2026-12-30)
 
 FSX v3.1.9 focuses on USB file channel speed and reliability. It passed PC benchmarks and web app installation on a real radio, with no pauses during transfers.
 
@@ -23,8 +50,6 @@ When using the file channel over the HRI serial port:
 ## Version, compatibility, and checksums
 
 The platform version field is `0x00030109`. Application and module ABI `0x0301` are unchanged, so existing apps do not need to be rebuilt. The first `0x2B40` bytes of DISPLAY are unchanged. Both MAIN and DISPLAY changed since v3.1.6l, so **both modules must be flashed**.
-
-Known issue: the credits line on the About page still reads "FSX v3.1.7". The page title and `BUILD.ID` show the correct version, v3.1.9. Operation is not affected.
 
 | File | SHA-256 |
 |---|---|

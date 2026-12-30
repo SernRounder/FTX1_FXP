@@ -2,7 +2,7 @@
 
 ## 目标与证据等级
 
-本指南以 FSX v3.1.6c 为目标，平台版本为 `0x00030106`，App 与模块 ABI 为 `0x0301`。SDK 文档、格式头文件和实现提供的是源码约束；速率、时延和电台行为只有在标明 HIL 实测时才可视为设备结果。来源：`RELEASE-NOTES.md:2-4`、`docs/API-V3.md:6-8`、`docs/CONTRACT-V3.md:4-7`。
+本指南以 FSX v3.1.10 为目标，平台版本为 `0x0003010A`，App 与模块 ABI 为 `0x0301`。SDK 文档、格式头文件和实现提供的是源码约束；速率、时延和电台行为只有在标明 HIL 实测时才可视为设备结果。来源：`RELEASE-NOTES.md:2-4`、`docs/API-V3.md:6-8`、`docs/CONTRACT-V3.md:4-7`。
 
 ## 快速开始
 
@@ -30,7 +30,7 @@ python3 sdk/tools/build_app.py sdk/template/main.c \
 
 ### 安装到 SD 卡
 
-单个 App 放入 `I:\FTX-1\APP\`。运行时模块位于 `I:\FTX-1\APP\UI\FSX.ftx1sys`，须与配套固件版本一致。安装或升级完整平台时，将同一语言发布包的整个 `FTX-1` 目录复制到 SD 卡根目录，并按发布说明配套更新 MAIN 与 DISPLAY；不要混用语言包或版本。来源：`docs/API-V3.md:57-61`、`docs/MIGRATE-FXP-V2-TO-V3.md:170`、`README.md:17-20`。
+单个 App 放入 `I:\FTX-1\APP\`。运行时模块位于 `I:\FTX-1\APP\UI\FSX.ftx1sys`，须与配套固件版本一致。安装或升级完整平台时，将同一语言发布包的整个 `FTX-1` 目录复制到 SD 卡根目录，并按发布说明配套更新 MAIN 与 DISPLAY；不要混用语言包或版本。来源：`docs/API-V3.md:57-61`、`docs/MIGRATE-FXP-V2-TO-V3.md:170`、`README.md`。
 
 ## 生命周期与调度
 

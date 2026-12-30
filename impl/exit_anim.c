@@ -6,6 +6,8 @@
 #define PI_F     3.14159265f
 #define TWO_PI_F 6.28318530f
 
+#define SH_TEXT_UI 3u /* shell size: 14 px font at 2x, see fsx_shell_abi.h */
+
 static float s_sinf(float x)
 {
     while (x > PI_F) x -= TWO_PI_F;
@@ -52,10 +54,10 @@ static void render_exit_frame_vfp(const fsx_api_t *api, uint32_t fb, uint32_t fr
 
     const char *title = "返回电台";
     const char *sub = "RESTORING RADIO STATE";
-    int32_t tw = (int32_t)api->measure_text_aa(title, FXF_SIZE_MEDIUM);
-    int32_t sw = (int32_t)api->measure_text_aa(sub, FXF_SIZE_SMALL);
-    api->draw_text_aa(fb, (W - tw) / 2, 246, title, 0xFFFFu, FXF_SIZE_MEDIUM);
-    api->draw_text_aa(fb, (W - sw) / 2, 278, sub, 0x07FFu, FXF_SIZE_SMALL);
+    int32_t tw = (int32_t)api->measure_text_aa(title, SH_TEXT_UI);
+    int32_t sw = (int32_t)api->measure_text_aa(sub, SH_TEXT_UI);
+    api->draw_text_aa(fb, (W - tw) / 2, 236, title, 0xFFFFu, SH_TEXT_UI);
+    api->draw_text_aa(fb, (W - sw) / 2, 276, sub, 0x07FFu, SH_TEXT_UI);
 
     /* Reverse-chasing AA dot ring */
     const uint32_t num_dots = 5u;
@@ -79,8 +81,8 @@ static void render_exit_frame_int(const fsx_api_t *api, uint32_t fb, uint32_t fr
 {
     api->fill_rect(fb, 0u, 0u, W, H, 0x0843u);
     api->fill_rrect_aa(fb, 344, 114, 112, 112, 22, 0x1948u, 255u);
-    api->draw_text_aa(fb, 360, 246, "返回电台", 0xFFFFu, FXF_SIZE_MEDIUM);
-    api->draw_text_aa(fb, 316, 278, "RESTORING RADIO STATE", 0x07FFu, FXF_SIZE_SMALL);
+    api->draw_text_aa(fb, 344, 236, "返回电台", 0xFFFFu, SH_TEXT_UI);
+    api->draw_text_aa(fb, 226, 276, "RESTORING RADIO STATE", 0x07FFu, SH_TEXT_UI);
     for (uint32_t d = 0u; d < 5u; ++d) {
         uint32_t x = 440u - ((frame * 6u + d * 18u) % 88u);
         api->fill_rect(fb, x, 354u, 8u, 8u, 0x7FFFu);

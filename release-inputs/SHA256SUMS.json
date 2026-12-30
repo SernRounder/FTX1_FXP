@@ -12,12 +12,12 @@
   },
   "files": {
     "release-inputs/README.md": {
-      "sha256": "99b892ef63e2974f060f50bd221410620bc7f2dd200bd0443e41239f0266ac3b",
-      "size": 604
+      "sha256": "9ad5687d31ae1fab25c7200fae56eb42df2ca9222735c08bb1725c6c2c1eea8e",
+      "size": 589
     },
     "release-inputs/README_en.md": {
-      "sha256": "683b1122de7e94c75bdb88ff1c221d75b9962e16eb0db32fb14db97cc098a5f9",
-      "size": 685
+      "sha256": "95b1adfca07f31114a33f5f0762ca90fe3b04f36f0aa41ea27e7ab6175c5785f",
+      "size": 689
     },
     "release-inputs/baselines/zh/FTX-1_DISPLAY_V0110.SFL": {
       "sha256": "f7edc06917483fcfefcf9519bd6f20863338600d21530e69a9d2fe27d794e9ac",

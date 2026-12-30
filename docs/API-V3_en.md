@@ -31,7 +31,7 @@ All integers are little-endian. The fixed header is 272 bytes. CRC-32 uses the I
 | 8 | u32 | `abi_version` | `0x0301` |
 | 12 | u32 | `flags` | bit 0 Thumb entry, bit 1 fixed load, bit 2 trusted diagnostic; reject other bits |
 | 16 | u64 | `required_capabilities` | Must be a subset of capabilities actually provided |
-| 24 | u32 | `min_platform_version` | Must be ≤ `0x00030106` (`0x00030001`/`0x00030000` compatible) |
+| 24 | u32 | `min_platform_version` | Must be ≤ `0x0003010A` (`0x00030001`/`0x00030000` compatible) |
 | 28 | u32 | `load_addr` | Fixed at B0 `0x607E8B40`; relocation records are unsupported |
 | 32 | u32 | `entry_offset` | Must point inside the code image |
 | 36 | u32 | `code_offset` | At least 272; points to the flat code/data image |

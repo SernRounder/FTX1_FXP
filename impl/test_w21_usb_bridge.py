@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v3.1.9 USB-HRI <-> E9 bridge recovery, FSU1 service, and Web Serial tests."""
+"""v3.1.10 USB-HRI <-> E9 bridge recovery, FSU1 service, and Web Serial tests."""
 from __future__ import annotations
 
 import ctypes
@@ -209,7 +209,7 @@ class _HelloFlagPort:
     def write_from_host(self, data: bytes) -> None:
         for request in self.decoder.feed(data):
             if request.kind == fsu_proto.Kind.HELLO:
-                payload = struct.pack("<IHHHH", 0x00030109, 0x0301, 238, 2,
+                payload = struct.pack("<IHHHH", 0x0003010A, 0x0301, 238, 2,
                                       self.confirmation_flags)
                 reply = fsu_proto.Frame(fsu_proto.Kind.ACK, seq=request.seq, payload=payload)
             elif request.kind == fsu_proto.Kind.OPEN:
@@ -1269,6 +1269,8 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
 
         h = m.mu.hook_add(UC_HOOK_CODE, on_stock, begin=STOCK_UART_RX_TARGET, end=STOCK_UART_RX_TARGET)
         hr = m.mu.hook_add(UC_HOOK_CODE, on_ret, begin=0x604C9D04, end=0x604C9D04)
+        # A block translated before hook_add would run past 0x604C9D04 without calling on_ret.
+        m.mu.ctl_flush_tb()
         try:
             m.mu.reg_write(UC_ARM_REG_SP, 0x60FF0000)
             m.mu.reg_write(UC_ARM_REG_R1, PKT_SCRATCH)
@@ -1680,7 +1682,7 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
         # HELLO + OPEN + LIST over 0xE9
         hello = self._fsu_rpc(m, e9_tx_pkts, fsu_proto.Frame(fsu_proto.Kind.HELLO, seq=1))
         self.assertEqual(hello.kind, fsu_proto.Kind.ACK)
-        self.assertEqual(struct.unpack_from("<IHH", hello.payload, 0), (0x00030109, 0x0301, 238))
+        self.assertEqual(struct.unpack_from("<IHH", hello.payload, 0), (0x0003010A, 0x0301, 238))
         self.assertEqual(hello.payload[8], 2)
 
         opened = self._fsu_rpc(m, e9_tx_pkts, fsu_proto.Frame(fsu_proto.Kind.OPEN, seq=2, payload=b"U"))
@@ -1833,7 +1835,7 @@ int app_main(const fsx_v3_ctx *k) {
         probe_state = {"step": 0, "busy_status": None, "tx_app_frame": None}
 
         def on_delay_extra(mach: R9Machine, _cnt: int) -> None:
-            if probe_state["step"] == 0 and mach.read_u32(LOG_SCRATCH) == 0x00030109:
+            if probe_state["step"] == 0 and mach.read_u32(LOG_SCRATCH) == 0x0003010A:
                 def phase1(mm: R9Machine) -> None:
                     # While app runs and hasn't claimed USB transport, OPEN must get FSU_BUSY (4)!
                     before = len(e9_tx_pkts)
@@ -1869,7 +1871,7 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertTrue(state["started"], "Transport probe app did not start")
         # This probe verifies BUSY and transport ownership; its release marker is
         # checked below, while desktop root re-entry is exercised by other tests.
-        self.assertEqual(m.read_u32(LOG_SCRATCH), 0x00030109)
+        self.assertEqual(m.read_u32(LOG_SCRATCH), 0x0003010A)
         self.assertTrue((m.read_u32(LOG_SCRATCH + 4) & CAP_USB_TRANSPORT) != 0)
         self.assertEqual(probe_state["busy_status"], fsu_proto.FsuStatus.BUSY,
                          "FSU must return BUSY while third-party App runs")
@@ -1931,7 +1933,7 @@ int app_main(const fsx_v3_ctx *k) {
         shell = (HERE / "fsx_shell.c").read_text(encoding="utf-8")
         for event in ("I_BRIDGE_ON", "I_BRIDGE_OFF", "I_BRIDGE_ACTIVITY", "W_BRIDGE_DROP"):
             self.assertIn(event, tx)
-        self.assertIn('"v=319 credit=2"', tx)
+        self.assertIn('"v=3110 credit=2"', tx)
         self.assertIn("TX_BRIDGE_DIAG_INTERVAL_MS = 60000u", tx)
         for marker in ("drop_unsafe=", "drop_inactive=", "drop_short=", "drop_long=",
                        "drop_blen=", "drop_checksum=", "drop_queue="):
@@ -1989,7 +1991,7 @@ int app_main(const fsx_v3_ctx *k) {
             self.assertIn(marker, status)
         top_start = shell.index("static void render_top_strip")
         top_end = shell.index("\n}", top_start)
-        self.assertIn("render_bridge_status(target);", shell[top_start:top_end])
+        self.assertIn("render_bridge_status(target, x);", shell[top_start:top_end])
         for marker in ("FSX_UI_BRIDGE_CLOSED", "FSX_UI_BRIDGE_READY",
                        "FSX_UI_BRIDGE_BUSY", "FSX_UI_BRIDGE_ERROR_CODE"):
             self.assertIn(marker, shell)

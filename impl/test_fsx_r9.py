@@ -39,6 +39,13 @@ OUT = Path(os.environ.get("FSX_TEST_OUT", str(WORK / "out"))).resolve()
 TMP = OUT
 SD_APP = OUT / "test-fixtures" / "APP"
 PNG_DIR = OUT / "renders"
+# Launcher geometry: five 160 px columns, two 188 px rows, 128 px icons under a 64 px title bar.
+DESK_ICON = 128
+DESK_BAR = 64
+
+
+def desk_icon_xy(slot: int) -> tuple[int, int]:
+    return 16 + (slot % 5) * 160, 72 + (slot // 5) * 188
 PNG_DIR.mkdir(parents=True, exist_ok=True)
 
 sys.path.insert(0, str(HERE))
@@ -2721,19 +2728,19 @@ class FSXR9FullTests(unittest.TestCase):
             m.vfs[f"{k:02d}_APP{k:02d}.FXA"] = fb_b
         m.run_from_root_hook(max_ticks=30)
 
-        # R13 uses 5 columns x 160 px and rows [88,264), [264,440).
+        # R13 uses 5 columns x 160 px and rows [64,252), [252,440).
         cases = [
-            (0, 88, 0), (159, 263, 0),
-            (160, 88, 1), (319, 263, 1),
-            (320, 88, 2), (479, 263, 2),
-            (480, 88, 3), (639, 263, 3),
-            (640, 88, 4), (799, 263, 4),
-            (0, 264, 5), (159, 439, 5),
-            (160, 264, 6), (319, 439, 6),
-            (320, 264, 7), (479, 439, 7),
-            (480, 264, 8), (639, 439, 8),
-            (640, 264, 9), (799, 439, 9),
-            (100, 87, 0xFFFFFFFF), (100, 440, 0xFFFFFFFF),
+            (0, 64, 0), (159, 251, 0),
+            (160, 64, 1), (319, 251, 1),
+            (320, 64, 2), (479, 251, 2),
+            (480, 64, 3), (639, 251, 3),
+            (640, 64, 4), (799, 251, 4),
+            (0, 252, 5), (159, 439, 5),
+            (160, 252, 6), (319, 439, 6),
+            (320, 252, 7), (479, 439, 7),
+            (480, 252, 8), (639, 439, 8),
+            (640, 252, 9), (799, 439, 9),
+            (100, 63, 0xFFFFFFFF), (100, 440, 0xFFFFFFFF),
         ]
         for tx, ty, expected in cases:
             got = m.call_thumb(m.mod_syms["hit_test_grid"], tx, ty)
@@ -2742,9 +2749,9 @@ class FSXR9FullTests(unittest.TestCase):
         # Page changes are encoder driven in R13; test the second-page hit map
         # directly after the first-page geometry checks.
         m.write_u32(m.syms["fsx"] + 104, 1)  # fsx_state.cur_page
-        for tx, ty, expected in ((0, 88, 0), (159, 263, 0),
-                                 (160, 88, 0xFFFFFFFF), (640, 88, 0xFFFFFFFF),
-                                 (0, 264, 0xFFFFFFFF), (799, 439, 0xFFFFFFFF)):
+        for tx, ty, expected in ((0, 64, 0), (159, 251, 0),
+                                 (160, 64, 0xFFFFFFFF), (640, 64, 0xFFFFFFFF),
+                                 (0, 252, 0xFFFFFFFF), (799, 439, 0xFFFFFFFF)):
             got = m.call_thumb(m.mod_syms["hit_test_grid"], tx, ty)
             self.assertEqual(got, expected, f"page 2 hit_test_grid({tx}, {ty}) returned {got}")
         # Former lower-corner page arrows/buttons were removed; only top-strip
@@ -6061,12 +6068,12 @@ int app_main(const fsx_v3_ctx *k) {
             frame = bytes(machine.mu.mem_read(front, FB_BYTES))
             # App 0 is slot 1 because slot 0 is the About tile.  Its center and
             # base pixels prove the default icon is present in the first frame.
-            self.assertEqual(frame_pixel(frame, 240, 138), 0xFFFF,
+            self.assertEqual(frame_pixel(frame, 240, 136), 0xFFFF,
                              "No-icon app must render default icon pixels in the first frame.")
-            self.assertEqual(frame_pixel(frame, 240, 114), 0x1A6B,
+            self.assertEqual(frame_pixel(frame, 240, 88), 0x1A6B,
                              "No-icon app must retain the default icon background.")
             # App 1 is slot 2; an unready icon remains the blank background-colored placeholder.
-            self.assertEqual(frame_pixel(frame, 400, 138), 0x0864,
+            self.assertEqual(frame_pixel(frame, 400, 136), 0x0864,
                              "An icon that is still loading must remain a blank placeholder.")
             del machine
             gc.collect()
@@ -6114,18 +6121,18 @@ int app_main(const fsx_v3_ctx *k) {
             changed_y, changed_x = np.nonzero(before != rendered)
             self.assertGreater(changed_x.size, 0,
                                f"{failure_kind}: the local default icon was not drawn.")
-            self.assertTrue(np.all((changed_x >= 208) & (changed_x < 368) &
-                                   (changed_y >= 88) & (changed_y < 264)),
+            self.assertTrue(np.all((changed_x >= 160) & (changed_x < 320) &
+                                   (changed_y >= 64) & (changed_y < 252)),
                             f"{failure_kind}: icon failure changed pixels outside app 0's grid cell.")
 
             flips_before = len(machine.flip_calls)
-            machine.call_thumb(machine.syms["present_buffer_ex"], B0_START, 106, 76, 1,
+            machine.call_thumb(machine.syms["present_buffer_ex"], B0_START, 68, 140, 1,
                                count=20_000_000)
             self.assertEqual(len(machine.flip_calls) - flips_before, 1,
                              f"{failure_kind}: the default icon must use one local present.")
             after_addr = machine.flip_calls[-1][3]
             after_frame = bytes(machine.mu.mem_read(after_addr, FB_BYTES))
-            self.assertEqual(frame_pixel(after_frame, 240, 138), 0xFFFF,
+            self.assertEqual(frame_pixel(after_frame, 240, 136), 0xFFFF,
                              f"{failure_kind}: failed icon must end on the default icon pixels.")
             del machine
             gc.collect()
@@ -6482,8 +6489,8 @@ int app_main(const fsx_v3_ctx *k) {
         app_reads = [row for row in frame_reads
                      if row[4].upper().endswith((".FXA", ".FTX1APP"))]
         pixels = [struct.unpack_from("<H", state["page_frame"]["raw"],
-                                     ((106 + (slot // 5) * 176 + 32) * 800 +
-                                      48 + (slot % 5) * 160 + 32) * 2)[0]
+                                     ((desk_icon_xy(slot)[1] + 64) * 800 +
+                                      desk_icon_xy(slot)[0] + 64) * 2)[0]
                   for slot in range(2)]
         print("W8_SYNC_FRAME " + json.dumps({
             "first_frame_icon_pixels_ready": sum(pixel == 0xF81F for pixel in pixels),
@@ -6753,8 +6760,7 @@ int app_main(const fsx_v3_ctx *k) {
         visible_count = max(0, min(slots, app_count - first_idx))
         for offset in range(visible_count):
             slot = first_slot + offset
-            x = 48 + (slot % 5) * 160 + 32
-            y = 106 + (slot // 5) * 176 + 32
+            x, y = (value + 64 for value in desk_icon_xy(slot))
             pixel = struct.unpack_from("<H", raw, (y * 800 + x) * 2)[0]
             test.assertEqual(pixel, 0xF81F,
                              f"Final page {page} is incomplete: icon slot {slot} is not ready.")
@@ -6873,7 +6879,7 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertGreater(changed_x.size, 0,
                            "The completed background icon did not change the presented frame.")
         self.assertTrue(np.all((changed_x >= 0) & (changed_x < 160) &
-                               (changed_y >= 88) & (changed_y < 264)),
+                               (changed_y >= 64) & (changed_y < 252)),
                         "Background icon completion changed pixels outside the single grid cell.")
         reads = machine.fread_calls[read_start:]
         app_reads = [row for row in reads
@@ -6898,18 +6904,15 @@ int app_main(const fsx_v3_ctx *k) {
         machine.run_from_root_hook(max_ticks=8)
         machine.enable_pmccntr_io_model()
         render = machine.mod_syms["render_and_present_launcher"]
-        radio_snapshot = 0x608AE9E0
-        radio_snapshot_size = 0x313
-        initial_radio = bytes(machine.mu.mem_read(radio_snapshot, radio_snapshot_size))
-        self.assertIn(initial_radio[0], (0x20, 0x24, 0x2A, 0x2B, 0x30, 0x31, 0x33, 0x37,
-                                         0x39, 0x3A, 0x40, 0x41, 0x50, 0x62, 0x70),
-                      "The desktop fixture must start with a valid radio status opcode.")
+        fsx_state = machine.syms["fsx"]
+        num_pages, cur_page = fsx_state + 100, fsx_state + 104
+        machine.write_u32(num_pages, 2)
 
-        band_bytes = 800 * 78 * 2
+        band_bytes = 800 * DESK_BAR * 2
 
         def read_band() -> np.ndarray:
             return np.frombuffer(bytes(machine.mu.mem_read(B0_START, band_bytes)),
-                                 dtype="<u2").reshape(78, 800).copy()
+                                 dtype="<u2").reshape(DESK_BAR, 800).copy()
 
         def render_band(top_only: int) -> np.ndarray:
             machine.call_thumb(render, top_only, count=100_000_000)
@@ -6918,36 +6921,33 @@ int app_main(const fsx_v3_ctx *k) {
         def pixel_diff(left: np.ndarray, right: np.ndarray) -> int:
             return int(np.count_nonzero(left != right))
 
-        fsx_state = machine.syms["fsx"]
         original_vfp_enabled = machine.read_u32(fsx_state + 0x44)
         vfp_modes = (0, 1) if original_vfp_enabled != 0 else (0,)
-        alternate_radio = bytearray(initial_radio)
-        struct.pack_into(">I", alternate_radio, 0x0A, 7074000)
         results = []
 
         for vfp_enabled in vfp_modes:
             machine.write_u32(fsx_state + 0x44, vfp_enabled)
-            machine.mu.mem_write(radio_snapshot, initial_radio)
+            machine.write_u32(cur_page, 0)
             baseline = render_band(0)
             before_full = bytes(machine.mu.mem_read(B0_START, FB_BYTES))
 
-            machine.mu.mem_write(radio_snapshot, bytes(alternate_radio))
+            machine.write_u32(cur_page, 1)
             alternate_first = render_band(1)
             alternate_second = render_band(1)
             repeated_diff = pixel_diff(alternate_first, alternate_second)
 
-            machine.mu.mem_write(radio_snapshot, initial_radio)
+            machine.write_u32(cur_page, 0)
             restored = render_band(1)
             restored_diff = pixel_diff(baseline, restored)
             changed_rows = np.flatnonzero(np.any(baseline != alternate_first, axis=1)).tolist()
             after_full = np.frombuffer(bytes(machine.mu.mem_read(B0_START, FB_BYTES)),
                                        dtype="<u2").reshape(480, 800)
             before_pixels = np.frombuffer(before_full, dtype="<u2").reshape(480, 800)
-            outside_diff = int(np.count_nonzero(before_pixels[78:] != after_full[78:]))
+            outside_diff = int(np.count_nonzero(before_pixels[DESK_BAR:] != after_full[DESK_BAR:]))
             results.append({
                 "vfp_enabled": vfp_enabled,
-                "radio_change_pixels": pixel_diff(baseline, alternate_first),
-                "radio_change_rows": [changed_rows[0], changed_rows[-1]] if changed_rows else [],
+                "page_change_pixels": pixel_diff(baseline, alternate_first),
+                "page_change_rows": [changed_rows[0], changed_rows[-1]] if changed_rows else [],
                 "repeated_refresh_diff_pixels": repeated_diff,
                 "restored_refresh_diff_pixels": restored_diff,
                 "outside_top_strip_diff_pixels": outside_diff,
@@ -6955,14 +6955,58 @@ int app_main(const fsx_v3_ctx *k) {
 
         machine.write_u32(fsx_state + 0x44, original_vfp_enabled)
         print("W8_TOP_STRIP_PIXEL_DIFF " + json.dumps(results, sort_keys=True))
-        self.assertTrue(all(item["radio_change_pixels"] > 0 for item in results),
-                        "Changing the radio frequency must change visible top-strip pixels.")
+        self.assertTrue(all(item["page_change_pixels"] > 0 for item in results),
+                        "Changing the page number must change visible title-bar pixels.")
         self.assertTrue(all(item["repeated_refresh_diff_pixels"] == 0 for item in results),
                         "Repeated top-only refreshes must not accumulate translucent pixels.")
         self.assertTrue(all(item["restored_refresh_diff_pixels"] == 0 for item in results),
-                        "Returning to the original radio state must reproduce the full-rendered top strip.")
+                        "Returning to the original page number must reproduce the full-rendered top strip.")
         self.assertTrue(all(item["outside_top_strip_diff_pixels"] == 0 for item in results),
                         "A top-only refresh must not change pixels below its dirty rows.")
+
+    def test_106_title_bar_buttons_are_legible_and_radio_data_is_gone(self) -> None:
+        machine = R9Machine(skip_splash=True)
+        machine.run_from_root_hook(max_ticks=8)
+        fsx_state = machine.syms["fsx"]
+        swap_ready = fsx_state + 0x10C
+
+        def frame() -> np.ndarray:
+            machine.call_thumb(machine.mod_syms["render_launcher"], B0_START, count=400_000_000)
+            return np.frombuffer(bytes(machine.mu.mem_read(B0_START, FB_BYTES)),
+                                 dtype="<u2").reshape(480, 800).copy()
+
+        def luminance(pixel: int) -> float:
+            channels = ((pixel >> 11) / 31.0, ((pixel >> 5) & 63) / 63.0, (pixel & 31) / 31.0)
+            linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+            return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+        for language in (1, 2):
+            machine.write_u32(machine.syms["fsx_lang_platform"], language)
+            machine.write_u32(swap_ready, 1)
+            shot = frame()
+            for button, left, width in ((3, 372, 144), (1, 524, 128), (2, 660, 128)):
+                inside = shot[12:52, left + 8:left + width - 8]
+                fill = int(shot[14, left + width // 2])
+                ratio = (luminance(0xFFFF) + 0.05) / (luminance(fill) + 0.05)
+                self.assertGreaterEqual(ratio, 7.0, f"button {button} fill {fill:#06x}")
+                rows, cols = np.nonzero(inside == 0xFFFF)
+                self.assertGreaterEqual(int(rows.max() - rows.min()) + 1, 18,
+                                        f"button {button} text is too small in language {language}")
+                self.assertGreater(int(cols.min()), 0, f"button {button} text touches its edge")
+                self.assertLess(int(cols.max()), inside.shape[1] - 1)
+                for tx in (left, left + width - 1):
+                    for ty in (8, 55):
+                        self.assertEqual(machine.call_thumb(machine.mod_syms["launcher_hit_btn"], tx, ty),
+                                         button, f"touch ({tx}, {ty})")
+            machine.write_u32(swap_ready, 0)
+            self.assertEqual(machine.call_thumb(machine.mod_syms["launcher_hit_btn"], 400, 30), 0,
+                             "A hidden return button must not react to touch.")
+            before = frame()
+            snapshot = bytearray(machine.mu.mem_read(0x608AE9E0, 0x313))
+            struct.pack_into(">I", snapshot, 0x0A, 7074000)
+            machine.mu.mem_write(0x608AE9E0, bytes(snapshot))
+            self.assertTrue(np.array_equal(before, frame()),
+                            "The launcher must not show frequency or other radio data.")
 
     def test_100_w10_full_swap_pending_page_flip_presents_one_complete_frame(self) -> None:
         machine, _before, frames, visible_writes = self._u4_page_trace(
@@ -7402,12 +7446,11 @@ int app_main(const fsx_v3_ctx *k) {
 
     @staticmethod
     def _t6_icon_crop(frame: bytes, slot: int) -> bytes:
-        x = 48 + (slot % 5) * 160
-        y = 106 + (slot // 5) * 176
+        x, y = desk_icon_xy(slot)
         rows = []
-        for row in range(64):
+        for row in range(DESK_ICON):
             start = ((y + row) * 800 + x) * 2
-            rows.append(frame[start:start + 64 * 2])
+            rows.append(frame[start:start + DESK_ICON * 2])
         return b"".join(rows)
 
     def _t6_render_icon(self, machine: R9Machine, page: int, idx: int, slot: int) -> bytes:
@@ -7616,8 +7659,8 @@ int app_main(const fsx_v3_ctx *k) {
                                  f"Current-page icon {idx} was not resident in its B1 RGB cache slot.")
                 self.assertEqual(cache_alpha, 0xFF,
                                  f"Current-page icon {idx} lost its opaque B1 alpha pixel.")
-                x = 48 + (slot % 5) * 160 + px
-                y = 106 + (slot // 5) * 176 + py
+                x = desk_icon_xy(slot)[0] + px * 2
+                y = desk_icon_xy(slot)[1] + py * 2
                 visible_rgb = struct.unpack_from("<H", return_frame, (y * 800 + x) * 2)[0]
                 self.assertEqual(visible_rgb, cache_rgb,
                                  f"Current-page icon {idx} was not immediately presented from B1.")
@@ -7653,9 +7696,8 @@ int app_main(const fsx_v3_ctx *k) {
         blank = state["placeholder_crops"][1]
         for idx, slot in self._t6_page_items(11, 1):
             page_frame = self._t6_render_icon(machine, 1, idx, slot)
-            x = 48 + (slot % 5) * 160
-            y = 106 + (slot // 5) * 176
-            center = struct.unpack_from("<H", page_frame, ((y + 32) * 800 + x + 32) * 2)[0]
+            x, y = desk_icon_xy(slot)
+            center = struct.unpack_from("<H", page_frame, ((y + 64) * 800 + x + 64) * 2)[0]
             self.assertEqual(center, 0xFFFF,
                              f"Mutated launch failed to hide probe pixels in app {idx}'s icon.")
             self.assertNotEqual(self._t6_icon_crop(page_frame, slot), blank[idx],

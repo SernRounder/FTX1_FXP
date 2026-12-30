@@ -20,6 +20,7 @@
 | `test_fsx_r9.FSXR9FullTests.test_104_w10_fb1_not_borrowed_during_async_restore` | platform | 平台门槛：验证 full SWAP、FB1 独立保护状态和完整帧翻页 |
 | `test_fsx_r9.FSXR9FullTests.test_105_w11_scope_band_bad_front_drops_band_without_reboot` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_105_w11_scope_band_bad_front_drops_band_without_reboot 直接检查（M1/F6） |
 | `test_fsx_r9.FSXR9FullTests.test_105_w8_top_strip_redraw_restores_background_without_accumulation` | platform | 平台门槛：验证顶部横条局部刷新恢复背景且不累积半透明像素 |
+| `test_fsx_r9.FSXR9FullTests.test_106_title_bar_buttons_are_legible_and_radio_data_is_gone` | platform | 平台门槛：标题栏按钮对比度、字高与触摸区一致，桌面不再显示频率等电台数据 |
 | `test_fsx_r9.FSXR9FullTests.test_106_w11_scope_band_read_failure_drops_band_without_reboot` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_106_w11_scope_band_read_failure_drops_band_without_reboot 直接检查（M1/F6） |
 | `test_fsx_r9.FSXR9FullTests.test_107_w11_scope_band_crc_failure_drops_band_without_reboot` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_fsx_r9.test_107_w11_scope_band_crc_failure_drops_band_without_reboot 直接检查（P1/P2/P3） |
 | `test_fsx_r9.FSXR9FullTests.test_108_w11_legacy_scope_header_remains_valid` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_fsx_r9.test_108_w11_legacy_scope_header_remains_valid 直接检查（P1/P2/P3） |

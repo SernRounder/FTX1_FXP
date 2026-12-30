@@ -438,7 +438,7 @@ class V3RuntimeTests(unittest.TestCase):
         ), 0)
 
     def test_min_platform_v301_package_accepted_on_v319_platform(self) -> None:
-        """Packages built with older min_platform values run on the 0x00030109 platform."""
+        """Packages built with older min_platform values run on the 0x0003010A platform."""
         tmp = ROOT / "tmp" / "v3-runtime"
         tmp.mkdir(parents=True, exist_ok=True)
         source = tmp / "compat_v301.c"
@@ -449,8 +449,8 @@ class V3RuntimeTests(unittest.TestCase):
             '#include "fsx_v3_api.h"\n'
             'int app_main(const fsx_v3_ctx *k) {\n'
             '  if (k->abi_version != 0x0301u) return -1;\n'
-            '  if (k->platform_version != 0x00030109u) return -2;\n'
-            '  if (k->sys.platform_version() != 0x00030109u) return -3;\n'
+            '  if (k->platform_version != 0x0003010Au) return -2;\n'
+            '  if (k->sys.platform_version() != 0x0003010Au) return -3;\n'
             '  return 31;\n'
             '}\n', encoding="ascii")
         subprocess.run([
@@ -478,7 +478,7 @@ class V3RuntimeTests(unittest.TestCase):
                                      (0x00030100, 31), (0x00030101, 31),
                                      (0x00030103, 31), (0x00030104, 31),
                                      (0x00030105, 31), (0x00030106, 31), (0x00030107, 31),
-                                     (0x00030108, 31), (0x00030109, 31), (0x0003010A, 0xFFFFFFFF)):
+                                     (0x00030108, 31), (0x00030109, 31), (0x0003010A, 31), (0x0003010B, 0xFFFFFFFF)):
             mu, _state = self._machine(code, bss, entry | int(thumb), with_rom=True)
             hdr = bytearray(mu.mem_read(HEADER_ADDR, pack.APP_HEADER_BYTES))
             struct.pack_into("<I", hdr, 24, min_ver)

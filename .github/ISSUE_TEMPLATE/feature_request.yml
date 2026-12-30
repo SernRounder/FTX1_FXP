@@ -1,0 +1,23 @@
+name: 功能建议 / Feature request
+description: 建议新功能、App 或接口 / Suggest a feature, app, or interface
+labels: [enhancement]
+body:
+  - type: textarea
+    id: use
+    attributes:
+      label: 用途 / Use case
+      description: 想解决什么问题 / What problem it would solve
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 设想 / Proposal
+      description: 开发者可写明所需数据、控制、速率和延迟 / Developers can list the data, control, rate, and latency needed
+  - type: dropdown
+    id: tx
+    attributes:
+      label: 是否涉及发射 / Does it transmit?
+      options: [否 / No, 是 / Yes, 不确定 / Not sure]
+    validations:
+      required: true

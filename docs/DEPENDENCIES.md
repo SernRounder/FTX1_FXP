@@ -2,17 +2,17 @@
 
 本文件集中记录复现构建和回归所需的工具链、输入资产、测试转储与 ROM 绑定点。选择新增 `DEPENDENCIES.md`，而不扩写 `ARCHITECTURE.md`：这些版本、哈希、环境变量和补丁绑定属于构建 / 测试输入契约，不是运行时内存架构。
 
-本文件面向 v3.1.5c 所对应的 DISPLAY V0110 与 MAIN V0113。工具链路径使用环境变量或目录占位符，不记录本机绝对路径。当前平台版本、构建和测试入口分别见 `README.md:3-5,28-55`、`docs/TESTING.md:21-38,70-75`。
+本文件面向 v3.1.5c 所对应的 DISPLAY V0110 与 MAIN V0113。工具链路径使用环境变量或目录占位符，不记录本机绝对路径。当前平台版本、构建和测试入口分别见 `docs/BUILD.md`、`docs/TESTING.md:21-38,70-75`。
 
 ## 工具链
 
 | 依赖 | 版本 / 参数 | 用途与约束 | 证据 |
 |---|---|---|---|
-| Zig | `0.14.1` | DISPLAY / MAIN 构建入口接受 `FXP_ZIG` 等环境变量；版本必须与本轮 release lock 一致 | `README.md:28-30`、`impl/build_r9.py:122-135` |
-| GNU RX | `gcc-rx-elf 13.2.0` | MAIN 审计与 RX 目标工具；通过 `FXP_RX_TOOLCHAIN` 指定工具链 `bin` 目录 | `README.md:30`、`docs/TESTING.md:72-75` |
+| Zig | `0.14.1` | DISPLAY / MAIN 构建入口接受 `FXP_ZIG` 等环境变量；版本必须与本轮 release lock 一致 | `docs/BUILD.md`、`impl/build_r9.py:122-135` |
+| GNU RX | `gcc-rx-elf 13.2.0` | MAIN 审计与 RX 目标工具；通过 `FXP_RX_TOOLCHAIN` 指定工具链 `bin` 目录 | `docs/BUILD.md`、`docs/TESTING.md:72-75` |
 | Clang / LLD | 版本由调用环境提供；快照不锁定 | 按目标单元选择 `-mthumb` 或 `-marm`；浮点配置包括 `-mfloat-abi=soft`、`softfp` 和 `-mfpu=vfpv3-d16` | 不将维护者本机编译器版本作为项目锁 | 参数证据：`impl/build_r9.py:425-446,545-569`；SDK 要求见 `sdk/README_zh.md:18-29` |
 | Python 测试环境 | Python 3；测试依赖见测试指南 | 使用独立 Python venv；包版本由调用环境管理，不是此快照的锁。转储分析前设置 `ulimit -v 16000000`，worker 也受该默认限制 | `docs/TESTING.md:49,70-75` |
-| FXP 构建环境 | Python 3 与仓库列出的构建依赖 | 使用 `FXP_ZIG` / `FXP_RX_TOOLCHAIN` 环境指定工具位置；不要固化本机绝对路径 | 精确解释器与包版本属于维护者本机环境记录，不作为公开版本锁；依赖入口见 `README.md:30`、`docs/TESTING.md:70-75` |
+| FXP 构建环境 | Python 3 与仓库列出的构建依赖 | 使用 `FXP_ZIG` / `FXP_RX_TOOLCHAIN` 环境指定工具位置；不要固化本机绝对路径 | 精确解释器与包版本属于维护者本机环境记录，不作为公开版本锁；依赖入口见 `docs/BUILD.md`、`docs/TESTING.md:70-75` |
 | 通用分析 venv | `unicorn`、`capstone`、`keystone-engine`、`fontTools` 等 | 与 FXP 专用环境分开记录；快照不锁定这些本机包版本 | 依赖名见 `docs/TESTING.md:70-75`；具体版本由调用环境管理 |
 
 可移植路径示例只使用占位符，不是新增项目选项：
@@ -34,9 +34,9 @@ export FSX_FONTS_DIR="${FONTS_DIR}"
 | 官方 MAIN SFL | V0113，配对构建输入 | `de02ce415b37ca6621ed0bac2f8e7bd63d45f3022a62868598950502ed033f5c` | 维护者本机官方输入清单记录；原始输入未随公开仓库分发 |
 | 中文 DISPLAY 派生基线 | V0110 | `f7edc06917483fcfefcf9519bd6f20863338600d21530e69a9d2fe27d794e9ac` | `impl/build_r9.py:48-58`；不是原始官方 SFL |
 | SQ9PD 英文 DISPLAY 基线 | V35 派生基线 | `82bee0eb41937819ec03be5a7528c595365850dad9cdf0582c9df7473849be7c` | `impl/build_r9.py:48-58`；作为英文基线输入，不替代官方 MAIN / DISPLAY |
-| `NotoSans-Regular.ttf` | Noto Sans | `89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d` | `README.md:32-40`；需使用锁定的 Ubuntu 软件包文件 |
-| `NotoSansCJK-Regular.ttc` | Noto Sans CJK `2.004` | `b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a` | `README.md:32-40` |
-| `DejaVuSans.ttf` | DejaVu Sans | `b4c632e3cdf9acc7f28758fb5a323c8524d7fc6660d46904d9b6cbe2809c419c` | `README.md:32-40` |
+| `NotoSans-Regular.ttf` | Noto Sans | `89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d` | `docs/BUILD.md`；需使用锁定的 Ubuntu 软件包文件 |
+| `NotoSansCJK-Regular.ttc` | Noto Sans CJK `2.004` | `b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a` | `docs/BUILD.md` |
+| `DejaVuSans.ttf` | DejaVu Sans | `b4c632e3cdf9acc7f28758fb5a323c8524d7fc6660d46904d9b6cbe2809c419c` | `docs/BUILD.md` |
 | SQ9PD 字体夹具 `sq9pd-v35-font.SFL` | 英文基线字体输入 | `d77fd9bdae140bee25096a5c867f8e46086c24320ce80fff6eb991314fe82bdc` | `release-inputs/SHA256SUMS.json:7,22-28` |
 
 原始官方 SFL 与字体源文件不随 release-root 快照分发。哈希锁只能证明预期输入值；若未取得对应原始文件，本轮不能独立重算哈希。`release-inputs/README.md:2-4` 说明公开输入边界。

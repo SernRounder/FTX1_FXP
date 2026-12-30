@@ -1,91 +1,169 @@
-# FSX v3 for Yaesu FTX-1
+**简体中文** | [English](README_en.md)
 
-FSX v3.1.9 是当前正式发布版本，2026-12-30 已通过实机验证：USB 文件通道测速与网页安装 App 均正常，传输没有停顿。平台版本字段为 `0x00030109`；应用和模块 ABI 保持 `0x0301`，现有兼容 App 无需重新编译。
+# FSX：Yaesu FTX-1 应用平台与中文固件
 
-发布仓库的 `main` 指向 FSX v3.1.9；旧分支 `v3.1.6`、`v3.1.5`、`v3.1.4`、`v3.1.3`、`v3.1.2`、`v3.1.0`、`v3.0.1`、`feat/v3.0.2`、`v2` 均保留，标签 `v2.0`、`v3.0.0` 和 `v3.1.6` 保留。USB 文件通道让电脑可通过电台 USB HRI 串口管理平台文件和 App；配套网页 APP 平台提供社区市场、电台 App 与文件管理。本仓库包含构建源码、SDK、可复现测试体系、双语固件包和开发资料。CW 译码与 FT8/FT4/JS8 源码位于 `apps/cw_skimmer/` 与 `apps/ft8/`；其他 FXP v2 插件迁移说明见 [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) 和 [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md)。
+FSX 在 Yaesu FTX-1 上增加了一个可以安装 App 的桌面，并提供简体中文界面、按键自定义、驻波扫描和多项缺陷修复。App 放在 SD 卡上，也可以用浏览器通过 USB 直接安装。开发者可以用 C 语言和随附的 SDK 编写自己的 App。
 
-## 发布内容
+**当前版本：v3.1.10**（2026-12-31 发布，已通过实机验证）· [下载](https://github.com/SernRounder/FTX1_FXP/releases/latest) · [发布说明](RELEASE-NOTES.md) · [网页平台](https://s.dunklive.cn/) · [App 市场仓库](https://github.com/iCassius/FTX1_FXP-apps)
 
-- `release/zh/FTX-1/` 与 `release/en/FTX-1/`：配套的 MAIN、DISPLAY 固件和基础 SD 卡目录（含运行时模块、字库与 10 个平台内置应用；CW / FT8 / FT4 / JS8 插件需按下方说明另行从源码构建）。
-- `sdk/`：API 头文件（ABI `0x0301`）、链接脚本、打包器、应用构建器、DEMO3/CUBE3D 示例和模板。
-- `release-inputs/`：可公开的构建输入、补丁、字体许可证和哈希清单。不含 Yaesu 官方 MAIN/DISPLAY 原始 SFL，也不含字体源文件。
-- `docs/`：API 与参考手册（[`API-V3.md`](docs/API-V3.md)、[`API-REFERENCE.md`](docs/API-REFERENCE.md)）、[`APP-DEVELOPMENT.md`](docs/APP-DEVELOPMENT.md) App 开发指南、[`DEVELOPER-GUIDE.md`](docs/DEVELOPER-GUIDE.md)、[`TESTING.md`](docs/TESTING.md)、[`MEMORY-MAP.md`](docs/MEMORY-MAP.md)、[`PITFALLS.md`](docs/PITFALLS.md)、[`DEPENDENCIES.md`](docs/DEPENDENCIES.md)、架构（[`ARCHITECTURE.md`](docs/ARCHITECTURE.md)）、数据来源（[`DATA-SOURCES.md`](docs/DATA-SOURCES.md)）、契约（[`CONTRACT-V3.md`](docs/CONTRACT-V3.md)）及 FXP v2 迁移说明。
-- `apps/cw_skimmer/`、`apps/ft8/`：已迁移至 FSX ABI `0x0301`（兼容 v3.0.1 及更新版本）的 CW 译码器与 FT8/FT4/JS8 应用源码及构建脚本。
-- `tools/selftest/`：PC 端 USB 文件通道自测、测速工具与离线协议回放测试。
+![FSX 桌面](docs/images/desktop-zh.png)
+
+> [!WARNING]
+> 这是非官方固件，与 Yaesu 无隶属关系。刷写有风险，可能影响保修。请先备份电台设置，并准备好官方 MAIN 和 DISPLAY 固件用于恢复。发射类功能请先接假负载测试，并遵守当地法规。
+
+## 功能
+
+### 电台功能
+
+| 功能 | 说明 | 作者 |
+|---|---|---|
+| 简体中文 | 中文菜单、中文信道名和地名（仅中文版） | BI7KGD |
+| 手咪 P1–P4 | 增加“短按上一次”和“短按菜单”（仅中文版） | BI7KGD |
+| APRS 自定义路径 | 可选 PATH1–PATH4，用网页平台写入 | BI7KGD |
+| 底栏自定义 | 4 页共 20 个按键 | SQ9PD |
+| 驻波扫描 | 扫描并绘制驻波曲线；**扫描时会发射** | SQ9PD |
+| 98–99 MHz 接收修复 | 修正该频段的本振参数 | BD7PPA |
+| CAT 控制 ATAS 修复 | 修复只能向上调的问题 | BI7KGD |
+
+### 应用平台
+
+- **桌面**：图标式桌面，支持触摸和旋钮，界面可用中文或英文。
+- **USB 安装**：浏览器连接电台后，可以安装和删除 App、管理数据文件，不用拔 SD 卡。
+- **系统文件保护**：USB 通道只能写入 App 和 App 数据，不能改动系统文件，也不能刷写固件。
+- **App 接口**：图形、文件、输入、音频、频谱、电台状态、多任务等，见 [API 手册](docs/API-V3.md)。
+- **开放源码**：平台、SDK、测试和构建脚本都在本仓库。
+
+### App
+
+| App | 说明 | 获取方式 | 状态 |
+|---|---|---|---|
+| CW 译码 | 双瀑布图，最多 4 通道译码 | App 市场 | 可用；发射部分未经实机验证 |
+| FT8 / FT4 / JS8 | 数字模式 | [自行构建](docs/BUILD.md#可选插件cw--ft8--ft4--js8) | 发射链路未经实机验证 |
+| 频率仪表 | 大字频率和 S 表 | 随发布包提供 | 可用 |
+| 音频采集 | 录制接收音频，显示波形和频谱 | 随发布包提供 | 可用 |
+| 系统信息 | 系统、电台和存储诊断 | 随发布包提供 | 可用 |
+| 触摸校准、CUBE3D、性能测试等 | 工具和示例 | 随发布包提供 | 可用 |
+| 打砖块 | 旋钮控制的小游戏 | App 市场 | 未经实机验证 |
+| DMR 同步诊断 | 早期开发工具 | 随发布包提供 | 仅供开发，不能收听 DMR |
+
+## 截图
+
+| CW 译码 | 频率仪表 |
+|---|---|
+| ![CW 译码](docs/images/app-cw-zh.png) | ![频率仪表](docs/images/app-freqhud-zh.png) |
+| **音频采集** | **CUBE3D** |
+| ![音频采集](docs/images/app-audiocap-zh.png) | ![CUBE3D](docs/images/app-cube3d-zh.png) |
+
+网页平台的 App 管理：
+
+![网页 App 平台](docs/images/web-apps-zh.png)
+
+截图由仿真器运行正式固件和 App 生成，网页连接的是模拟电台；频率等数据为示例。
 
 ## 安装
 
-1. 备份电台设置，并保留与设备对应的官方 MAIN、DISPLAY SFL，以便恢复。
-2. 将 `release/zh/FTX-1/` 或 `release/en/FTX-1/` 中的整个 `FTX-1` 目录复制到 SD 卡根目录。目录内包括 MAIN/DISPLAY SFL 和 `APP/` 内容；不要只复制应用目录。
-3. 按电台的固件更新流程依次更新 MAIN 和 DISPLAY，并使用同一语言目录中的配套文件。不要混用不同语言包或不同版本的 SFL。
-4. 更新完成后重新启动电台，SD 卡保持插入。
+**适用版本**：基于官方 MAIN V01-13 和 DISPLAY V01-10。其他模块保持官方版本，不需要刷写。
 
-发射接口：实机链路尚待验证；需要发射功能的开发者请按[发射 API 文档](docs/TX-API.md)自行适配。
+1. 从 [Releases](https://github.com/SernRounder/FTX1_FXP/releases/latest) 下载中文包 `zh` 或英文包 `en`，并核对 SHA-256。
+2. 把包内的 `FTX-1` 文件夹复制到 SD 卡根目录并覆盖。已安装的 App 可以保留。
+3. 关机，按住 `QMB`、`V/M`、`M►V` 三个键开机，进入 `FIRMWARE UPDATE`。**不要转动 `FUNC` 旋钮，直接触摸屏幕选择。**
+4. 刷写对应的模块，全程不要断电：
 
-## 恢复官方固件
+   | 原来的版本 | 需要刷写 |
+   |---|---|
+   | 官方固件，或 v3.1.6 及更早版本 | MAIN 和 DISPLAY |
+   | v3.1.9 | 只刷 DISPLAY |
 
-关机后按住 `QMB`、`V/M` 与 `M►V` 进入 `FIRMWARE UPDATE`。从 SD 卡选择用户自备的官方 MAIN 和 DISPLAY SFL，按 Yaesu 固件更新流程恢复两部分。恢复前确认官方 SFL 与设备区域和硬件版本相符。
+5. 重新开机，SD 卡保持插入。按底栏的 `APP` 键（或长按 `FUNC`）进入平台，在“关于”页确认版本为 v3.1.10。
 
-## 从官方 SFL 构建
+MAIN 和 DISPLAY 必须来自同一个语言包，不要混用。
 
-构建需要用户自行取得匹配的官方 MAIN V01-13 与 DISPLAY V01-10 SFL。构建器校验类型、容器 CRC 和 SHA-256；不要将官方原始 SFL 加入公开发布目录。工具链建议使用 GNU-RX 13.2.0 与 Zig 0.14.1。Python 构建环境需要 `pyelftools`、`capstone`、`Pillow`、`keystone-engine` 和 `fontTools`。
+### 用网页安装 App
 
-字体源文件不随仓库分发。按下表下载，放到仓库根目录的 `fonts/`（或传给 `--fonts-dir` 的目录），文件名和 SHA-256 必须匹配：
+1. 用 USB 线连接电台，进入 FSX 桌面，标题栏显示“USB 就绪”。
+2. 用桌面版 Chrome 或 Edge 打开[网页平台](https://s.dunklive.cn/)，进入“APP 平台”并连接电台。
+3. 在社区市场点“安装到电台”，也可以选择本地的 `.ftx1app` 文件。
 
-| 文件 | 上游 / 版本 | 官方下载地址 | SHA-256 |
-|---|---|---|---|
-| `NotoSans-Regular.ttf` | Ubuntu 软件包 fonts-noto-core 20201225-2build1 | [fonts-noto-core_20201225-2build1_all.deb](http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-core_20201225-2build1_all.deb)，取包内 `usr/share/fonts/truetype/noto/NotoSans-Regular.ttf` | `89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d` |
-| `NotoSansCJK-Regular.ttc` | Noto Sans CJK 2.004 | [03_NotoSansCJK-OTC.zip](https://github.com/notofonts/noto-cjk/releases/download/Sans2.004/03_NotoSansCJK-OTC.zip)，取包内 `NotoSansCJK-Regular.ttc` | `b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a` |
-| `DejaVuSans.ttf` | Ubuntu 软件包 fonts-dejavu-core 2.37-8build1 | [fonts-dejavu-core_2.37-8build1_all.deb](http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8build1_all.deb)，取包内 `usr/share/fonts/truetype/dejavu/DejaVuSans.ttf` | `b4c632e3cdf9acc7f28758fb5a323c8524d7fc6660d46904d9b6cbe2809c419c` |
+### 恢复官方固件
 
-注意：Noto Sans 和 DejaVu Sans 在上游发布包中的文件与此处锁定的不是同一份（字节不同），请使用上表中的 Ubuntu 软件包。`.deb` 可以用 `dpkg-deb -x` 或 `ar x` 加 `tar` 解开。
+把官方 MAIN 和 DISPLAY 的 SFL 文件放到 SD 卡的 `FTX-1` 文件夹，用同样的三键方式进入更新页，把两个模块都刷回官方版本。
+
+## 常见问题
+
+<details>
+<summary>点 App 没有反应，或者提示被拒绝</summary>
+
+看屏幕底部的提示。常见原因是 App 要求更高的平台版本，或者文件损坏。更新平台或重新安装 App 即可。
+</details>
+
+<details>
+<summary>网页找不到电台</summary>
+
+需要桌面版 Chrome 或 Edge，电台要停留在 FSX 桌面，并选择名称含 HRI 的串口。不要让其他软件占用这个串口。
+</details>
+
+<details>
+<summary>旧的 App 还能用吗？</summary>
+
+能。v3 系列的 App 接口（ABI `0x0301`）没有变化。v2 的 `.FXP` 插件需要[迁移](docs/MIGRATE-FXP-V2-TO-V3.md)。
+</details>
+
+<details>
+<summary>怎样反馈问题？</summary>
+
+在 [Issues](https://github.com/SernRounder/FTX1_FXP/issues) 选择“问题反馈”，附上版本号、操作步骤和 SD 卡上的 `FTX-1/APP/FSX.LOG`。上传前请检查日志和截图里有没有呼号、DMR ID 等个人信息。
+</details>
+
+## 开发方向
+
+平台接口已经稳定，接下来以 App 为主。以下是方向，不是承诺的时间表。
+
+| 方向 | 状态 |
+|---|---|
+| 发射链路的实机验证（CW、数字模式） | 接口已有，待验证，欢迎有测试条件的开发者参与 |
+| FT8 / FT4 / JS8 完善并进入 App 市场 | 源码已迁移到 v3 |
+| 驻波扫描 App | 待从 v2 迁移；电台自带的驻波扫描可以正常使用 |
+| DMR 接收 | 研究阶段，正在评估机内音频能否用于解码 |
+| App 市场开放投稿 | 目前由维护者审核发布，可以提交 PR |
+| 更多宽带频谱和电台状态接口 | 调研阶段 |
+
+有想法请开一个[功能建议](https://github.com/SernRounder/FTX1_FXP/issues/new/choose)。
+
+## 参与贡献
+
+- **写 App**：从 [SDK](sdk/README_zh.md) 和 [App 开发指南](docs/APP-DEVELOPMENT.md)开始，完成后提交到 [App 市场仓库](https://github.com/iCassius/FTX1_FXP-apps)。
+- **改平台**：先看[贡献指南](CONTRIBUTING.md)，再看[从源码构建](docs/BUILD.md)和[测试说明](docs/TESTING.md)。
+- **测试**：反馈不同使用场景的实机结果，特别是发射功能和长时间运行。
+- **翻译**：改进中英文界面和文档。
+
+最小的 App 只需要一个 C 文件：
 
 ```sh
-mkdir -p inputs tmp fonts
-# 将用户自备的官方 SFL 放入 inputs/
-export TMPDIR="$PWD/tmp"
-export FXP_RX_TOOLCHAIN="toolchains/gcc-rx-elf/bin"
-export FXP_ZIG="toolchains/zig"
-python3 tools/build_release.py \
-  --official-main inputs/FTX-1_MAIN_V0113.SFL \
-  --official-display inputs/FTX-1_DISPLAY_V0110.SFL \
-  --fonts-dir fonts \
-  --out-dir out/release
+mkdir -p out tmp
+TMPDIR="$PWD/tmp" python3 sdk/tools/build_app.py sdk/template/main.c \
+  --out out/MyApp.ftx1app \
+  --name-zh "我的应用" --name-en "My App" \
+  --summary-zh "第一个 App" --summary-en "My first app"
 ```
 
-如需分离 Python 依赖环境，可通过 `--fxp-python` 指定包含 `pyelftools`、`capstone`、`Pillow` 的解释器，通过 `--recipe-python` 指定包含 `keystone-engine`、`fontTools`、`Pillow` 的解释器。工具会拒绝覆盖已有输出目录；请每次使用新的输出目录。发布输入和外置字体清单位于 `release-inputs/SHA256SUMS.json`。发射接口：实机链路尚待验证；需要发射功能的开发者请按[发射 API 文档](docs/TX-API.md)自行适配。
+## 文档
 
-### 构建可选插件（CW / FT8 / FT4 / JS8）与测试体系
+| 主题 | 文档 |
+|---|---|
+| App 开发 | [开发指南](docs/APP-DEVELOPMENT.md) · [API 手册](docs/API-V3.md) · [API 参考](docs/API-REFERENCE.md) · [发射接口](docs/TX-API.md) · [常见陷阱](docs/PITFALLS.md) |
+| 平台开发 | [架构](docs/ARCHITECTURE.md) · [平台契约](docs/CONTRACT-V3.md) · [内存布局](docs/MEMORY-MAP.md) · [构建](docs/BUILD.md) · [测试](docs/TESTING.md) |
+| 固件来源 | [固件组合](COMPOSITION.md) · [数据来源](docs/DATA-SOURCES.md) · [第三方声明](THIRD_PARTY_NOTICES.md) |
 
-`release/{zh,en}/FTX-1/APP/` 默认只含平台核心应用；CW 译码与数字模式插件可按需从源码构建后放入 SD 卡 `FTX-1/APP/`：
+## 作者与致谢
 
-```sh
-# 1. 构建 CW 译码器 (apps/cw_skimmer/ -> CW.ftx1app)
-FXP_ZIG="$FXP_ZIG" python3 apps/cw_skimmer/build_cw_v3.py --out-dir out/plugins
+| 贡献 | 作者 |
+|---|---|
+| FSX 平台（合作开发） | BI7KGD（[iCassius](https://github.com/iCassius)）、BD8DIN（[SernRounder](https://github.com/SernRounder)） |
+| 中文支持与汉化、中文写频、手咪和 APRS 自定义、ATAS 修复 | BI7KGD |
+| CW 译码、FT8/FT4/JS8、FXP v2 插件平台 | BD8DIN |
+| 底栏自定义、驻波扫描 | SQ9PD（[Yaesu-FTX-1-mod](https://github.com/sq9pd/Yaesu-FTX-1-mod)） |
+| 98–99 MHz 接收修复 | BD7PPA |
 
-# 2. 构建 FT8 / FT4 / JS8（FT8/FT4 需外置 --ft8-lib 源码目录；JS8 词典由 GPL-3.0+ 上游源码生成）
-FXP_ZIG="$FXP_ZIG" python3 apps/ft8/build_ft8_v3.py \
-  --ft8-lib /path/to/ft8_lib \
-  --out-dir out/plugins --install-sd
-# 或单独生成 JS8 JSC 分页词典至 SD 目录 FTX-1/APP/DATA/js8/JSC/ (00.BIN..FF.BIN)
-python3 apps/ft8/build_js8_dictionary.py out/plugins/zh/FTX-1/APP/DATA/js8/JSC
-```
+## 许可
 
-离线测试与契约验证流水线使用方式见 [`docs/TESTING.md`](docs/TESTING.md)。
-
-## SDK 入口
-
-从 `sdk/README_zh.md` 开始。最小应用模板在 `sdk/template/main.c`；独立示例在 `sdk/examples/`。`sdk/tools/build_app.py` 会编译并生成 `.ftx1app`。应用应只声明实际需要的能力，并检查 ABI、结构大小和可选函数指针。
-
-## 参与开发
-
-新接口、应用开发与贡献流程见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
-
-## 贡献署名
-
-- 简中支持、菜单汉化及中文写频、手咪/APRS 自定义、ATAS CAT 修复 — By BI7KGD
-- CW、FT8 解码及 FXP 插件平台 — By BD8DIN
-- 98–99 MHz 修复 — By BD7PPA
-- 驻波扫描、底栏 4 页自定义 — By SQ9PD
-
-本项目与 Yaesu 无隶属关系。平台代码、SDK 和构建工具的许可范围见 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`。
+平台代码、SDK、构建工具和文档采用 [MIT 许可证](LICENSE)。许可**不包括** Yaesu 原厂固件；SQ9PD 的修改和其他第三方组件按各自的条款，见[第三方声明](THIRD_PARTY_NOTICES.md)。Yaesu 和 FTX-1 是其所有者的商标。

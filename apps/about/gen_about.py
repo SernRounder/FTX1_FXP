@@ -15,8 +15,8 @@ MIN_MATCH = 4
 def read_pages(path: Path) -> list[bytes]:
     text = path.read_text(encoding="utf-8")
     pages = [part.strip() for part in text.split(PAGE_MARKER)]
-    if not 1 <= len(pages) <= 2 or any(not page for page in pages):
-        raise ValueError(f"{path}: expected 1 or 2 non-empty pages")
+    if not 1 <= len(pages) <= 3 or any(not page for page in pages):
+        raise ValueError(f"{path}: expected 1 to 3 non-empty pages")
     return [page.encode("utf-8") for page in pages]
 
 

@@ -1297,7 +1297,7 @@ void FSX_COLD fsx_tx_enter_mode(void)
     send_link_pkt(FSX_OP_MODE_CTRL, 1u, 0u, 0u);
     send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_ON, 2u, 0u);
     (void)fsx_tx_set_desktop_idle(1u, 0u);
-    fsx_bridge_log_event("INFO", "I_BRIDGE_ON", "v=319 credit=2");
+    fsx_bridge_log_event("INFO", "I_BRIDGE_ON", "v=3110 credit=2");
 }
 
 void fsx_tx_leave_mode(void)

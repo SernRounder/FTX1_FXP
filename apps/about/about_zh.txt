@@ -3,23 +3,21 @@ FSX v3
 构建日期：
 SFL 短哈希：
 语言：
-集成内容
-简中、菜单汉化及中文写频、手咪/APRS 自定义、ATAS 修复 By BI7KGD
-CW、FT8 解码，FXP 插件平台 By BD8DIN
-98-99 MHz 修复 By BD7PPA
-底栏 4 页 20 键自定义、SWR SCAN By SQ9PD
+FSX 平台 By BI7KGD、BD8DIN（合作开发）
 ---PAGE---
-版本与进度
-SQ9PD：v4 集成（MAIN V40 + DISPLAY V35）
-底栏 4 页 20 键；SWR SCAN、顶栏时钟
-BEEP LEVEL=0 静音修复；AGC SLOW DELAY 拼写修复
-BI7KGD：FSX 平台 v3.1.7；简中支持、菜单汉化
-中文写频、手咪自定义、APRS PATH 1-4、ATAS CAT 修复
-BD7PPA：98-99 MHz 修复
-BD8DIN：FXP 发射链路已接入
-发射链路待实测；CW/FT8/JS8 插件迁移中
-已修复的问题
-退出动画栈溢出；FB2 音频 DMA 区域越界
-BACK 硬卡死恢复；FSX.LOG 统一格式与轮转
-运行时模块 CRC 校验；损坏模块进入前拦截
-应用须自行保护系统文件；路径格式仍校验；拔卡后 I/O 返回错误
+集成功能
+简中、菜单汉化、中文写频 By BI7KGD
+手咪/APRS 自定义、ATAS 修复 By BI7KGD
+CW、FT8/FT4/JS8 By BD8DIN
+底栏 4 页 20 键、SWR SCAN By SQ9PD
+顶栏时钟、静音与拼写修复 By SQ9PD
+98-99 MHz 修复 By BD7PPA
+---PAGE---
+状态与修复
+FT8 等发射链路待实测
+已集成 SQ9PD v4（MAIN V40、DISPLAY V35）
+退出动画栈溢出、FB2 音频越界已修复
+BACK 可从硬卡死恢复
+FSX.LOG 统一格式并轮转
+损坏的运行时模块不会被载入
+应用须自行保护系统文件

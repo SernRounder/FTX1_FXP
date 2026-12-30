@@ -28,6 +28,12 @@
 #define COLOR_YELLOW      0xFFE0u
 #define COLOR_CYAN        0x07FFu
 #define COLOR_TEAL        0x055Au
+/* Dark button fills: white labels stay readable on the radio panel. */
+#define COLOR_BTN_GREEN   0x0200u
+#define COLOR_BTN_BLUE    0x000Fu
+#define COLOR_BTN_RED     0x6000u
+/* Shell text size: the 14 px font drawn at twice its size (28 px). */
+#define SH_TEXT_UI        3u
 
 #define TICK_DELAY 1
 #define PMCCNTR_HZ 5879110u

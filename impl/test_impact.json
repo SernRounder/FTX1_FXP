@@ -1423,6 +1423,13 @@
       "sfl-container",
       "test-code"
     ],
+    "test_fsx_r9.FSXR9FullTests.test_106_title_bar_buttons_are_legible_and_radio_data_is_gone": [
+      "cold-code",
+      "desktop-ui",
+      "graphics",
+      "sfl-container",
+      "test-code"
+    ],
     "test_fsx_r9.FSXR9FullTests.test_106_w11_scope_band_read_failure_drops_band_without_reboot": [
       "about",
       "build-image",

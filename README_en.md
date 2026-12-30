@@ -1,91 +1,169 @@
-# FSX v3 for Yaesu FTX-1
+[简体中文](README.md) | **English**
 
-FSX v3.1.9 is the current official release. It passed real-radio testing on 2026-12-30: USB file channel benchmarks and web app installation worked with no pauses during transfers. The platform version field is `0x00030109`. The application and module ABI remains `0x0301`, so compatible existing apps do not need to be rebuilt.
+# FSX: App Platform and Custom Firmware for the Yaesu FTX-1
 
-The release repository's `main` branch points to FSX v3.1.9. The `v3.1.6`, `v3.1.5`, `v3.1.4`, `v3.1.3`, `v3.1.2`, `v3.1.0`, `v3.0.1`, `feat/v3.0.2`, and `v2` branches remain available, as do the `v2.0`, `v3.0.0`, and `v3.1.6` tags. The USB file channel lets a computer manage platform files and apps through the radio's USB HRI serial port. The companion web APP platform provides a community market, radio apps, and file management. This repository contains build sources, the SDK, reproducible tests, bilingual firmware packages, and developer documentation. CW Skimmer and FT8/FT4/JS8 sources are in `apps/cw_skimmer/` and `apps/ft8/`; migration notes for other FXP v2 plugins are in [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) and [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md).
+FSX adds a desktop with installable apps to the Yaesu FTX-1, along with customizable keys, an SWR sweep, several bug fixes, and an optional Simplified Chinese interface. Apps live on the SD card and can also be installed over USB from a web browser. Developers can write their own apps in C with the included SDK.
 
-## Contents
+**Current version: v3.1.10** (released 2026-12-31, tested on a real radio) · [Download](https://github.com/SernRounder/FTX1_FXP/releases/latest) · [Release notes](RELEASE-NOTES_en.md) · [Web platform](https://s.dunklive.cn/) · [App market repository](https://github.com/iCassius/FTX1_FXP-apps)
 
-- `release/zh/FTX-1/` and `release/en/FTX-1/`: matching MAIN and DISPLAY firmware plus the base SD-card directory (containing the runtime module, system font, and 10 built-in platform apps; CW/FT8/FT4/JS8 plugins can be built from source as shown below).
-- `sdk/`: API headers (ABI `0x0301`), linker script, packer, app builder, DEMO3/CUBE3D examples, and a template.
-- `release-inputs/`: public build inputs, patches, font licenses, and a hash inventory. Official Yaesu MAIN and DISPLAY SFL files and font source files are not included.
-- `docs/`: API and reference guides ([`API-V3_en.md`](docs/API-V3_en.md), [`API-REFERENCE_en.md`](docs/API-REFERENCE_en.md)), the [`APP-DEVELOPMENT_en.md`](docs/APP-DEVELOPMENT_en.md) app guide, [`DEVELOPER-GUIDE_en.md`](docs/DEVELOPER-GUIDE_en.md), [`TESTING_en.md`](docs/TESTING_en.md), [`MEMORY-MAP_en.md`](docs/MEMORY-MAP_en.md), [`PITFALLS_en.md`](docs/PITFALLS_en.md), [`DEPENDENCIES_en.md`](docs/DEPENDENCIES_en.md), architecture ([`ARCHITECTURE_en.md`](docs/ARCHITECTURE_en.md)), data sources ([`DATA-SOURCES_en.md`](docs/DATA-SOURCES_en.md)), contracts ([`CONTRACT-V3_en.md`](docs/CONTRACT-V3_en.md)), and the FXP v2 migration guide.
-- `apps/cw_skimmer/` and `apps/ft8/`: CW Skimmer and FT8/FT4/JS8 application sources and build scripts migrated to FSX ABI `0x0301` (compatible with v3.0.1 and later).
-- `tools/selftest/`: PC self-test and speed-test tool for the USB file channel, with offline protocol replay tests.
+![FSX desktop](docs/images/desktop-en.png)
 
-## Install
+> [!WARNING]
+> This is unofficial firmware, not affiliated with Yaesu. Flashing carries risk and may affect your warranty. Back up your radio settings first, and keep the official MAIN and DISPLAY firmware for recovery. Test transmit features into a dummy load and follow your local regulations.
 
-1. Back up radio settings and keep the official MAIN and DISPLAY SFL files for recovery.
-2. Copy the complete `FTX-1` directory from either `release/zh/FTX-1/` or `release/en/FTX-1/` to the SD-card root. The directory contains both firmware files and `APP/`; do not copy only the app directory.
-3. Use the radio's firmware update procedure to update MAIN and DISPLAY with the matching files from the same language directory. Do not mix files from different packages or versions.
-4. Restart the radio with the SD card inserted.
+## Features
 
-Transmit interface: on-radio link behavior remains to be verified; developers who need transmit should adapt their apps using the [TX API documentation](docs/TX-API_en.md).
+### Radio features
 
-## Restore official firmware
+| Feature | Description | Author |
+|---|---|---|
+| Simplified Chinese | Chinese menus, channel names, and place names (Chinese package only) | BI7KGD |
+| Microphone P1–P4 | Adds "repeat last action" and "open menu" on a short press (Chinese package only) | BI7KGD |
+| Custom APRS paths | Selectable PATH1–PATH4, written from the web platform | BI7KGD |
+| Custom bottom bar | 20 keys on 4 pages | SQ9PD |
+| SWR sweep | Sweeps and plots an SWR curve; **transmits while sweeping** | SQ9PD |
+| 98–99 MHz receive fix | Corrects the local oscillator setting for this range | BD7PPA |
+| ATAS over CAT fix | Tuning over CAT could only move up; both directions now work | BI7KGD |
 
-With the radio off, hold `QMB`, `V/M`, and `M►V` to enter `FIRMWARE UPDATE`. Select user-provided official MAIN and DISPLAY SFL files from the SD card and follow Yaesu's update procedure to restore both modules. Confirm that the official files match the radio's region and hardware version.
+### App platform
 
-## Build from official SFL files
+- **Desktop**: icon-based, controlled by touch or knob, in English or Chinese.
+- **USB installation**: install and remove apps and manage data files from a browser without taking out the SD card.
+- **System file protection**: the USB channel can write only apps and app data. It cannot change system files or flash firmware.
+- **App interface**: graphics, files, input, audio, spectrum, radio status, multitasking, and more. See the [API manual](docs/API-V3_en.md).
+- **Open source**: the platform, SDK, tests, and build scripts are all in this repository.
 
-Obtain matching official MAIN V01-13 and DISPLAY V01-10 SFL files. The builder checks their type, container CRC, and SHA-256. Do not add the original official SFL files to a public release directory. The recommended toolchain is GNU-RX 13.2.0 and Zig 0.14.1. The Python build environment needs `pyelftools`, `capstone`, `Pillow`, `keystone-engine`, and `fontTools`.
+### Apps
 
-Font source files are not distributed with the repository. Download the listed versions from the upstream sources and place them in the repository's top-level `fonts/` directory, or pass another directory with `--fonts-dir`. File names and SHA-256 values must match:
-
-| File | Upstream / version | Official download | SHA-256 |
+| App | Description | Where to get it | Status |
 |---|---|---|---|
-| `NotoSans-Regular.ttf` | Ubuntu package fonts-noto-core 20201225-2build1 | [fonts-noto-core_20201225-2build1_all.deb](http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-noto/fonts-noto-core_20201225-2build1_all.deb); use `usr/share/fonts/truetype/noto/NotoSans-Regular.ttf` from the package | `89c3c497f618fdaa0b2d1e98fef93582f28c71debd2c4a8cdf41f190ced2909d` |
-| `NotoSansCJK-Regular.ttc` | Noto Sans CJK 2.004 | [03_NotoSansCJK-OTC.zip](https://github.com/notofonts/noto-cjk/releases/download/Sans2.004/03_NotoSansCJK-OTC.zip); use `NotoSansCJK-Regular.ttc` from the archive | `b76b0433203017ca80401b2ee0dd69350349871c4b19d504c34dbdd80541690a` |
-| `DejaVuSans.ttf` | Ubuntu package fonts-dejavu-core 2.37-8build1 | [fonts-dejavu-core_2.37-8build1_all.deb](http://archive.ubuntu.com/ubuntu/pool/main/f/fonts-dejavu/fonts-dejavu-core_2.37-8build1_all.deb); use `usr/share/fonts/truetype/dejavu/DejaVuSans.ttf` from the package | `b4c632e3cdf9acc7f28758fb5a323c8524d7fc6660d46904d9b6cbe2809c419c` |
+| CW Skimmer | Dual waterfall, decodes up to 4 channels | App market | Works; transmit not verified on a radio |
+| FT8 / FT4 / JS8 | Digital modes | [Build it yourself](docs/BUILD_en.md#optional-plugins-cw--ft8--ft4--js8) | Transmit path not verified on a radio |
+| FREQHUD | Large frequency display and S-meter | In the release package | Works |
+| AUDIOCAP | Records receive audio, shows waveform and spectrum | In the release package | Works |
+| SYSINFO | System, radio, and storage diagnostics | In the release package | Works |
+| Touch Calibration, CUBE3D, benchmark, and others | Tools and examples | In the release package | Works |
+| Bricks | A small game played with the knob | App market | Not verified on a radio |
+| DMR Diagnostic | Early development tool | In the release package | For developers only; cannot receive DMR |
 
-Note: the Noto Sans and DejaVu Sans files in the upstream release archives are not byte-identical to the locked files; use the Ubuntu packages listed above. Unpack a `.deb` with `dpkg-deb -x`, or with `ar x` followed by `tar`.
+## Screenshots
 
-```sh
-mkdir -p inputs tmp fonts
-# Place user-provided official SFL files in inputs/
-export TMPDIR="$PWD/tmp"
-export FXP_RX_TOOLCHAIN="toolchains/gcc-rx-elf/bin"
-export FXP_ZIG="toolchains/zig"
-python3 tools/build_release.py \
-  --official-main inputs/FTX-1_MAIN_V0113.SFL \
-  --official-display inputs/FTX-1_DISPLAY_V0110.SFL \
-  --fonts-dir fonts \
-  --out-dir out/release
-```
+| CW Skimmer | FREQHUD |
+|---|---|
+| ![CW Skimmer](docs/images/app-cw-en.png) | ![FREQHUD](docs/images/app-freqhud-en.png) |
+| **AUDIOCAP** | **CUBE3D** |
+| ![AUDIOCAP](docs/images/app-audiocap-en.png) | ![CUBE3D](docs/images/app-cube3d-en.png) |
 
-Use `--fxp-python` for an interpreter with `pyelftools`, `capstone`, and `Pillow`, and `--recipe-python` for one with `keystone-engine`, `fontTools`, and `Pillow` when separate environments are needed. The builder refuses to overwrite an existing output directory; use a new directory for each build. The release-input and external-font inventory is `release-inputs/SHA256SUMS.json`. Transmit interface: on-radio link behavior remains to be verified; developers who need transmit should adapt their apps using the [TX API documentation](docs/TX-API_en.md).
+Managing apps on the web platform:
 
-### Building optional plugins (CW / FT8 / FT4 / JS8) and running tests
+![Web app platform](docs/images/web-apps-en.png)
 
-`release/{zh,en}/FTX-1/APP/` ships the core platform applications. CW Skimmer and digital-mode plugins can be built from source and copied to `FTX-1/APP/` on the SD card:
+These screenshots come from an emulator running the release firmware and apps, and the web page is connected to a simulated radio. Frequencies and other data are examples.
 
-```sh
-# 1. Build CW Skimmer (apps/cw_skimmer/ -> CW.ftx1app)
-FXP_ZIG="$FXP_ZIG" python3 apps/cw_skimmer/build_cw_v3.py --out-dir out/plugins
+## Installation
 
-# 2. Build FT8 / FT4 / JS8 (FT8/FT4 require external --ft8-lib; JS8 dictionary is generated from GPL-3.0+ upstream)
-FXP_ZIG="$FXP_ZIG" python3 apps/ft8/build_ft8_v3.py \
-  --ft8-lib /path/to/ft8_lib \
-  --out-dir out/plugins --install-sd
-# Or generate the paged JS8 JSC dictionary directly to FTX-1/APP/DATA/js8/JSC/ (00.BIN..FF.BIN)
-python3 apps/ft8/build_js8_dictionary.py out/plugins/en/FTX-1/APP/DATA/js8/JSC
-```
+**Base version**: official MAIN V01-13 and DISPLAY V01-10. The other modules stay on official firmware and do not need flashing.
 
-See [`docs/TESTING_en.md`](docs/TESTING_en.md) for running the offline test suite and verification pipeline.
+1. Download the `en` (English) or `zh` (Chinese) package from [Releases](https://github.com/SernRounder/FTX1_FXP/releases/latest) and check its SHA-256.
+2. Copy the `FTX-1` folder from the package to the root of the SD card and overwrite. Installed apps can stay.
+3. With the radio off, hold `QMB`, `V/M`, and `M►V` while powering on to open `FIRMWARE UPDATE`. **Do not turn the `FUNC` knob; select by touching the screen.**
+4. Flash the modules you need, and do not cut the power while flashing:
 
-## SDK
+   | Coming from | Flash |
+   |---|---|
+   | Official firmware, or v3.1.6 and earlier | MAIN and DISPLAY |
+   | v3.1.9 | DISPLAY only |
 
-Start with `sdk/README_en.md`. The minimal template is `sdk/template/main.c`; examples are in `sdk/examples/`. `sdk/tools/build_app.py` builds and packages `.ftx1app` applications. Applications should request only the capabilities they use and validate the ABI, structure sizes, and optional function pointers.
+5. Restart the radio with the SD card inserted. Press `APP` on the bottom bar (or hold `FUNC`) to open the platform, then check that the About page shows v3.1.10.
+
+MAIN and DISPLAY must come from the same language package. Do not mix them.
+
+### Installing apps from the web
+
+1. Connect the radio over USB and open the FSX desktop. The title bar shows "USB Ready".
+2. Open the [web platform](https://s.dunklive.cn/) in desktop Chrome or Edge, go to "APP Platform", and connect to the radio.
+3. Click "Install on radio" in the community market, or choose a local `.ftx1app` file.
+
+### Returning to official firmware
+
+Put the official MAIN and DISPLAY SFL files in the `FTX-1` folder on the SD card, open the update page with the same three keys, and flash both modules back.
+
+## FAQ
+
+<details>
+<summary>An app does not open, or is rejected</summary>
+
+Check the message at the bottom of the screen. Usually the app needs a newer platform version or the file is damaged. Update the platform or reinstall the app.
+</details>
+
+<details>
+<summary>The web page cannot find the radio</summary>
+
+Use desktop Chrome or Edge, leave the radio on the FSX desktop, and choose the serial port with HRI in its name. Make sure no other program is using that port.
+</details>
+
+<details>
+<summary>Do older apps still work?</summary>
+
+Yes. The app interface (ABI `0x0301`) has not changed across v3. The `.FXP` plugins from v2 need to be [migrated](docs/MIGRATE-FXP-V2-TO-V3_en.md).
+</details>
+
+<details>
+<summary>How do I report a problem?</summary>
+
+Open a bug report in [Issues](https://github.com/SernRounder/FTX1_FXP/issues) with your version, the steps to reproduce, and `FTX-1/APP/FSX.LOG` from the SD card. Before uploading, check logs and screenshots for personal data such as callsigns or DMR IDs.
+</details>
+
+## Where the project is going
+
+The platform interface is stable, so the focus is now on apps. These are directions, not scheduled promises.
+
+| Direction | Status |
+|---|---|
+| Verifying transmit on real radios (CW, digital modes) | Interface exists, verification needed; developers with test equipment are welcome |
+| Completing FT8 / FT4 / JS8 and adding them to the app market | Source already migrated to v3 |
+| SWR sweep app | To be migrated from v2; the radio's built-in sweep works |
+| DMR receive | Research: checking whether the radio's internal audio can be decoded |
+| Open submissions to the app market | Maintainers review and publish for now; pull requests are welcome |
+| More wideband spectrum and radio status interfaces | Under investigation |
+
+Have an idea? Open a [feature request](https://github.com/SernRounder/FTX1_FXP/issues/new/choose).
 
 ## Contributing
 
-See [`CONTRIBUTING_en.md`](CONTRIBUTING_en.md) for interface requests, app contributions, and the contribution process.
+- **Write an app**: start with the [SDK](sdk/README_en.md) and the [app development guide](docs/APP-DEVELOPMENT_en.md), then submit it to the [app market repository](https://github.com/iCassius/FTX1_FXP-apps).
+- **Work on the platform**: read the [contributing guide](CONTRIBUTING_en.md), then [building from source](docs/BUILD_en.md) and [testing](docs/TESTING_en.md).
+- **Test**: report results from real radios in different situations, especially transmit features and long sessions.
+- **Translate**: improve the English and Chinese interface and documentation.
 
-## Contributor credits
+The smallest app is a single C file:
 
-- Simplified Chinese support, menu localization and Chinese frequency entry, microphone/APRS customization, and the ATAS CAT fix — By BI7KGD
-- CW and FT8 decoding, and the FXP plugin platform — By BD8DIN
-- 98–99 MHz fix — By BD7PPA
-- SWR scan and four-page bottom-bar customization — By SQ9PD
+```sh
+mkdir -p out tmp
+TMPDIR="$PWD/tmp" python3 sdk/tools/build_app.py sdk/template/main.c \
+  --out out/MyApp.ftx1app \
+  --name-zh "我的应用" --name-en "My App" \
+  --summary-zh "第一个 App" --summary-en "My first app"
+```
 
-This project is not affiliated with Yaesu. See `LICENSE` and `THIRD_PARTY_NOTICES.md` for license scope.
+## Documentation
+
+| Topic | Documents |
+|---|---|
+| App development | [Guide](docs/APP-DEVELOPMENT_en.md) · [API manual](docs/API-V3_en.md) · [API reference](docs/API-REFERENCE_en.md) · [Transmit API](docs/TX-API_en.md) · [Pitfalls](docs/PITFALLS_en.md) |
+| Platform development | [Architecture](docs/ARCHITECTURE_en.md) · [Platform contract](docs/CONTRACT-V3_en.md) · [Memory map](docs/MEMORY-MAP_en.md) · [Building](docs/BUILD_en.md) · [Testing](docs/TESTING_en.md) |
+| Firmware sources | [Composition](COMPOSITION_en.md) · [Data sources](docs/DATA-SOURCES_en.md) · [Third-party notices](THIRD_PARTY_NOTICES_en.md) |
+
+## Authors and credits
+
+| Contribution | Author |
+|---|---|
+| FSX platform (joint work) | BI7KGD ([iCassius](https://github.com/iCassius)) and BD8DIN ([SernRounder](https://github.com/SernRounder)) |
+| Chinese support and translation, Chinese memory programming, microphone and APRS customization, ATAS fix | BI7KGD |
+| CW Skimmer, FT8/FT4/JS8, the FXP v2 plugin platform | BD8DIN |
+| Custom bottom bar, SWR sweep | SQ9PD ([Yaesu-FTX-1-mod](https://github.com/sq9pd/Yaesu-FTX-1-mod)) |
+| 98–99 MHz receive fix | BD7PPA |
+
+## License
+
+The platform code, SDK, build tools, and documentation use the [MIT License](LICENSE). The license does **not** cover Yaesu's original firmware. SQ9PD's modifications and other third-party components keep their own terms; see [third-party notices](THIRD_PARTY_NOTICES_en.md). Yaesu and FTX-1 are trademarks of their owners.
