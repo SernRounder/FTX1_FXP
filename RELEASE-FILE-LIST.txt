@@ -115,6 +115,8 @@ docs/DEVELOPER-GUIDE_en.md
 docs/FONT-FORMAT.md
 docs/FONT-FORMAT_en.md
 docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md
+docs/LOCALIZATION.md
+docs/LOCALIZATION_en.md
 docs/MEMORY-MAP.md
 docs/MEMORY-MAP_en.md
 docs/MIGRATE-FXP-V2-TO-V3.md

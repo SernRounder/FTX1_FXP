@@ -8,6 +8,9 @@ FSX adds a desktop with installable apps to the Yaesu FTX-1, along with customiz
 
 ![FSX desktop](docs/images/desktop-en.png)
 
+> [!NOTE]
+> **The platform is in early development, and updates may be frequent.** Developers are welcome to write apps that extend the radio. If your app needs something the platform does not provide yet, please [open an issue](https://github.com/SernRounder/FTX1_FXP/issues/new/choose).
+
 > [!WARNING]
 > This is unofficial firmware, not affiliated with Yaesu. Flashing carries risk and may affect your warranty. Back up your radio settings first, and keep the official MAIN and DISPLAY firmware for recovery. Test transmit features into a dummy load and follow your local regulations.
 
@@ -116,7 +119,7 @@ Open a bug report in [Issues](https://github.com/SernRounder/FTX1_FXP/issues) wi
 
 ## Where the project is going
 
-The platform interface is stable, so the focus is now on apps. These are directions, not scheduled promises.
+The platform is at an early stage and will change often, though existing app interfaces are kept compatible where possible. The focus is now on apps, and **more developers are especially welcome**. These are directions, not scheduled promises.
 
 | Direction | Status |
 |---|---|
@@ -132,6 +135,8 @@ Have an idea? Open a [feature request](https://github.com/SernRounder/FTX1_FXP/i
 ## Contributing
 
 - **Write an app**: start with the [SDK](sdk/README_en.md) and the [app development guide](docs/APP-DEVELOPMENT_en.md), then submit it to the [app market repository](https://github.com/iCassius/FTX1_FXP-apps).
+- **Need a new platform capability?** If your app needs data or control the platform does not offer, open a [feature request](https://github.com/SernRounder/FTX1_FXP/issues/new/choose) with the use case, the data, and the rate and latency you need.
+- **Build firmware in another language**: use the Chinese version as a reference; see the [localization guide](docs/LOCALIZATION_en.md).
 - **Work on the platform**: read the [contributing guide](CONTRIBUTING_en.md), then [building from source](docs/BUILD_en.md) and [testing](docs/TESTING_en.md).
 - **Test**: report results from real radios in different situations, especially transmit features and long sessions.
 - **Translate**: improve the English and Chinese interface and documentation.
@@ -151,7 +156,7 @@ TMPDIR="$PWD/tmp" python3 sdk/tools/build_app.py sdk/template/main.c \
 | Topic | Documents |
 |---|---|
 | App development | [Guide](docs/APP-DEVELOPMENT_en.md) · [API manual](docs/API-V3_en.md) · [API reference](docs/API-REFERENCE_en.md) · [Transmit API](docs/TX-API_en.md) · [Pitfalls](docs/PITFALLS_en.md) |
-| Platform development | [Architecture](docs/ARCHITECTURE_en.md) · [Platform contract](docs/CONTRACT-V3_en.md) · [Memory map](docs/MEMORY-MAP_en.md) · [Building](docs/BUILD_en.md) · [Testing](docs/TESTING_en.md) |
+| Platform development | [Architecture](docs/ARCHITECTURE_en.md) · [Platform contract](docs/CONTRACT-V3_en.md) · [Memory map](docs/MEMORY-MAP_en.md) · [Building](docs/BUILD_en.md) · [Localization](docs/LOCALIZATION_en.md) · [Testing](docs/TESTING_en.md) |
 | Firmware sources | [Composition](COMPOSITION_en.md) · [Data sources](docs/DATA-SOURCES_en.md) · [Third-party notices](THIRD_PARTY_NOTICES_en.md) |
 
 ## Authors and credits

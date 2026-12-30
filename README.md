@@ -8,6 +8,9 @@ FSX 在 Yaesu FTX-1 上增加了一个可以安装 App 的桌面，并提供简�
 
 ![FSX 桌面](docs/images/desktop-zh.png)
 
+> [!NOTE]
+> **平台还在早期开发阶段，更新可能比较频繁。** 欢迎开发者编写 App 来扩展电台功能。如果你的 App 需要平台提供新的能力，请[提交 issue](https://github.com/SernRounder/FTX1_FXP/issues/new/choose)。
+
 > [!WARNING]
 > 这是非官方固件，与 Yaesu 无隶属关系。刷写有风险，可能影响保修。请先备份电台设置，并准备好官方 MAIN 和 DISPLAY 固件用于恢复。发射类功能请先接假负载测试，并遵守当地法规。
 
@@ -116,7 +119,7 @@ MAIN 和 DISPLAY 必须来自同一个语言包，不要混用。
 
 ## 开发方向
 
-平台接口已经稳定，接下来以 App 为主。以下是方向，不是承诺的时间表。
+平台还在早期阶段，更新会比较频繁；已有的 App 接口会尽量保持兼容。接下来以 App 为主，**特别需要更多开发者参与**。以下是方向，不是承诺的时间表。
 
 | 方向 | 状态 |
 |---|---|
@@ -132,6 +135,8 @@ MAIN 和 DISPLAY 必须来自同一个语言包，不要混用。
 ## 参与贡献
 
 - **写 App**：从 [SDK](sdk/README_zh.md) 和 [App 开发指南](docs/APP-DEVELOPMENT.md)开始，完成后提交到 [App 市场仓库](https://github.com/iCassius/FTX1_FXP-apps)。
+- **需要新的平台能力**：App 用到的数据或控制平台还没有提供时，[提交功能建议](https://github.com/SernRounder/FTX1_FXP/issues/new/choose)，写明用途、需要的数据、速率和延迟。
+- **做其他语言的固件**：参考中文版的实现，见[多语言固件指南](docs/LOCALIZATION.md)。
 - **改平台**：先看[贡献指南](CONTRIBUTING.md)，再看[从源码构建](docs/BUILD.md)和[测试说明](docs/TESTING.md)。
 - **测试**：反馈不同使用场景的实机结果，特别是发射功能和长时间运行。
 - **翻译**：改进中英文界面和文档。
@@ -151,7 +156,7 @@ TMPDIR="$PWD/tmp" python3 sdk/tools/build_app.py sdk/template/main.c \
 | 主题 | 文档 |
 |---|---|
 | App 开发 | [开发指南](docs/APP-DEVELOPMENT.md) · [API 手册](docs/API-V3.md) · [API 参考](docs/API-REFERENCE.md) · [发射接口](docs/TX-API.md) · [常见陷阱](docs/PITFALLS.md) |
-| 平台开发 | [架构](docs/ARCHITECTURE.md) · [平台契约](docs/CONTRACT-V3.md) · [内存布局](docs/MEMORY-MAP.md) · [构建](docs/BUILD.md) · [测试](docs/TESTING.md) |
+| 平台开发 | [架构](docs/ARCHITECTURE.md) · [平台契约](docs/CONTRACT-V3.md) · [内存布局](docs/MEMORY-MAP.md) · [构建](docs/BUILD.md) · [多语言固件](docs/LOCALIZATION.md) · [测试](docs/TESTING.md) |
 | 固件来源 | [固件组合](COMPOSITION.md) · [数据来源](docs/DATA-SOURCES.md) · [第三方声明](THIRD_PARTY_NOTICES.md) |
 
 ## 作者与致谢
