@@ -2315,7 +2315,7 @@ void draw_about_screen(uint32_t page)
                 uint32_t used = n;
                 if (line_no == 1u) {
                     append_char(line, &used, ' ');
-                    append_text(line, &used, "FSX v3.1.6l");
+                    append_text(line, &used, "FSX v3.1.9");
                 } else if (line_no == 2u) {
                     append_char(line, &used, ' ');
                     append_text(line, &used, FSX_BUILD_DATE);
@@ -3072,7 +3072,8 @@ static void fsx_desktop_loop(void)
                 render_and_present_launcher(1u);
                 g_shost->fsx->draw_cycle = now;
             }
-            g_shost->delay_ticks(icon_prefetch_io_this_step != 0u ? TICK_DELAY : 2);
+            g_shost->delay_ticks(icon_prefetch_io_this_step != 0u ? TICK_DELAY :
+                                 fsu_host_transfer_active() != 0u ? 1 : 2);
         }
     }
 }

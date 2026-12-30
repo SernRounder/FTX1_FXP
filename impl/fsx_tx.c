@@ -85,7 +85,7 @@ typedef struct {
     volatile uint8_t dimmer_wake_needed;
     volatile uint8_t bridge_active;
     volatile uint8_t desktop_idle;
-    uint8_t  pad1;
+    uint8_t  hb_phase;
 
     uint32_t uart_busy_since_ms;
     uint32_t last_dimmer_wake_ms;
@@ -168,6 +168,10 @@ typedef struct {
     volatile uint32_t bridge_hb_last_ok_ms;
     volatile uint32_t bridge_hb_ok_seen;
     volatile uint32_t bridge_hb_max_gap_ms;
+    volatile uint32_t bridge_hb_busy_607c02bd;
+    volatile uint32_t bridge_hb_busy_608ae2a1;
+    volatile uint32_t bridge_hb_busy_607c02be;
+    volatile uint32_t bridge_hb_busy_607c02d4;
 } fsx_bridge_diag_t;
 
 volatile uint32_t fsx_rx_ring_enabled FSX_DATA = 0u;
@@ -447,10 +451,51 @@ static __attribute__((noinline)) int uart_tx_busy(void)
            REG8(0x607C02BEu) != 0u || REG32(0x607C02D4u) != 0u;
 }
 
+/* Stock sets [0x607C02D4] = 3 after every enqueue and a priority 3 task counts it down once per
+ * ~1 ms fast-timer wake: a ~3 ms minimum gap between frames, not a pending transaction. */
+enum {
+    TX_GAP_WAIT_US = 5000u,
+    TX_GAP_MAX_SPINS = 60000u,
+    TX_REPLY_MAX_PUMPS = 4u,
+    TX_HB_SLOTS = 4u,
+    TX_HB_SLOT_MS = FSX_HB_PERIOD_MS / TX_HB_SLOTS,
+    TX_HB_FIRST = 0xFFu,
+};
+
+static int uart_tx_gap_only(void)
+{
+    return REG32(0x607C02D4u) != 0u && REG8(0x607C02BDu) == 0u &&
+           REG8(0x608AE2A1u) == 0u && REG8(0x607C02BEu) == 0u;
+}
+
+/* Bounded wait for the inter-frame gap. The caller runs below priority 3, so the stock countdown
+ * task preempts this loop; any other busy source returns at once. */
+static void uart_tx_wait_gap(void)
+{
+    const uint32_t start_us = tx_time_now_us();
+    for (uint32_t spin = 0u; spin < TX_GAP_MAX_SPINS && uart_tx_gap_only(); ++spin) {
+        if ((uint32_t)(tx_time_now_us() - start_us) >= TX_GAP_WAIT_US)
+            break;
+    }
+}
+
 static void tx_bridge_hb_note_attempt(void)
 {
+    const uint8_t busy_607c02bd = (uint8_t)(REG8(0x607C02BDu) != 0u);
+    const uint8_t busy_608ae2a1 = (uint8_t)(REG8(0x608AE2A1u) != 0u);
+    const uint8_t busy_607c02be = (uint8_t)(REG8(0x607C02BEu) != 0u);
+    const uint8_t busy_607c02d4 = (uint8_t)(REG32(0x607C02D4u) != 0u);
     (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_attempt, 1u, __ATOMIC_RELAXED);
-    if (uart_tx_busy() || __atomic_load_n(&g_tx_rt.link_pumping, __ATOMIC_ACQUIRE) != 0u)
+    if (busy_607c02bd)
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02bd, 1u, __ATOMIC_RELAXED);
+    if (busy_608ae2a1)
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_608ae2a1, 1u, __ATOMIC_RELAXED);
+    if (busy_607c02be)
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02be, 1u, __ATOMIC_RELAXED);
+    if (busy_607c02d4)
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02d4, 1u, __ATOMIC_RELAXED);
+    if (busy_607c02bd || busy_608ae2a1 || busy_607c02be || busy_607c02d4 ||
+        __atomic_load_n(&g_tx_rt.link_pumping, __ATOMIC_ACQUIRE) != 0u)
         (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy, 1u, __ATOMIC_RELAXED);
 }
 
@@ -1235,9 +1280,12 @@ void FSX_COLD fsx_tx_enter_mode(void)
     STORE(&g_tx_rt.dimmer_wake_needed, 0u);
     g_tx_rt.last_dimmer_wake_ms = 0u;
     g_tx_rt.link_active_mode = 1u;
-    g_tx_rt.last_hb_ms = tx_time_now_ms();
+    /* The first set goes out together one full period after entry; later ones are spread. */
+    const uint32_t enter_ms = tx_time_now_ms();
+    g_tx_rt.last_hb_ms = enter_ms + FSX_HB_PERIOD_MS - TX_HB_SLOT_MS;
+    g_tx_rt.hb_phase = TX_HB_FIRST;
     mem_zero_b(&g_bridge_diag, (uint32_t)sizeof(g_bridge_diag));
-    g_bridge_diag.last_log_ms = g_tx_rt.last_hb_ms;
+    g_bridge_diag.last_log_ms = enter_ms;
     g_tx_rt.bridge_active = (uint8_t)((g_tx_rt.bridge_active & 0x0Eu) | 1u);
     tx_bridge_set_error(0u);
     if (fsx_is_ad_safe()) {
@@ -1247,9 +1295,9 @@ void FSX_COLD fsx_tx_enter_mode(void)
     }
     sync_rtc_anchor(1);
     send_link_pkt(FSX_OP_MODE_CTRL, 1u, 0u, 0u);
-    send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_ON, 1u, 0u);
+    send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_ON, 2u, 0u);
     (void)fsx_tx_set_desktop_idle(1u, 0u);
-    fsx_bridge_log_event("INFO", "I_BRIDGE_ON", "v=316l credit=1");
+    fsx_bridge_log_event("INFO", "I_BRIDGE_ON", "v=319 credit=2");
 }
 
 void fsx_tx_leave_mode(void)
@@ -1376,11 +1424,21 @@ void fsx_tx_poll(void)
     }
     if (g_tx_rt.s.swr_closing && (int32_t)(now - g_tx_rt.s.swr_closing_until_ms) >= 0)
         g_tx_rt.s.swr_closing = 0u;
-    if ((int32_t)(now - g_tx_rt.last_hb_ms) >= (int32_t)FSX_HB_PERIOD_MS) {
+    /* MAIN's command ring holds two frames and silently drops the rest, so the three periodic
+     * packets go out in separate 100 ms slots, each still once per FSX_HB_PERIOD_MS. A caller that
+     * polls too rarely for that sends all of them at once, as before. */
+    const uint32_t hb_elapsed = now - g_tx_rt.last_hb_ms;
+    if ((int32_t)hb_elapsed >= (int32_t)TX_HB_SLOT_MS) {
+        const uint32_t all = (g_tx_rt.hb_phase == TX_HB_FIRST ||
+                              hb_elapsed >= 2u * TX_HB_SLOT_MS) ? 1u : 0u;
+        const uint32_t phase = all ? 0u : g_tx_rt.hb_phase;
         g_tx_rt.last_hb_ms = now;
-        send_link_pkt(FSX_OP_MODE_CTRL, 2u, 0u, 0u);
-        send_link_pkt(FSX_OP_MODE_CTRL, 3u, g_tx_rt.desktop_idle, 0u);
-        if (g_tx_rt.bridge_active & 1u) {
+        g_tx_rt.hb_phase = (uint8_t)((phase + 1u) % TX_HB_SLOTS);
+        if (all || phase == 0u)
+            send_link_pkt(FSX_OP_MODE_CTRL, 2u, 0u, 0u);
+        if (all || phase == 1u)
+            send_link_pkt(FSX_OP_MODE_CTRL, 3u, g_tx_rt.desktop_idle, 0u);
+        if ((all || phase == 2u) && (g_tx_rt.bridge_active & 1u) != 0u) {
             tx_bridge_hb_note_attempt();
             send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_HEARTBEAT, 0u, 0u);
         }
@@ -1734,6 +1792,18 @@ static void tx_bridge_diag_path_flush_internal(void)
     const uint32_t hb_attempt = __atomic_exchange_n(&g_bridge_diag.bridge_hb_attempt, 0u, __ATOMIC_ACQ_REL);
     const uint32_t hb_ok = __atomic_exchange_n(&g_bridge_diag.bridge_hb_ok, 0u, __ATOMIC_ACQ_REL);
     const uint32_t hb_busy = __atomic_exchange_n(&g_bridge_diag.bridge_hb_busy, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t hb_busy_607c02bd =
+        __atomic_exchange_n(&g_bridge_diag.bridge_hb_busy_607c02bd, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t hb_busy_608ae2a1 =
+        __atomic_exchange_n(&g_bridge_diag.bridge_hb_busy_608ae2a1, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t hb_busy_607c02be =
+        __atomic_exchange_n(&g_bridge_diag.bridge_hb_busy_607c02be, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t hb_busy_607c02d4 =
+        __atomic_exchange_n(&g_bridge_diag.bridge_hb_busy_607c02d4, 0u, __ATOMIC_ACQ_REL);
+    const uint32_t hb_busy_mask = (hb_busy_607c02bd ? 1u : 0u) |
+                                  (hb_busy_608ae2a1 ? 2u : 0u) |
+                                  (hb_busy_607c02be ? 4u : 0u) |
+                                  (hb_busy_607c02d4 ? 8u : 0u);
     const uint32_t hb_max_gap = __atomic_load_n(&g_bridge_diag.bridge_hb_max_gap_ms, __ATOMIC_ACQUIRE);
     if (rx_valid == 0u && tx_attempt == 0u && tx_ok == 0u && tx_fail == 0u &&
         tx_busy == 0u && main_hb == 0u && main_f8 == 0u) {
@@ -1742,6 +1812,14 @@ static void tx_bridge_diag_path_flush_internal(void)
         (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_attempt, hb_attempt, __ATOMIC_RELAXED);
         (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_ok, hb_ok, __ATOMIC_RELAXED);
         (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy, hb_busy, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02bd,
+                                 hb_busy_607c02bd, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_608ae2a1,
+                                 hb_busy_608ae2a1, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02be,
+                                 hb_busy_607c02be, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02d4,
+                                 hb_busy_607c02d4, __ATOMIC_RELAXED);
         return;
     }
 
@@ -1784,6 +1862,42 @@ static void tx_bridge_diag_path_flush_internal(void)
         (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_attempt, hb_attempt, __ATOMIC_RELAXED);
         (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_ok, hb_ok, __ATOMIC_RELAXED);
         (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy, hb_busy, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02bd,
+                                 hb_busy_607c02bd, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_608ae2a1,
+                                 hb_busy_608ae2a1, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02be,
+                                 hb_busy_607c02be, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02d4,
+                                 hb_busy_607c02d4, __ATOMIC_RELAXED);
+        return;
+    }
+    /* Busy-source counters go in their own event (same flush window) so that the
+     * I_BRIDGE_PATH line never exceeds the 160-byte FSX.LOG detail cap. */
+    if (hb_busy_mask == 0u)
+        return;
+    char busy[96];
+    uint32_t m = 0u;
+    tx_bridge_log_text(busy, sizeof(busy), &m, "src=bd:");
+    tx_bridge_log_num(busy, sizeof(busy), &m, hb_busy_607c02bd);
+    tx_bridge_log_text(busy, sizeof(busy), &m, ",a1:");
+    tx_bridge_log_num(busy, sizeof(busy), &m, hb_busy_608ae2a1);
+    tx_bridge_log_text(busy, sizeof(busy), &m, ",be:");
+    tx_bridge_log_num(busy, sizeof(busy), &m, hb_busy_607c02be);
+    tx_bridge_log_text(busy, sizeof(busy), &m, ",d4:");
+    tx_bridge_log_num(busy, sizeof(busy), &m, hb_busy_607c02d4);
+    tx_bridge_log_text(busy, sizeof(busy), &m, " mask=0x");
+    tx_bridge_log_hex(busy, sizeof(busy), &m, hb_busy_mask, 1u);
+    busy[m] = '\0';
+    if (fsx_bridge_log_event("INFO", "I_BRIDGE_BUSY", busy) == 0u) {
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02bd,
+                                 hb_busy_607c02bd, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_608ae2a1,
+                                 hb_busy_608ae2a1, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02be,
+                                 hb_busy_607c02be, __ATOMIC_RELAXED);
+        (void)__atomic_fetch_add(&g_bridge_diag.bridge_hb_busy_607c02d4,
+                                 hb_busy_607c02d4, __ATOMIC_RELAXED);
     }
 }
 
@@ -2114,7 +2228,19 @@ static int32_t tx_e9_send_raw(const uint8_t *pkt269)
         (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_fail, 1u, __ATOMIC_RELAXED);
         return -1;
     }
-    fsx_link_pump();
+    /* Control frames queued earlier (including this request's credit) keep their place ahead of the
+     * reply. Periodic P2 heartbeats yield to it and go out from the next fsx_tx_poll. */
+    for (uint32_t pumps = 0u; pumps < TX_REPLY_MAX_PUMPS; ++pumps) {
+        uart_tx_wait_gap();
+        const uint32_t cpsr = irq_save();
+        const int queued = g_tx_rt.link_p0_rd != g_tx_rt.link_p0_wr ||
+                           g_tx_rt.link_p1_rd != g_tx_rt.link_p1_wr;
+        irq_restore(cpsr);
+        if (!queued || uart_tx_busy())
+            break;
+        fsx_link_pump();
+    }
+    uart_tx_wait_gap();
     if (uart_tx_busy()) {
         (void)__atomic_fetch_add(&g_bridge_diag.e9_tx_busy, 1u, __ATOMIC_RELAXED);
         return -1;

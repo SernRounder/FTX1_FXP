@@ -273,7 +273,7 @@ fxp_bridge_hri_hook:
     bne.b 1f
     add #6,r1
     movu.w 4[r0],r2
-    bsr.a _fxp_bridge_hri_z
+    bsr.w _fxp_bridge_hri_z
     bra.a stock_hri_ret
 1:
     movu.w 4[r0],r1
@@ -345,7 +345,7 @@ fxp_d2m_disp_e9_hook:
     bra.a stock_e8_return
 1:
     mov.l [r0],r1
-    bsr.a _fxp_bridge_disp_e9
+    bsr.w _fxp_bridge_disp_e9
     bra.a stock_e8_return
 2:
     bra.a stock_d2m_disp_f0
@@ -360,7 +360,7 @@ fxp_d2m_e9_special_hook:
     cmp r14,r2
     bne.b 1f
     mov.l 12[r0],r1
-    bsr.a _fxp_d2m_e9_special_try
+    bsr.w _fxp_d2m_e9_special_try
     cmp #0,r1
     beq.b 1f
     mov.l 28[r0],r1
@@ -405,11 +405,11 @@ _fxp_main_service_v316g:
     movu.b 829[r10],r12
     and #0x80,r12
     cmp #0,r12
-    beq.w .L316g_normal
+    beq.b .L316g_normal
     movu.b 829[r10],r14
     and #0x40,r14
     cmp #0,r14
-    beq.w .L316g_pending_failure
+    beq.b .L316g_pending_failure
     movu.b 7[r10],r6
     add #1,r6
     mov.b r6,7[r10]
@@ -421,16 +421,16 @@ _fxp_main_service_v316g:
 .L316g_success_no_credit:
     mov.b #0,829[r10]
     mov.b r8,1107[r10]
-    bra.w .L316g_normal
+    bra.b .L316g_normal
 .L316g_pending_failure:
     mov.l #0x3c8ef,r14
     movu.b [r14],r14
     cmp #0,r14
-    bne.w .L316g_wait_pending
+    bne.b .L316g_wait_pending
     mov.l #0x3c8f0,r14
     mov.b #0,[r14]
     mov.b #0,829[r10]
-    bra.w .L316g_normal
+    bra.b .L316g_normal
 .L316g_wait_pending:
     movu.b 5[r10],r13
     mov.b #0,5[r10]
@@ -457,57 +457,57 @@ _fxp_main_service_v316g:
     movu.b 6[r10],r11
     movu.b 7[r10],r6
     cmp r6,r11
-    beq.w .L316g_call_old
+    beq.b .L316g_call_old
     movu.b 5[r10],r13
     cmp #0,r13
-    beq.w .L316g_call_old
+    beq.b .L316g_call_old
     mov.l #0x3c8ef,r14
     movu.b [r14],r14
     cmp #0,r14
-    bne.w .L316g_call_old
+    bne.b .L316g_call_old
     bsr.a _stock_sci1_tend_ready
     cmp #0,r1
-    beq.w .L316g_tend_false
+    beq.b .L316g_tend_false
     movu.b 7[r10],r6
     movu.b 5[r10],r13
     bsr.a _fxp_main_service
     movu.b 4[r10],r14
     cmp #0,r14
-    beq.w .L316g_off_clear
+    beq.b .L316g_off_clear
     movu.b 7[r10],r11
     cmp r6,r11
-    beq.w .L316g_clear_meta
+    beq.b .L316g_clear_meta
     mov.l #0x3c8f0,r14
     movu.b [r14],r14
     cmp #0,r14
-    beq.w .L316g_sync_success
+    beq.b .L316g_sync_success
     mov.b r6,7[r10]
     mov.b r13,5[r10]
     mov.b #0x80,829[r10]
-    bra.a .L316g_exit
+    bra.b .L316g_exit
 .L316g_sync_success:
     mov.b #0,829[r10]
-    bra.a .L316g_exit
+    bra.b .L316g_exit
 .L316g_clear_meta:
     mov.b #0,829[r10]
-    bra.a .L316g_exit
+    bra.b .L316g_exit
 .L316g_tend_false:
     movu.b 5[r10],r13
     mov.b #0,5[r10]
 .L316g_call_suppressed:
     mov.l #1,r7
-    bra.a .L316g_call_service
+    bra.b .L316g_call_service
 .L316g_call_old:
     mov.l #0,r7
 .L316g_call_service:
     bsr.a _fxp_main_service
     movu.b 4[r10],r14
     cmp #0,r14
-    beq.w .L316g_off_clear
+    beq.b .L316g_off_clear
     cmp #0,r7
     beq.b .L316g_exit
     mov.b r13,5[r10]
-    bra.a .L316g_exit
+    bra.b .L316g_exit
 .L316g_off:
     mov.b #0,829[r10]
     bra.b .L316g_call_old
@@ -522,12 +522,12 @@ _fxp_main_service_v316g:
 fxp_sci1_rx_e9_early_hook:
     mov.l #0x8515,r15
     mov.b #1,[r15]
-    bra.a fxp_sci1_rx_e9_hook
+    bra.w fxp_sci1_rx_e9_hook
 
     .section .c2_tail,"ax"
     .global fxp_main_20_periodic_hook
 fxp_main_20_periodic_hook:
-    bsr.a _fxp_main_20_periodic_should_send
+    bsr.w _fxp_main_20_periodic_should_send
     cmp #0,r1
     beq.b .L20_periodic_skip
     bra.a stock_20_builder

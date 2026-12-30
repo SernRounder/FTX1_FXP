@@ -125,7 +125,9 @@
         "impl/linker.ld",
         "impl/signature_policy_scan.py",
         "tools/make_ftx1font.py",
-        "tools/sfl_tool.py"
+        "tools/sfl_tool.py",
+        "tools/build_release.py",
+        "release/**"
       ]
     },
     "capture": {
@@ -446,7 +448,10 @@
       "paths": [
         "device-logs/**",
         "impl/fxa_pack.py",
-        "impl/gen_dmr_samples.py"
+        "impl/gen_dmr_samples.py",
+        "impl/fsx_tx.c",
+        "tools/selftest/**",
+        "impl/fsx_shell.c"
       ]
     },
     "graphics": {
@@ -760,7 +765,11 @@
       ]
     },
     "main-sci1-e9-rx": {
-      "asm_labels": [],
+      "asm_labels": [
+        ".Lproto_normal_claim",
+        ".Lproto_raw_checksum",
+        "fsx_proto_claim_hook"
+      ],
       "fsx_functions": [],
       "paths": [
         "release-inputs/vendor/fxp/build_fxp_main.py",
@@ -787,113 +796,6 @@
         "impl/verify_pipeline.py"
       ]
     },
-    "test_dmrdiag.DMRDiagTests.test_01_dmrdiag_v3_metadata_and_payload_checks": [
-      "plugin:dmrdiag",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_02_desktop_launch_render_back_and_nor_safety": [
-      "desktop-ui",
-      "entry-exit-anim",
-      "fs-handles",
-      "plugin:dmrdiag",
-      "rf-tx",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_03_dmrdiag_v3_dispatcher_and_old_alias_rejection": [
-      "plugin:dmrdiag",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_03_v16_sample_equivalence_and_structural_negative_logs": [
-      "plugin:dmrdiag",
-      "sd-io",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_04_single_and_positive_batch_samples_write_verified_outputs": [
-      "plugin:dmrdiag",
-      "sd-io",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_05_pagination_encoder_and_func_navigation_remain_live": [
-      "desktop-ui",
-      "keys-encoder",
-      "plugin:dmrdiag",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_06_missing_sd_and_corrupt_request_fail_safely": [
-      "plugin:dmrdiag",
-      "sd-io",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_07_mid_batch_sd_removal_and_retry_keeps_desktop_live": [
-      "plugin:dmrdiag",
-      "sd-io",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_08_write_open_close_and_readback_faults_release_handles": [
-      "fs-handles",
-      "plugin:dmrdiag",
-      "sd-io",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_09_user_cancel_during_batch_is_safe_and_retryable": [
-      "desktop-ui",
-      "plugin:dmrdiag",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_10_expected_error_codes_and_v1_code_compatibility": [
-      "plugin:dmrdiag",
-      "test-code"
-    ],
-    "test_dmrdiag.DMRDiagTests.test_11_device_fixture_and_fixed_sample_are_consumed_by_v3_app": [
-      "plugin:dmrdiag",
-      "sd-io",
-      "test-code"
-    ],
-    "test_r12.FsxR12Tests.test_03_r12_2_2_back_all_v3_apps_exit_and_relaunch": [
-      "entry-exit-anim",
-      "fs-handles",
-      "plugin:apps",
-      "test-code"
-    ],
-    "test_sysinfo.SysinfoRealFSXTests.test_01_desktop_pages_render_visible_nonblack_frames": [
-      "desktop-ui",
-      "plugin:sysinfo",
-      "test-code"
-    ],
-    "test_sysinfo.SysinfoRealFSXTests.test_02_input_page_clear_button_and_encoder_api_stay_live": [
-      "keys-encoder",
-      "plugin:sysinfo",
-      "test-code"
-    ],
-    "test_sysinfo.SysinfoRealFSXTests.test_04_sd_unmounted_and_open_failure_are_graceful": [
-      "plugin:sysinfo",
-      "sd-io",
-      "test-code"
-    ],
-    "test_sysinfo.SysinfoRealFSXTests.test_05_vfp_disabled_uses_safe_desktop_renderer": [
-      "plugin:sysinfo",
-      "vfp",
-      "test-code"
-    ],
-    "test_sysinfo.SysinfoRealFSXTests.test_06_reboot_button_routes_through_platform_shutdown": [
-      "power-key",
-      "plugin:sysinfo",
-      "test-code"
-    ],
-    "test_sysinfo.SysinfoRealFSXTests.test_07_real_desktop_runs_all_pages_benchmark_and_returns": [
-      "desktop-ui",
-      "fs-handles",
-      "plugin:sysinfo",
-      "test-code"
-    ],
-    "test_sysinfo.SysinfoRealFSXTests.test_08_signature_policy_scan_keeps_sysinfo_package_clean": [
-      "plugin:sysinfo",
-      "test-code"
-    ],
-    "test_sysinfo.SysinfoStandaloneTests.test_00_sysinfo_production_package_has_v3_metadata": [
-      "plugin:sysinfo",
-      "test-code"
-    ],
     "touch": {
       "asm_labels": [],
       "fsx_functions": [
@@ -963,6 +865,54 @@
         "impl/demo_v3.ld",
         "impl/test_impact.json",
         "docs/API-V3.md"
+      ]
+    },
+    "release-file-list": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "RELEASE-FILE-LIST.txt",
+        "tools/check_release_file_list.py"
+      ]
+    },
+    "vfp": {
+      "asm_labels": [],
+      "fsx_functions": [],
+      "paths": [
+        "apps/vfpbench_fxa.c",
+        "impl/fsx_vfp.c",
+        "impl/fsx_vfp.h",
+        "impl/vfp.S",
+        "impl/vfpbench_fxa.c"
+      ]
+    },
+    "usb-bridge": {
+      "asm_labels": [
+        ".Lproto_normal_claim",
+        ".Lproto_raw_checksum",
+        "fsx_proto_claim_hook"
+      ],
+      "fsx_functions": [],
+      "paths": [
+        "impl/fsx_tx.c",
+        "impl/fsx_tx.h",
+        "impl/fsu_host.c",
+        "impl/fsu_host.h",
+        "impl/fsu_service_core.c",
+        "impl/fsu_service_core.h",
+        "impl/fsu_sha256.c",
+        "impl/fsu_sha256.h",
+        "impl/hooks.S",
+        "impl/test_w21_usb_bridge.py",
+        "tools/webserial/client.py",
+        "tools/webserial/protocol.py",
+        "tools/webserial/validate_webserial.py",
+        "tools/webserial/webserial.html",
+        "release-inputs/vendor/fxp/firmware/fxp_main.c",
+        "release-inputs/vendor/fxp/firmware/fxp_main_hooks.S",
+        "release-inputs/vendor/fxp/firmware/fxp_main.ld",
+        "release-inputs/vendor/fxp/firmware/fxp_link.h",
+        "release-inputs/vendor/fxp/build_fxp_main.py"
       ]
     }
   },
@@ -1066,7 +1016,7 @@
     "test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_hard_hang_reboots": [
       "test-code"
     ],
-    "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v316": [
+    "test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v319": [
       "main-sci1-e9-rx",
       "test-code"
     ],
@@ -1089,37 +1039,62 @@
       "test-code"
     ],
     "test_dmrdiag.DMRDiagTests.test_01_dmrdiag_v3_metadata_and_payload_checks": [
-      "test-code"
+      "test-code",
+      "plugin:dmrdiag"
     ],
     "test_dmrdiag.DMRDiagTests.test_02_desktop_launch_render_back_and_nor_safety": [
-      "test-code"
+      "test-code",
+      "desktop-ui",
+      "entry-exit-anim",
+      "fs-handles",
+      "plugin:dmrdiag",
+      "rf-tx"
     ],
     "test_dmrdiag.DMRDiagTests.test_03_v16_sample_equivalence_and_structural_negative_logs": [
-      "test-code"
+      "test-code",
+      "plugin:dmrdiag",
+      "sd-io"
     ],
     "test_dmrdiag.DMRDiagTests.test_04_single_and_positive_batch_samples_write_verified_outputs": [
-      "test-code"
+      "test-code",
+      "plugin:dmrdiag",
+      "sd-io"
     ],
     "test_dmrdiag.DMRDiagTests.test_05_pagination_encoder_and_func_navigation_remain_live": [
-      "test-code"
+      "test-code",
+      "desktop-ui",
+      "keys-encoder",
+      "plugin:dmrdiag"
     ],
     "test_dmrdiag.DMRDiagTests.test_06_missing_sd_and_corrupt_request_fail_safely": [
-      "test-code"
+      "test-code",
+      "plugin:dmrdiag",
+      "sd-io"
     ],
     "test_dmrdiag.DMRDiagTests.test_07_mid_batch_sd_removal_and_retry_keeps_desktop_live": [
-      "test-code"
+      "test-code",
+      "plugin:dmrdiag",
+      "sd-io"
     ],
     "test_dmrdiag.DMRDiagTests.test_08_write_open_close_and_readback_faults_release_handles": [
-      "test-code"
+      "test-code",
+      "fs-handles",
+      "plugin:dmrdiag",
+      "sd-io"
     ],
     "test_dmrdiag.DMRDiagTests.test_09_user_cancel_during_batch_is_safe_and_retryable": [
-      "test-code"
+      "test-code",
+      "desktop-ui",
+      "plugin:dmrdiag"
     ],
     "test_dmrdiag.DMRDiagTests.test_10_expected_error_codes_and_v1_code_compatibility": [
-      "test-code"
+      "test-code",
+      "plugin:dmrdiag"
     ],
     "test_dmrdiag.DMRDiagTests.test_11_device_fixture_and_fixed_sample_are_consumed_by_v3_app": [
-      "test-code"
+      "test-code",
+      "plugin:dmrdiag",
+      "sd-io"
     ],
     "test_font_runtime.FontFormatTests.test_about_source_character_without_any_cmap_glyph_fails_build": [
       "build-image",
@@ -2944,28 +2919,43 @@
       "test-code"
     ],
     "test_sysinfo.SysinfoRealFSXTests.test_01_desktop_pages_render_visible_nonblack_frames": [
-      "test-code"
+      "test-code",
+      "desktop-ui",
+      "plugin:sysinfo"
     ],
     "test_sysinfo.SysinfoRealFSXTests.test_02_input_page_clear_button_and_encoder_api_stay_live": [
-      "test-code"
+      "test-code",
+      "keys-encoder",
+      "plugin:sysinfo"
     ],
     "test_sysinfo.SysinfoRealFSXTests.test_04_sd_unmounted_and_open_failure_are_graceful": [
-      "test-code"
+      "test-code",
+      "plugin:sysinfo",
+      "sd-io"
     ],
     "test_sysinfo.SysinfoRealFSXTests.test_05_vfp_disabled_uses_safe_desktop_renderer": [
-      "test-code"
+      "test-code",
+      "plugin:sysinfo",
+      "vfp"
     ],
     "test_sysinfo.SysinfoRealFSXTests.test_06_reboot_button_routes_through_platform_shutdown": [
-      "test-code"
+      "test-code",
+      "power-key",
+      "plugin:sysinfo"
     ],
     "test_sysinfo.SysinfoRealFSXTests.test_07_real_desktop_runs_all_pages_benchmark_and_returns": [
-      "test-code"
+      "test-code",
+      "desktop-ui",
+      "fs-handles",
+      "plugin:sysinfo"
     ],
     "test_sysinfo.SysinfoRealFSXTests.test_08_signature_policy_scan_keeps_sysinfo_package_clean": [
-      "test-code"
+      "test-code",
+      "plugin:sysinfo"
     ],
     "test_sysinfo.SysinfoStandaloneTests.test_00_sysinfo_production_package_has_v3_metadata": [
-      "test-code"
+      "test-code",
+      "plugin:sysinfo"
     ],
     "test_txtest.TXTestTests.test_txtest_bilingual_package_two_step_lease_and_stop_mutations": [
       "build-image",
@@ -3435,7 +3425,7 @@
       "test-code",
       "v3-platform"
     ],
-    "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v316_platform": [
+    "test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v319_platform": [
       "build-image",
       "cold-code",
       "desktop-ui",
@@ -3614,6 +3604,127 @@
       "test-code"
     ],
     "test_w9_spectrum_unicorn.W9SpectrumDumpTests.test_d1_scope_history_band_restore_for_stock_and_v17": [
+      "test-code"
+    ],
+    "test_verify_pipeline.ReleaseSumsValidationTests.test_release_file_list_generation_and_validation": [
+      "release-file-list",
+      "test-code"
+    ],
+    "test_verify_pipeline.PipelineDefinitionTests.test_changed_since_ignores_nested_reference_snapshot": [
+      "test-code"
+    ],
+    "test_verify_pipeline.PipelineDefinitionTests.test_impact_map_rejects_case_lists_in_tag_definitions": [
+      "test-code"
+    ],
+    "test_verify_pipeline.PipelineDefinitionTests.test_path_mapping_covers_c_changes_without_parsed_functions": [
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_00_client_accepts_legacy_and_no_confirm_flags": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_01_fsu1_service_core_loopback_and_webserial": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_02_main_bridge_c_behavior_and_rx_elf_hooks": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_07_unicorn_display_uart_rx_bytewise_e9_end_to_end": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_12_unicorn_display_e9_swapped_length_mutation_fails": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_13_unicorn_e9_drop_reasons_and_first_header_are_separate": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_14_unicorn_previous_e9_hook_reproduces_per_byte_drops": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_08_unicorn_display_queue_drop_returns_credit_and_busy": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_09_unicorn_display_short_e9_drop_returns_credit": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_03_unicorn_display_enter_heartbeat_leave_and_e9_tx_path": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_04_unicorn_display_direct_upload_delete_and_path_allowlist": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_05_unicorn_app_busy_and_abi_0x0301_transport_claim": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_06_display_gate_precedes_service_and_detects_gate_mutation": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_10_bridge_diagnostics_and_desktop_status_contract": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_11_bridge_log_queue_defers_and_throttles_sd_writes": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_15_unicorn_fsu_reply_retries_busy_and_logs_submission": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_16_unicorn_bridge_hb_stats_and_fsx_log_output": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_17_unicorn_fsu_reply_timeout_has_distinct_drop_event": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_18_unicorn_host_gate_busy_nak_is_not_reply_drop": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_19_unicorn_fsx_e8_opcodes_raw_and_stock_e8_ack": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_20_unicorn_bridge_busy_source_counts_keep_log_cadence": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_21_unicorn_window_two_credit_and_reply_backpressure": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_22_unicorn_reply_waits_out_stock_tx_gap_in_same_poll": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_23_unicorn_stuck_tx_gap_is_bounded_and_keeps_reply": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_24_unicorn_idle_refills_credit_once_and_tracks_transfer": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_25_lost_credit_heals_on_next_request": [
+      "usb-bridge",
+      "test-code"
+    ],
+    "test_w21_usb_bridge.W21UsbBridgeTests.test_26_unicorn_heartbeats_are_spread_and_keep_their_period": [
+      "usb-bridge",
       "test-code"
     ]
   },

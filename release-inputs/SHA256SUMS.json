@@ -40,8 +40,8 @@
       "size": 5208
     },
     "release-inputs/vendor/fxp/build_fxp_main.py": {
-      "sha256": "2a8d81d24b8326cf744301cbb7f2a566ff7ee63acbf5c129f31083e40b482ea0",
-      "size": 16664
+      "sha256": "cbf25ba1ed298fe19a7e545a1b12f32027be8e4f0f09719e4d3e864cce21d493",
+      "size": 16687
     },
     "release-inputs/vendor/fxp/firmware/fxp_display.c": {
       "sha256": "f8772140188df3e3d4de7f66f87420713455169ac2eaf02582a06967a31602f3",
@@ -60,15 +60,15 @@
       "size": 6697
     },
     "release-inputs/vendor/fxp/firmware/fxp_main.c": {
-      "sha256": "16c3cfd681a0db9b828c86caf6c81715057a09e0e02d5e43b183f9605b4babbd",
-      "size": 33680
+      "sha256": "4a4a11049bc852f1ad250c039bc8973eedc9196ec18cfe35884cdf189243a4fa",
+      "size": 33652
     },
     "release-inputs/vendor/fxp/firmware/fxp_main.ld": {
       "sha256": "1c6273bd0b46a19f7d18c2d2851de2a83e61fb1e55f8b7c54dc7fcf44ce0d549",
       "size": 3352
     },
     "release-inputs/vendor/fxp/firmware/fxp_main_hooks.S": {
-      "sha256": "777f93aac57c2ee8509f6c5f0deceda5b1a6bb61143dd67fc7496fddaf1d86f4",
+      "sha256": "33ab55276bbb74c9721ee04f5f632b77f9078a7029ede767221f1b9fbd791c5d",
       "size": 11662
     },
     "release-inputs/vendor/fxp/fxp_common.py": {

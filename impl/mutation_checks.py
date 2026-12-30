@@ -335,6 +335,22 @@ TARGETS = {
         "test_verify_pipeline.ResourcePlanningTests.test_jobs_stay_at_least_one_when_memory_is_below_reserve",
         "remove the resource planner jobs lower bound of one",
     ),
+    "w21-credit-window-one": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_03_unicorn_display_enter_heartbeat_leave_and_e9_tx_path",
+        "revert DISPLAY BRIDGE_CTL_ON from a two-credit window to one",
+    ),
+    "w21-credit-early-return-revoked": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_02_main_bridge_c_behavior_and_rx_elf_hooks",
+        "defer RX credit until the FSU reply is sent",
+    ),
+    "w21-tx-gap-wait-removed": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_22_unicorn_reply_waits_out_stock_tx_gap_in_same_poll",
+        "send replies only when the stock inter-frame gap already elapsed",
+    ),
+    "w21-credit-no-heal": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_25_lost_credit_heals_on_next_request",
+        "return a single credit per request instead of restoring the window",
+    ),
     "w21-main-bridge-gate": (
         "test_w21_usb_bridge.W21UsbBridgeTests.test_02_main_bridge_c_behavior_and_rx_elf_hooks",
         "remove the MAIN bridge gate check",
@@ -358,6 +374,10 @@ TARGETS = {
     "w21-drop-credit": (
         "test_w21_usb_bridge.W21UsbBridgeTests.test_08_unicorn_display_queue_drop_returns_credit_and_busy",
         "remove DISPLAY credit restitution after dropping an E9 frame",
+    ),
+    "w21-e8-ack-claim": (
+        "test_w21_usb_bridge.W21UsbBridgeTests.test_19_unicorn_fsx_e8_opcodes_raw_and_stock_e8_ack",
+        "route recognized FSX E8 commands back through the ACK-active claim",
     ),
 }
 
@@ -389,8 +409,11 @@ FIRMWARE_MUTATIONS = {
     "w11-no-band-save", "w11-no-fb2-band-save", "w11-band-one-row-short",
     "w11-panel-band-y0", "w11-no-gr1-band-clean", "w11-no-fb2-band-clean",
     "w11-restore-before-frame", "w11-band-failure-reboots",
+    "w21-credit-window-one", "w21-credit-early-return-revoked",
+    "w21-tx-gap-wait-removed", "w21-credit-no-heal",
     "w21-main-bridge-gate", "w21-display-authoritative-gate", "w21-ui-path-allowlist",
     "w21-enable-screen-confirmation", "w21-exit-heartbeat", "w21-drop-credit",
+    "w21-e8-ack-claim",
 }
 
 EXPECTED_ASSERTIONS = {
@@ -433,12 +456,17 @@ EXPECTED_ASSERTIONS = {
     "w11-no-fb2-band-clean": "CACHE_CLEAN_DCACHE must cover the FB2 grid writeback range.",
     "w11-restore-before-frame": "Framebuffer history must not be restored before the first completed stock frame.",
     "w11-band-failure-reboots": "A failed scope history writeback must never reboot the radio.",
+    "w21-credit-window-one": "fsx_tx_enter_mode must emit BRIDGE_CTL_ON",
+    "w21-credit-early-return-revoked": "credit must be emitted before fsu_service_handle starts",
+    "w21-tx-gap-wait-removed": "both window requests must finish in one poll",
+    "w21-credit-no-heal": "one surviving credit must restore the full window",
     "w21-main-bridge-gate": "closed bridge must return CLOSED before queue-credit checks",
     "w21-display-authoritative-gate": "DISPLAY gate must run before file service and app-active requests must stay busy",
     "w21-ui-path-allowlist": "UI subtree must remain outside the path allowlist",
     "w21-enable-screen-confirmation": "HELLO must advertise that screen confirmation is not required",
     "w21-exit-heartbeat": "fsx_tx_poll must not emit bridge heartbeat after leaving mode",
     "w21-drop-credit": "DISPLAY must return one bridge credit when dropping E9",
+    "w21-e8-ack-claim": "FSX custom E8 opcode 0x02 must reach raw checksum",
 }
 
 
@@ -918,7 +946,31 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
         bridge_tx = copy_root / "impl" / "fsx_tx.c"
         fsu_host = copy_root / "impl" / "fsu_host.c"
         fsu_core = copy_root / "impl" / "fsu_service_core.c"
-        if name == "w21-main-bridge-gate":
+        if name == "w21-credit-window-one":
+            _replace_once(
+                bridge_tx,
+                "send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_ON, 2u, 0u);",
+                "send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_ON, 1u, 0u);",
+            )
+        elif name == "w21-credit-no-heal":
+            _replace_once(
+                fsu_host,
+                "fsu_bridge_credit_return_value(tops, FSU_WINDOW);",
+                "fsu_bridge_credit_return_value(tops, 1u);",
+            )
+        elif name == "w21-tx-gap-wait-removed":
+            _replace_once(
+                bridge_tx,
+                "spin < TX_GAP_MAX_SPINS && uart_tx_gap_only()",
+                "spin < 0u && uart_tx_gap_only()",
+            )
+        elif name == "w21-credit-early-return-revoked":
+            _replace_once(
+                fsu_host,
+                "    if (return_credit_early != 0u)\n        (void)fsu_bridge_credit_return_value(tops, FSU_WINDOW);",
+                "    if (return_credit_early != 0u)\n        (void)0;",
+            )
+        elif name == "w21-main-bridge-gate":
             _replace_once(
                 bridge_main,
                 "    if (!br->gate) {\n        br_enqueue_err(FXP_BRIDGE_ERR_CLOSED);\n        return;\n    }",
@@ -960,6 +1012,9 @@ def _mutate_firmware_copy(name: str, copy_root: Path) -> None:
                 "            tx_bridge_return_credit();\n            if (queue_full)\n                tx_bridge_busy_reply(packet + 3u, blen);",
                 "            if (queue_full)\n                tx_bridge_busy_reply(packet + 3u, blen);",
             )
+        elif name == "w21-e8-ack-claim":
+            _replace_once(copy_root / "impl" / "hooks.S",
+                          "    cmp r0, #0xE8\n", "    cmp r0, #0xE7\n")
         else:
             raise ValueError(f"unknown W21 mutation: {name}")
         return
@@ -1459,12 +1514,17 @@ def _run_firmware_mutation(name: str) -> dict[str, object]:
         "w11-no-fb2-band-clean": "CACHE_CLEAN_DCACHE must cover the FB2 grid writeback range.",
         "w11-restore-before-frame": "Framebuffer history must not be restored before the first completed stock frame.",
         "w11-band-failure-reboots": "A failed scope history writeback must never reboot the radio.",
+        "w21-credit-window-one": "fsx_tx_enter_mode must emit BRIDGE_CTL_ON",
+        "w21-credit-early-return-revoked": "credit must be emitted before fsu_service_handle starts",
+        "w21-tx-gap-wait-removed": "both window requests must finish in one poll",
+        "w21-credit-no-heal": "one surviving credit must restore the full window",
         "w21-main-bridge-gate": "closed bridge must return CLOSED before queue-credit checks",
         "w21-display-authoritative-gate": "DISPLAY gate must run before file service and app-active requests must stay busy",
         "w21-ui-path-allowlist": "UI subtree must remain outside the path allowlist",
         "w21-enable-screen-confirmation": "HELLO must advertise that screen confirmation is not required",
         "w21-exit-heartbeat": "fsx_tx_poll must not emit bridge heartbeat after leaving mode",
         "w21-drop-credit": "DISPLAY must return one bridge credit when dropping E9",
+        "w21-e8-ack-claim": "FSX custom E8 opcode 0x02 must reach raw checksum",
     }[name]
     caught = proc.returncode != 0 and expected in output
     record = {"mutation": name, "description": description, "case": case,

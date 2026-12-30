@@ -147,7 +147,7 @@ def compile_fxp_main(
 
     cflags = [
         "-S", "-Os", "-fno-tree-tail-merge", "-fno-tree-dominator-opts", "-fno-tree-reassoc",
-        "-fno-jump-tables", "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-fno-unwind-tables",
+        "-fno-jump-tables", "-fno-reorder-blocks", "-Wall", "-Wextra", "-Werror", "-ffreestanding", "-fno-unwind-tables",
     ]
     if ram_precheck:
         cflags.append("-DFXP_RAM_PRECHECK=1")

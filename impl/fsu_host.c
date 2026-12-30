@@ -18,6 +18,9 @@ enum {
     FSU_BRIDGE_TX_TIMEOUT_MS = 2000u,
     FSU_REPLY_LOG_INTERVAL_MS = 10000u,
     FSU_REPLY_LOG_CAP = 4u,
+    FSU_TRANSFER_IDLE_MS = 250u,
+    FSU_CREDIT_REFILL_MS = 60u,
+    FSU_WINDOW = 2u,
 };
 typedef struct {
     uint32_t queued_ms;
@@ -44,11 +47,14 @@ static uint32_t g_fsu_credit_log_started;
 static uint32_t g_fsu_error_log_ms;
 static uint32_t g_fsu_error_log_started;
 static uint32_t g_fsu_open_log_ms;
+static uint32_t g_fsu_last_rx_ms;
+static uint32_t g_fsu_rx_recent;
+static uint32_t g_fsu_refill_due;
 static uint32_t g_fsu_open_log_started;
 static uint32_t g_fsu_open_pending;
 static uint16_t g_fsu_error_pending;
 
-static void fsu_bridge_emit_credit(const fsx_tx_host_ops_t *tops);
+static void fsu_bridge_emit_credit(const fsx_tx_host_ops_t *tops, uint32_t value);
 
 static const char g_mode_rb[] = "rb";
 static const char g_mode_wb[] = "wb";
@@ -850,6 +856,9 @@ void fsu_host_init(const fsu_host_hooks_t *hooks)
     g_fsu_error_log_ms = 0u;
     g_fsu_error_log_started = 0u;
     g_fsu_open_log_ms = 0u;
+    g_fsu_last_rx_ms = 0u;
+    g_fsu_rx_recent = 0u;
+    g_fsu_refill_due = 0u;
     g_fsu_open_log_started = 0u;
     g_fsu_open_pending = 0u;
     g_fsu_error_pending = 0u;
@@ -912,6 +921,8 @@ void fsu_host_shutdown(void)
         (void)fsu_bridge_drop_pending(tops);
         while (fsu_bridge_credit_return(tops) != 0u) { }
     }
+    g_fsu_rx_recent = 0u;
+    g_fsu_refill_due = 0u;
     host_bridge_diag_queue_pending(tops, host_now_ms(), 1u);
     host_bridge_diag_reset_idle();
 }
@@ -940,16 +951,16 @@ static uint32_t fsu_bridge_bind_credit(void)
     return 0u;
 }
 
-static void fsu_bridge_emit_credit(const fsx_tx_host_ops_t *tops)
+static void fsu_bridge_emit_credit(const fsx_tx_host_ops_t *tops, uint32_t value)
 {
     if (tops && tops->bridge_active_ptr && tops->send_link_pkt &&
         (__atomic_load_n(tops->bridge_active_ptr, __ATOMIC_ACQUIRE) & 1u) != 0u) {
-        tops->send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_CREDIT, 1u, 0u);
+        tops->send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_CREDIT, value, 0u);
         (void)__atomic_fetch_add(&g_fsu_credit_pending, 1u, __ATOMIC_RELAXED);
     }
 }
 
-uint32_t fsu_bridge_credit_return(const fsx_tx_host_ops_t *tops)
+static uint32_t fsu_bridge_credit_return_value(const fsx_tx_host_ops_t *tops, uint32_t value)
 {
     if (!tops)
         return 0u;
@@ -957,11 +968,16 @@ uint32_t fsu_bridge_credit_return(const fsx_tx_host_ops_t *tops)
     while (pending != 0u) {
         if (__atomic_compare_exchange_n(&g_fsu_credit_deferred, &pending, pending - 1u, 0,
                                        __ATOMIC_ACQ_REL, __ATOMIC_RELAXED)) {
-            fsu_bridge_emit_credit(tops);
+            fsu_bridge_emit_credit(tops, value);
             return 1u;
         }
     }
     return 0u;
+}
+
+uint32_t fsu_bridge_credit_return(const fsx_tx_host_ops_t *tops)
+{
+    return fsu_bridge_credit_return_value(tops, 1u);
 }
 
 static void fsu_bridge_flush_locked(const fsx_tx_host_ops_t *tops)
@@ -984,7 +1000,7 @@ static void fsu_bridge_flush_locked(const fsx_tx_host_ops_t *tops)
             __atomic_store_n(&br->tx_rd, rd + 1u, __ATOMIC_RELEASE);
             host_note_fsu_error(tops, FSU_BAD_FRAME);
             if (credit_bound != 0u)
-                fsu_bridge_emit_credit(tops);
+                fsu_bridge_emit_credit(tops, 1u);
             continue;
         }
         uint8_t epkt[FSX_BRIDGE_LINK_BYTES - 1u];
@@ -1004,7 +1020,7 @@ static void fsu_bridge_flush_locked(const fsx_tx_host_ops_t *tops)
             __atomic_store_n(&br->tx_rd, rd + 1u, __ATOMIC_RELEASE);
             host_note_fsu_error(tops, FSU_BUSY);
             if (credit_bound != 0u)
-                fsu_bridge_emit_credit(tops);
+                fsu_bridge_emit_credit(tops, 1u);
             continue;
         }
         const uint8_t credit_bound = g_fsu_tx_credit_bound[slot_idx];
@@ -1012,7 +1028,7 @@ static void fsu_bridge_flush_locked(const fsx_tx_host_ops_t *tops)
         g_fsu_tx_credit_bound[slot_idx] = 0u;
         __atomic_store_n(&br->tx_rd, rd + 1u, __ATOMIC_RELEASE);
         if (credit_bound != 0u)
-            fsu_bridge_emit_credit(tops);
+            fsu_bridge_emit_credit(tops, 1u);
     }
 }
 
@@ -1043,7 +1059,7 @@ uint32_t fsu_bridge_drop_pending(const fsx_tx_host_ops_t *tops)
                                host_now_ms());
         if (g_fsu_tx_credit_bound[slot_idx] != 0u) {
             g_fsu_tx_credit_bound[slot_idx] = 0u;
-            fsu_bridge_emit_credit(tops);
+            fsu_bridge_emit_credit(tops, 1u);
         }
     }
     if (tx_rd != tx_wr)
@@ -1052,7 +1068,8 @@ uint32_t fsu_bridge_drop_pending(const fsx_tx_host_ops_t *tops)
     return 1u;
 }
 
-int32_t fsu_bridge_recv(const fsx_tx_host_ops_t *tops, uint8_t *out, uint16_t *out_len)
+static int32_t fsu_bridge_recv_internal(const fsx_tx_host_ops_t *tops, uint8_t *out,
+                                        uint16_t *out_len, uint32_t return_credit_early)
 {
     if (!out || !out_len || !fsu_bridge_ready(tops) || tops->ad_safe() == 0u ||
         (__atomic_load_n(tops->bridge_active_ptr, __ATOMIC_ACQUIRE) & 1u) == 0u)
@@ -1070,12 +1087,33 @@ int32_t fsu_bridge_recv(const fsx_tx_host_ops_t *tops, uint8_t *out, uint16_t *o
     }
     __atomic_store_n(&br->rx_rd, rd + 1u, __ATOMIC_RELEASE);
     fsu_bridge_defer_credit();
+    /* FSU clients keep at most FSU_WINDOW requests outstanding, so restoring the full window here
+     * cannot overfill the two RX slots. MAIN saturates it, and a lost credit heals on the next one. */
+    if (return_credit_early != 0u)
+        (void)fsu_bridge_credit_return_value(tops, FSU_WINDOW);
+    if (return_credit_early != 0u) {
+        g_fsu_last_rx_ms = host_now_ms();
+        g_fsu_rx_recent = 1u;
+        g_fsu_refill_due = 1u;
+    }
     if (len > FSX_BRIDGE_RAW_MAX) {
-        (void)fsu_bridge_credit_return(tops);
+        if (return_credit_early == 0u)
+            (void)fsu_bridge_credit_return(tops);
         return -1;
     }
     *out_len = len;
     return 1;
+}
+
+int32_t fsu_bridge_recv(const fsx_tx_host_ops_t *tops, uint8_t *out, uint16_t *out_len)
+{
+    return fsu_bridge_recv_internal(tops, out, out_len, 0u);
+}
+
+static int32_t fsu_bridge_recv_for_fsu(const fsx_tx_host_ops_t *tops, uint8_t *out,
+                                       uint16_t *out_len)
+{
+    return fsu_bridge_recv_internal(tops, out, out_len, 1u);
 }
 
 int32_t fsu_bridge_send(const fsx_tx_host_ops_t *tops, const uint8_t *data, uint16_t len)
@@ -1164,12 +1202,25 @@ static uint32_t fsu_bridge_pending_mask(const fsx_tx_host_ops_t *tops)
     return pending;
 }
 
+static uint32_t fsu_bridge_tx_has_room(const fsx_tx_host_ops_t *tops)
+{
+    if (!tops || !tops->bridge_arena)
+        return 0u;
+    const fsx_bridge_arena_t *br = tops->bridge_arena;
+    const uint32_t wr = __atomic_load_n(&br->tx_wr, __ATOMIC_RELAXED);
+    const uint32_t rd = __atomic_load_n(&br->tx_rd, __ATOMIC_ACQUIRE);
+    return (uint32_t)(wr - rd) < 2u;
+}
+
 static void fsu_host_poll_reject(const fsx_tx_host_ops_t *tops, uint16_t status)
 {
     uint8_t req[FSU_MAX_FRAME];
     uint8_t resp[FSU_MAX_FRAME];
     uint16_t req_len = 0u;
-    const int32_t recv_rc = fsu_bridge_recv(tops, req, &req_len);
+    fsu_bridge_flush(tops);
+    if (!fsu_bridge_tx_has_room(tops))
+        return;
+    const int32_t recv_rc = fsu_bridge_recv_for_fsu(tops, req, &req_len);
 
     if (recv_rc != 1)
         return;
@@ -1188,7 +1239,11 @@ static void fsu_host_poll_service(const fsx_shell_host_t *sh)
     const uint32_t now_ms = host_now_ms();
 
     fsu_bridge_flush(sh->tx_ops);
-    const int32_t recv_rc = fsu_bridge_recv(sh->tx_ops, req, &req_len);
+    if (!fsu_bridge_tx_has_room(sh->tx_ops)) {
+        fsu_service_tick(&g_fsu_svc, now_ms);
+        return;
+    }
+    const int32_t recv_rc = fsu_bridge_recv_for_fsu(sh->tx_ops, req, &req_len);
     if (recv_rc == 0) {
         fsu_service_tick(&g_fsu_svc, now_ms);
         return;
@@ -1229,6 +1284,25 @@ static void fsu_host_poll_service(const fsx_shell_host_t *sh)
     close_cached_read();
 }
 
+uint32_t fsu_host_transfer_active(void)
+{
+    return (g_fsu_rx_recent != 0u &&
+            (uint32_t)(host_now_ms() - g_fsu_last_rx_ms) < FSU_TRANSFER_IDLE_MS) ? 1u : 0u;
+}
+
+/* Once traffic stops nothing is outstanding, so refill MAIN's window. MAIN saturates it at 2, which
+ * makes this harmless normally and recovers a credit frame lost on the link. */
+static void fsu_host_refill_idle_credit(const fsx_tx_host_ops_t *tops)
+{
+    if (g_fsu_refill_due == 0u ||
+        (uint32_t)(host_now_ms() - g_fsu_last_rx_ms) < FSU_CREDIT_REFILL_MS)
+        return;
+    g_fsu_refill_due = 0u;
+    if (fsu_bridge_ready(tops) &&
+        (__atomic_load_n(tops->bridge_active_ptr, __ATOMIC_ACQUIRE) & 1u) != 0u)
+        tops->send_link_pkt(FSX_OP_BRIDGE_CTL, FSX_BRIDGE_CTL_CREDIT, FSU_WINDOW, 0u);
+}
+
 void fsu_host_poll(uint32_t transport_claimed, uint32_t desktop_idle)
 {
     const fsx_shell_host_t *sh = g_fsu_hooks.shost;
@@ -1245,6 +1319,8 @@ void fsu_host_poll(uint32_t transport_claimed, uint32_t desktop_idle)
             fsu_host_poll_reject(sh->tx_ops, FSU_BUSY);
         return;
     }
+    if (pending == 0u)
+        fsu_host_refill_idle_credit(sh->tx_ops);
     if (pending == 0u && g_fsu_svc.active == 0u)
         return;
     if (!fsu_bridge_ready(sh->tx_ops) || sh->tx_ops->ad_safe() == 0u)
@@ -1257,4 +1333,8 @@ void fsu_host_poll(uint32_t transport_claimed, uint32_t desktop_idle)
         return;
     }
     fsu_host_poll_service(sh);
+    /* Window 2: serve the second queued request now instead of one desktop loop later. */
+    if ((fsu_bridge_pending_mask(sh->tx_ops) & FSU_BRIDGE_PENDING_RX) != 0u &&
+        host_gate_status(sh, 0u) == FSU_HOST_GATE_OPEN)
+        fsu_host_poll_service(sh);
 }

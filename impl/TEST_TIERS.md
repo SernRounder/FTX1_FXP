@@ -18,8 +18,14 @@
 | `test_fsx_r9.FSXR9FullTests.test_102_w10_full_swap_pending_back_and_forth_pages_are_atomic` | platform | 平台门槛：验证 full SWAP、FB1 独立保护状态和完整帧翻页 |
 | `test_fsx_r9.FSXR9FullTests.test_103_w10_fb1_not_borrowed_when_swap_is_not_ready` | platform | 平台门槛：验证 full SWAP、FB1 独立保护状态和完整帧翻页 |
 | `test_fsx_r9.FSXR9FullTests.test_104_w10_fb1_not_borrowed_during_async_restore` | platform | 平台门槛：验证 full SWAP、FB1 独立保护状态和完整帧翻页 |
+| `test_fsx_r9.FSXR9FullTests.test_105_w11_scope_band_bad_front_drops_band_without_reboot` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_105_w11_scope_band_bad_front_drops_band_without_reboot 直接检查（M1/F6） |
 | `test_fsx_r9.FSXR9FullTests.test_105_w8_top_strip_redraw_restores_background_without_accumulation` | platform | 平台门槛：验证顶部横条局部刷新恢复背景且不累积半透明像素 |
+| `test_fsx_r9.FSXR9FullTests.test_106_w11_scope_band_read_failure_drops_band_without_reboot` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_106_w11_scope_band_read_failure_drops_band_without_reboot 直接检查（M1/F6） |
+| `test_fsx_r9.FSXR9FullTests.test_107_w11_scope_band_crc_failure_drops_band_without_reboot` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_fsx_r9.test_107_w11_scope_band_crc_failure_drops_band_without_reboot 直接检查（P1/P2/P3） |
+| `test_fsx_r9.FSXR9FullTests.test_108_w11_legacy_scope_header_remains_valid` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_fsx_r9.test_108_w11_legacy_scope_header_remains_valid 直接检查（P1/P2/P3） |
+| `test_fsx_r9.FSXR9FullTests.test_109_w11_plain_lean_preserves_top_panel_band` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_109_w11_plain_lean_preserves_top_panel_band 直接检查（M1/F6） |
 | `test_fsx_r9.FSXR9FullTests.test_10_r4_non_func_sender_exhaustively_equivalent_35x3x2` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_10_r4_non_func_sender_exhaustively_equivalent_35x3x2 直接检查（M1/F6） |
+| `test_fsx_r9.FSXR9FullTests.test_110_w11_legacy_scope_grid_header_remains_valid` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_fsx_r9.test_110_w11_legacy_scope_grid_header_remains_valid 直接检查（P1/P2/P3） |
 | `test_fsx_r9.FSXR9FullTests.test_11_r4_queue_overflow_flushes_and_returns_idle` | platform | 平台门槛：验证 BACK 通知、软卡死宽限、硬卡死恢复或退出屏障；由 test_fsx_r9.test_11_r4_queue_overflow_flushes_and_returns_idle 直接检查（T2/T3/T4） |
 | `test_fsx_r9.FSXR9FullTests.test_12_r4_touch_gate_byte_equivalent_and_legacy_ee_ef_filter` | platform | 平台门槛：验证按键、触摸、旋钮钩子与输入事件边界；由 test_fsx_r9.test_12_r4_touch_gate_byte_equivalent_and_legacy_ee_ef_filter 直接检查（A3） |
 | `test_fsx_r9.FSXR9FullTests.test_13_r4_root_hook_without_request_preserves_original_call` | platform | 平台门槛：验证按键/钩子路径保留原厂恢复边界；由 test_fsx_r9.test_13_r4_root_hook_without_request_preserves_original_call 直接检查（T3/F6） |
@@ -112,11 +118,11 @@
 | `test_fsx_r9.FSXR9FullTests.test_92_w6b_bad_stock_rom_signatures_force_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_92_w6b_bad_stock_rom_signatures_force_full_swap 直接检查（F4） |
 | `test_fsx_r9.FSXR9FullTests.test_93_w6b_overlay_screen_forces_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_93_w6b_overlay_screen_forces_full_swap 直接检查（F4） |
 | `test_fsx_r9.FSXR9FullTests.test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit` | platform | 平台门槛：验证契约 R5 的平台边界；由 test_fsx_r9.test_94_w6c_a_tail_cold_extension_stays_read_only_through_pool_lease_and_exit 直接检查（R5） |
-| `test_fsx_r9.FSXR9FullTests.test_95_w11_scope_mode_40_saves_history_band` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_95_w11_scope_mode_40_saves_history_band 直接检查（F4） |
-| `test_fsx_r9.FSXR9FullTests.test_96_w11_scope_mode_80_saves_history_band` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_96_w11_scope_mode_80_saves_history_band 直接检查（F4） |
-| `test_fsx_r9.FSXR9FullTests.test_97_w11_scope_mode_c0_saves_history_band` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_97_w11_scope_mode_c0_saves_history_band 直接检查（F4） |
-| `test_fsx_r9.FSXR9FullTests.test_98_w11_live_scope_mode_alone_saves_history_band` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_98_w11_live_scope_mode_alone_saves_history_band 直接检查（F4） |
-| `test_fsx_r9.FSXR9FullTests.test_99_w11_cached_scope_mode_alone_saves_history_band` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_fsx_r9.test_99_w11_cached_scope_mode_alone_saves_history_band 直接检查（F4） |
+| `test_fsx_r9.FSXR9FullTests.test_95_w11_scope_mode_40_saves_history_band` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_95_w11_scope_mode_40_saves_history_band 直接检查（M1/F6） |
+| `test_fsx_r9.FSXR9FullTests.test_96_w11_scope_mode_80_saves_history_band` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_96_w11_scope_mode_80_saves_history_band 直接检查（M1/F6） |
+| `test_fsx_r9.FSXR9FullTests.test_97_w11_scope_mode_c0_saves_history_band` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_97_w11_scope_mode_c0_saves_history_band 直接检查（M1/F6） |
+| `test_fsx_r9.FSXR9FullTests.test_98_w11_live_scope_mode_alone_saves_history_band` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_98_w11_live_scope_mode_alone_saves_history_band 直接检查（M1/F6） |
+| `test_fsx_r9.FSXR9FullTests.test_99_w11_cached_scope_mode_alone_saves_history_band` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_fsx_r9.test_99_w11_cached_scope_mode_alone_saves_history_band 直接检查（M1/F6） |
 | `test_dmrdiag.DMRDiagTests.test_01_dmrdiag_v3_metadata_and_payload_checks` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
 | `test_dmrdiag.DMRDiagTests.test_02_desktop_launch_render_back_and_nor_safety` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
 | `test_dmrdiag.DMRDiagTests.test_03_v16_sample_equivalence_and_structural_negative_logs` | apps | 应用层：test_dmrdiag 检查随包应用的输出、协议或功能，不作为平台发布门槛 |
@@ -207,7 +213,7 @@
 | `test_v3_runtime.V3RuntimeTests.test_freqhud_v3_runtime_lifecycle` | apps | 验证指定随包应用的运行时行为 |
 | `test_v3_runtime.V3RuntimeTests.test_loader_rejects_module_file_crc_mismatch` | platform | 平台门槛：验证 FAT 句柄、挂载状态及 SD 故障后的清理；由 test_v3_runtime.test_loader_rejects_module_file_crc_mismatch 直接检查（R1/F5） |
 | `test_v3_runtime.V3RuntimeTests.test_migrated_apps_present_draw_and_return_on_back` | platform | 平台门槛：验证 BACK 通知、软卡死宽限、硬卡死恢复或退出屏障；由 test_v3_runtime.test_migrated_apps_present_draw_and_return_on_back 直接检查（T2/T3/T4） |
-| `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v315_platform` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_min_platform_v301_package_accepted_on_v315_platform 直接检查（P1/P2/P3） |
+| `test_v3_runtime.V3RuntimeTests.test_min_platform_v301_package_accepted_on_v319_platform` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_min_platform_v301_package_accepted_on_v319_platform 直接检查（P1/P2/P3） |
 | `test_v3_runtime.V3RuntimeTests.test_module_calls_app_and_returns_result` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_module_calls_app_and_returns_result 直接检查（P1/P2/P3） |
 | `test_v3_runtime.V3RuntimeTests.test_module_rejects_unavailable_task_capability_before_app` | platform | 平台门槛：验证后台任务创建、停止、join 或能力降级；由 test_v3_runtime.test_module_rejects_unavailable_task_capability_before_app 直接检查（R2） |
 | `test_v3_runtime.V3RuntimeTests.test_packaged_demo3_runs_presents_and_returns_on_back` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_v3_runtime.test_packaged_demo3_runs_presents_and_returns_on_back 直接检查（P1/P2/P3） |
@@ -311,27 +317,67 @@
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_P1_launch_magic_rejection_is_logged` | platform | 平台门槛：正式回归验证契约 P1 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_grace_and_hard_hang_paths` | platform | 平台门槛：正式回归验证契约 T3 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_T3_back_hard_hang_reboots` | platform | 平台门槛：正式回归验证契约 T3 的第 1 批平台行为 |
-| `test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v316` | platform | 平台门槛：验证 v3.1.6l 套件版本及 MAIN SCI1 E9 gate/legacy 分流路径 |
+| `test_batch1_regressions.Batch1RegressionTests.test_contract_V1_platform_version_is_v319` | platform | 平台门槛：正式回归验证契约 V1 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_V5_fsx_log_format_path_and_rotation` | platform | 平台门槛：正式回归验证契约 V5 的第 1 批平台行为 |
 | `test_batch1_regressions.Batch1RegressionTests.test_contract_V5_reproducible_build_identity` | platform | 平台门槛：正式回归验证契约 V5 的第 1 批平台行为 |
+| `test_verify_pipeline.PipelineDefinitionTests.test_affected_mapping_covers_cases_and_filters_pipeline_work` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.PipelineDefinitionTests.test_build_and_test_work_items_form_the_unified_dag` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.PipelineDefinitionTests.test_changed_since_ignores_nested_reference_snapshot` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.PipelineDefinitionTests.test_default_memory_reserve_and_job_limit` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.PipelineDefinitionTests.test_every_mutation_target_is_scheduled` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.PipelineDefinitionTests.test_full_suite_duplicates_are_not_scheduled_as_extra_steps` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.PipelineDefinitionTests.test_impact_map_rejects_case_lists_in_tag_definitions` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.PipelineDefinitionTests.test_path_mapping_covers_c_changes_without_parsed_functions` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.PipelineDefinitionTests.test_quick_needs_an_explicit_changed_since_baseline` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.PipelineDefinitionTests.test_sfl_payload_cache_preserves_unpack_metadata_and_recovers` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.PipelineDefinitionTests.test_sfl_transform_matches_legacy_and_rebuilds_corrupt_cache` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.PipelineDefinitionTests.test_snapshot_cache_checks_hash_and_no_snapshot_override` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.PipelineDefinitionTests.test_test_fingerprints_include_sfl_and_snapshot_support` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.UnifiedSchedulerTests.test_dependencies_wait_for_success_and_block_descendants` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.UnifiedSchedulerTests.test_fake_executor_never_exceeds_the_planned_concurrency` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.UnifiedSchedulerTests.test_heavy_tasks_are_limited_to_two` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.UnifiedSchedulerTests.test_memory_gate_pauses_start_until_reserve_and_rss_fit` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.UnifiedSchedulerTests.test_missing_worker_result_is_recorded_as_crash` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.UnifiedSchedulerTests.test_multi_slot_task_is_not_bypassed_by_single_slot_tasks` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.UnifiedSchedulerTests.test_priority_warmup_runs_before_long_unrelated_tasks` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.UnifiedSchedulerTests.test_ready_tasks_start_by_historical_duration_descending` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.ResourcePlanningTests.test_all_cores_busy_keeps_jobs_at_one` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.ResourcePlanningTests.test_eight_cpus_and_sixteen_gib_default_reserve_plan_seven_jobs` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.ResourcePlanningTests.test_jobs_stay_at_least_one_when_memory_is_below_reserve` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.ResourcePlanningTests.test_p95_planning_uses_fifty_percent_margin_and_twenty_gib_reserve` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.ResourcePlanningTests.test_pipeline_state_rss_reader_uses_observed_step_peaks` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.ResourcePlanningTests.test_process_tree_rss_sampler_reads_current_process` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.ResourcePlanningTests.test_step_rss_estimate_uses_history_then_case_then_one_gib_fallback` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.ResourcePlanningTests.test_unknown_rss_history_falls_back_to_one_gib` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.ResourcePlanningTests.test_zero_cpu_quota_keeps_jobs_at_one` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.ManifestValidationTests.test_manifest_rejects_unregistered_or_factory_image_diff` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.ManifestValidationTests.test_manifest_requires_exactly_six_unchanged_protections` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.ManifestValidationTests.test_valid_manifest_reports_lowest_diff_and_hash_consistency` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.ReleaseSumsValidationTests.test_build_release_hash_locks_reject_one_character_change` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
+| `test_verify_pipeline.ReleaseSumsValidationTests.test_release_file_list_generation_and_validation` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.ReleaseSumsValidationTests.test_release_sums_cover_exact_file_list_and_hashes` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.ReleaseSumsValidationTests.test_release_sums_reject_unlisted_release_file` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
 | `test_verify_pipeline.ReleaseSumsValidationTests.test_release_sums_rejects_hash_mismatch` | platform | 平台门槛：验证统一任务池、资源计划、manifest 校验及变异目标注册 |
-| `test_w9_spectrum_unicorn.W9SpectrumDumpTests.test_d1_scope_history_falls_back_to_full_swap` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_w9_spectrum_unicorn.test_d1_scope_history_falls_back_to_full_swap 直接检查（F4） |
+| `test_w9_spectrum_unicorn.W9SpectrumDumpTests.test_d1_scope_history_band_restore_for_stock_and_v17` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_w9_spectrum_unicorn.test_d1_scope_history_band_restore_for_stock_and_v17 直接检查（F4） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_00_client_accepts_legacy_and_no_confirm_flags` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_w21_usb_bridge.test_00_client_accepts_legacy_and_no_confirm_flags 直接检查（M1/F6） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_01_fsu1_service_core_loopback_and_webserial` | platform | 平台门槛：验证 BACK 通知、软卡死宽限、硬卡死恢复或退出屏障；由 test_w21_usb_bridge.test_01_fsu1_service_core_loopback_and_webserial 直接检查（T2/T3/T4） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_02_main_bridge_c_behavior_and_rx_elf_hooks` | platform | 平台门槛：验证按键/钩子路径保留原厂恢复边界；由 test_w21_usb_bridge.test_02_main_bridge_c_behavior_and_rx_elf_hooks 直接检查（T3/F6） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_03_unicorn_display_enter_heartbeat_leave_and_e9_tx_path` | platform | 平台门槛：验证绘图、画布呈现与可见帧缓冲隔离；由 test_w21_usb_bridge.test_03_unicorn_display_enter_heartbeat_leave_and_e9_tx_path 直接检查（A1/M3） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_04_unicorn_display_direct_upload_delete_and_path_allowlist` | platform | 平台门槛：验证绘图、画布呈现与可见帧缓冲隔离；由 test_w21_usb_bridge.test_04_unicorn_display_direct_upload_delete_and_path_allowlist 直接检查（A1/M3） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_05_unicorn_app_busy_and_abi_0x0301_transport_claim` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_w21_usb_bridge.test_05_unicorn_app_busy_and_abi_0x0301_transport_claim 直接检查（P1/P2/P3） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_06_display_gate_precedes_service_and_detects_gate_mutation` | platform | 平台门槛：验证绘图、画布呈现与可见帧缓冲隔离；由 test_w21_usb_bridge.test_06_display_gate_precedes_service_and_detects_gate_mutation 直接检查（A1/M3） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_07_unicorn_display_uart_rx_bytewise_e9_end_to_end` | platform | 平台门槛：验证绘图、画布呈现与可见帧缓冲隔离；由 test_w21_usb_bridge.test_07_unicorn_display_uart_rx_bytewise_e9_end_to_end 直接检查（A1/M3） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_08_unicorn_display_queue_drop_returns_credit_and_busy` | platform | 平台门槛：验证 BACK 通知、软卡死宽限、硬卡死恢复或退出屏障；由 test_w21_usb_bridge.test_08_unicorn_display_queue_drop_returns_credit_and_busy 直接检查（T2/T3/T4） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_09_unicorn_display_short_e9_drop_returns_credit` | platform | 平台门槛：验证 BACK 通知、软卡死宽限、硬卡死恢复或退出屏障；由 test_w21_usb_bridge.test_09_unicorn_display_short_e9_drop_returns_credit 直接检查（T2/T3/T4） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_10_bridge_diagnostics_and_desktop_status_contract` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_w21_usb_bridge.test_10_bridge_diagnostics_and_desktop_status_contract 直接检查（M1/F6） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_11_bridge_log_queue_defers_and_throttles_sd_writes` | platform | 平台门槛：验证 FAT 句柄、挂载状态及 SD 故障后的清理；由 test_w21_usb_bridge.test_11_bridge_log_queue_defers_and_throttles_sd_writes 直接检查（R1/F5） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_12_unicorn_display_e9_swapped_length_mutation_fails` | platform | 平台门槛：验证 SWAP 区域保存、回读、CRC 与失败回退；由 test_w21_usb_bridge.test_12_unicorn_display_e9_swapped_length_mutation_fails 直接检查（F4） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_13_unicorn_e9_drop_reasons_and_first_header_are_separate` | platform | 平台门槛：验证应用包头/CRC/尺寸检查、拒载提示和桌面可用性；由 test_w21_usb_bridge.test_13_unicorn_e9_drop_reasons_and_first_header_are_separate 直接检查（P1/P2/P3） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_14_unicorn_previous_e9_hook_reproduces_per_byte_drops` | platform | 平台门槛：验证按键/钩子路径保留原厂恢复边界；由 test_w21_usb_bridge.test_14_unicorn_previous_e9_hook_reproduces_per_byte_drops 直接检查（T3/F6） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_15_unicorn_fsu_reply_retries_busy_and_logs_submission` | platform | 平台门槛：验证契约 V5 的平台边界；由 test_w21_usb_bridge.test_15_unicorn_fsu_reply_retries_busy_and_logs_submission 直接检查（V5） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_16_unicorn_bridge_hb_stats_and_fsx_log_output` | platform | 平台门槛：验证契约 V5 的平台边界；由 test_w21_usb_bridge.test_16_unicorn_bridge_hb_stats_and_fsx_log_output 直接检查（V5） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_17_unicorn_fsu_reply_timeout_has_distinct_drop_event` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_w21_usb_bridge.test_17_unicorn_fsu_reply_timeout_has_distinct_drop_event 直接检查（M1/F6） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_18_unicorn_host_gate_busy_nak_is_not_reply_drop` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_w21_usb_bridge.test_18_unicorn_host_gate_busy_nak_is_not_reply_drop 直接检查（M1/F6） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_19_unicorn_fsx_e8_opcodes_raw_and_stock_e8_ack` | platform | 平台门槛：核对应用装载范围与电台恢复路径边界；由 test_w21_usb_bridge.test_19_unicorn_fsx_e8_opcodes_raw_and_stock_e8_ack 直接检查（M1/F6） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_20_unicorn_bridge_busy_source_counts_keep_log_cadence` | platform | 平台门槛：验证契约 V5 的平台边界；由 test_w21_usb_bridge.test_20_unicorn_bridge_busy_source_counts_keep_log_cadence 直接检查（V5） |
+| `test_w21_usb_bridge.W21UsbBridgeTests.test_21_unicorn_window_two_credit_and_reply_backpressure` | platform | 平台门槛：验证 BACK 通知、软卡死宽限、硬卡死恢复或退出屏障；由 test_w21_usb_bridge.test_21_unicorn_window_two_credit_and_reply_backpressure 直接检查（T2/T3/T4） |

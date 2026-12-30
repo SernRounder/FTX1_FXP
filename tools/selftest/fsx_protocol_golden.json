@@ -1,0 +1,556 @@
+{
+  "generator": "apps/device-web/src/fsx/protocol.ts",
+  "nodeVersion": "v24.22.3",
+  "sessionId": 305419896,
+  "upload": {
+    "path": "FTX-1/APP/FSX_GOLDEN.FTX1APP",
+    "bytesHex": "465856332D5733342D474F4C44454E",
+    "sha256Hex": "BBAA4F6C1AC497C75894CFCD32653ACA8A22B8F3D10E41208E11A9CFE2E61189"
+  },
+  "requests": [
+    {
+      "name": "hello",
+      "kind": 1,
+      "flags": 0,
+      "sessionId": 0,
+      "seq": 1,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "",
+      "wireHex": "015A3030314346535531010100000000000001000000000000000000000019199B05043237"
+    },
+    {
+      "name": "open",
+      "kind": 2,
+      "flags": 0,
+      "sessionId": 0,
+      "seq": 2,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "5732312D5745422D53455249414C",
+      "wireHex": "015A3030324146535531010200000000000002000000000000000E0000005732312D5745422D53455249414C23BA8C89043038"
+    },
+    {
+      "name": "caps",
+      "kind": 14,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 3,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "",
+      "wireHex": "015A3030314346535531010E000078563412030000000000000000000000E0D508CC043031"
+    },
+    {
+      "name": "list_app",
+      "kind": 3,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 4,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "094654582D312F415050",
+      "wireHex": "015A3030323646535531010300007856341204000000000000000A000000094654582D312F415050FDCD9A90044339"
+    },
+    {
+      "name": "stat_file",
+      "kind": 4,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 5,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "184654582D312F4150502F444154412F534D414C4C2E545854",
+      "wireHex": "015A30303335465355310104000078563412050000000000000019000000184654582D312F4150502F444154412F534D414C4C2E545854703E9F65044336"
+    },
+    {
+      "name": "read_file",
+      "kind": 5,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 6,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "184654582D312F4150502F444154412F534D414C4C2E545854",
+      "wireHex": "015A30303335465355310105000078563412060000000000000019000000184654582D312F4150502F444154412F534D414C4C2E5458547239D615044143"
+    },
+    {
+      "name": "write_begin",
+      "kind": 6,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 7,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "1C4654582D312F4150502F4653585F474F4C44454E2E465458314150500F000000BBAA4F6C1AC497C75894CFCD32653ACA8A22B8F3D10E41208E11A9CFE2E6118901",
+      "wireHex": "015A303035454653553101060000785634120700000000000000420000001C4654582D312F4150502F4653585F474F4C44454E2E465458314150500F000000BBAA4F6C1AC497C75894CFCD32653ACA8A22B8F3D10E41208E11A9CFE2E6118901BA0678EB043634"
+    },
+    {
+      "name": "write_data",
+      "kind": 7,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 8,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "465856332D5733342D474F4C44454E",
+      "wireHex": "015A3030324246535531010700007856341208000000000000000F000000465856332D5733342D474F4C44454E4239ABF7043941"
+    },
+    {
+      "name": "write_end",
+      "kind": 8,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 9,
+      "offset": 15,
+      "status": 0,
+      "payloadHex": "BBAA4F6C1AC497C75894CFCD32653ACA8A22B8F3D10E41208E11A9CFE2E61189",
+      "wireHex": "015A30303343465355310108000078563412090000000F00000020000000BBAA4F6C1AC497C75894CFCD32653ACA8A22B8F3D10E41208E11A9CFE2E61189A398DDA3044633"
+    },
+    {
+      "name": "install",
+      "kind": 9,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 10,
+      "offset": 15,
+      "status": 0,
+      "payloadHex": "00000000BBAA4F6C1AC497C75894CFCD32653ACA8A22B8F3D10E41208E11A9CFE2E611890000000000000000000000000000000000000000000000000000000000000000",
+      "wireHex": "015A303036304653553101090000785634120A0000000F0000004400000000000000BBAA4F6C1AC497C75894CFCD32653ACA8A22B8F3D10E41208E11A9CFE2E611890000000000000000000000000000000000000000000000000000000000000000217F44D6043038"
+    },
+    {
+      "name": "delete_data",
+      "kind": 10,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 11,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "184654582D312F4150502F444154412F534D414C4C2E545854",
+      "wireHex": "015A3030333546535531010A0000785634120B0000000000000019000000184654582D312F4150502F444154412F534D414C4C2E545854D3B93B7B043632"
+    },
+    {
+      "name": "delete_app",
+      "kind": 10,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 12,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "1C4654582D312F4150502F4653585F474F4C44454E2E46545831415050",
+      "wireHex": "015A3030333946535531010A0000785634120C000000000000001D0000001C4654582D312F4150502F4653585F474F4C44454E2E465458314150505B1CD096043535"
+    },
+    {
+      "name": "space",
+      "kind": 12,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 13,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "",
+      "wireHex": "015A3030314346535531010C0000785634120D00000000000000000000000F008D51043644"
+    },
+    {
+      "name": "write_begin_data",
+      "kind": 6,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 14,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "1A4654582D312F4150502F444154412F465358544553542E5458544000000016C17BC785648A342D2997D1E3C08DFBF6B289355C14DF20E9343F8B6825DBCD00",
+      "wireHex": "015A303035434653553101060000785634120E00000000000000400000001A4654582D312F4150502F444154412F465358544553542E5458544000000016C17BC785648A342D2997D1E3C08DFBF6B289355C14DF20E9343F8B6825DBCD0053AB2EE5044642"
+    },
+    {
+      "name": "write_data_roundtrip",
+      "kind": 7,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 15,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "4654582D312046535820524541444241434B205445535420332E312E366C00000000000000000000000000000000000000000000000000000000000000000000",
+      "wireHex": "015A303035434653553101070000785634120F00000000000000400000004654582D312046535820524541444241434B205445535420332E312E366C0000000000000000000000000000000000000000000000000000000000000000000051B676AF043744"
+    },
+    {
+      "name": "write_end_data",
+      "kind": 8,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 16,
+      "offset": 64,
+      "status": 0,
+      "payloadHex": "16C17BC785648A342D2997D1E3C08DFBF6B289355C14DF20E9343F8B6825DBCD",
+      "wireHex": "015A3030334346535531010800007856341210000000400000002000000016C17BC785648A342D2997D1E3C08DFBF6B289355C14DF20E9343F8B6825DBCD3894A5F0044443"
+    },
+    {
+      "name": "read_roundtrip",
+      "kind": 5,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 17,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "1A4654582D312F4150502F444154412F465358544553542E545854",
+      "wireHex": "015A3030333746535531010500007856341211000000000000001B0000001A4654582D312F4150502F444154412F465358544553542E545854260995F9043943"
+    },
+    {
+      "name": "delete_roundtrip",
+      "kind": 10,
+      "flags": 0,
+      "sessionId": 305419896,
+      "seq": 18,
+      "offset": 0,
+      "status": 0,
+      "payloadHex": "1A4654582D312F4150502F444154412F465358544553542E545854",
+      "wireHex": "015A3030333746535531010A00007856341212000000000000001B0000001A4654582D312F4150502F444154412F465358544553542E5458547F01ADC6044438"
+    }
+  ],
+  "responses": [
+    {
+      "name": "hello_ack",
+      "wireHex": "015A3030323846535531018000000000000001000000000000000C000000060103000103EE000200010098CF6C5C043034",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 0,
+          "seq": 1,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": "060103000103EE0002000100"
+        }
+      }
+    },
+    {
+      "name": "open_ack",
+      "wireHex": "015A3030314446535531018000007856341202000000000000000100000001C8CE3C97043535",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 2,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": "01"
+        }
+      }
+    },
+    {
+      "name": "caps_ack",
+      "wireHex": "015A3030323646535531018000007856341203000000000000000A000000060103000103EE000000ACC1FE7C044342",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 3,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": "060103000103EE000000"
+        }
+      }
+    },
+    {
+      "name": "list_entry",
+      "wireHex": "015A30303335465355310183010078563412040000000200000019000000444154412F0A4653585F474F4C44454E2E465458314150500A2279D2D8044442",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 131,
+          "flags": 1,
+          "sessionId": 305419896,
+          "seq": 4,
+          "offset": 2,
+          "status": 0,
+          "payloadHex": "444154412F0A4653585F474F4C44454E2E465458314150500A"
+        }
+      }
+    },
+    {
+      "name": "stat_ack",
+      "wireHex": "015A30303231465355310180000078563412050000000000000005000000200000000054F6CB95044141",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 5,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": "2000000000"
+        }
+      }
+    },
+    {
+      "name": "read_data",
+      "wireHex": "015A303033434653553101820100785634120600000020000000200000007765627369746520726573706F6E7365206465636F646520666978747572650AB27F1829044442",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 130,
+          "flags": 1,
+          "sessionId": 305419896,
+          "seq": 6,
+          "offset": 32,
+          "status": 0,
+          "payloadHex": "7765627369746520726573706F6E7365206465636F646520666978747572650A"
+        }
+      }
+    },
+    {
+      "name": "write_begin_ack",
+      "wireHex": "015A30303143465355310180000078563412070000000000000000000000592062C1043841",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 7,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": ""
+        }
+      }
+    },
+    {
+      "name": "write_data_ack",
+      "wireHex": "015A30303143465355310180000078563412080000000F0000000000000084ADD66A043646",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 8,
+          "offset": 15,
+          "status": 0,
+          "payloadHex": ""
+        }
+      }
+    },
+    {
+      "name": "write_end_ack",
+      "wireHex": "015A30303143465355310180000078563412090000000F00000000000000EBE173F1043246",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 9,
+          "offset": 15,
+          "status": 0,
+          "payloadHex": ""
+        }
+      }
+    },
+    {
+      "name": "install_result",
+      "wireHex": "015A303031444653553101840000785634120A000000000000000100000001FCF6D283043346",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 132,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 10,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": "01"
+        }
+      }
+    },
+    {
+      "name": "bridge_busy",
+      "wireHex": "015A3030303102043232",
+      "websiteDecoded": {
+        "type": "bridge-error",
+        "status": 2
+      }
+    },
+    {
+      "name": "hello_ack_no_confirmation",
+      "wireHex": "015A3030323846535531018000000000000001000000000000000C000000060103000103EE0002000000D9FE7745043637",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 0,
+          "seq": 1,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": "060103000103EE0002000000"
+        }
+      }
+    },
+    {
+      "name": "delete_data_ack",
+      "wireHex": "015A303031434653553101800000785634120B0000000000000000000000D86D68C4043633",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 11,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": ""
+        }
+      }
+    },
+    {
+      "name": "delete_app_ack",
+      "wireHex": "015A303031434653553101800000785634120C00000000000000000000005784F0B0043645",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 12,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": ""
+        }
+      }
+    },
+    {
+      "name": "space_ack",
+      "wireHex": "015A303032344653553101800000785634120D00000000000000080000008877665544332211A599B058043938",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 13,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": "8877665544332211"
+        }
+      }
+    },
+    {
+      "name": "write_begin_data_ack",
+      "wireHex": "015A303031434653553101800000785634120E0000000000000000000000C81ACB5C044645",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 14,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": ""
+        }
+      }
+    },
+    {
+      "name": "write_data_roundtrip_ack",
+      "wireHex": "015A303031434653553101800000785634120F00000040000000000000004A94F3EE044635",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 15,
+          "offset": 64,
+          "status": 0,
+          "payloadHex": ""
+        }
+      }
+    },
+    {
+      "name": "write_end_data_ack",
+      "wireHex": "015A30303143465355310180000078563412100000004000000000000000C7E67F90044633",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 16,
+          "offset": 64,
+          "status": 0,
+          "payloadHex": ""
+        }
+      }
+    },
+    {
+      "name": "read_roundtrip_data",
+      "wireHex": "015A303035434653553101820100785634121100000040000000400000004654582D312046535820524541444241434B205445535420332E312E366C00000000000000000000000000000000000000000000000000000000000000000000F7DC5975044230",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 130,
+          "flags": 1,
+          "sessionId": 305419896,
+          "seq": 17,
+          "offset": 64,
+          "status": 0,
+          "payloadHex": "4654582D312046535820524541444241434B205445535420332E312E366C00000000000000000000000000000000000000000000000000000000000000000000"
+        }
+      }
+    },
+    {
+      "name": "delete_roundtrip_ack",
+      "wireHex": "015A30303143465355310180000078563412120000000000000000000000B5BAD955043936",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 128,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 18,
+          "offset": 0,
+          "status": 0,
+          "payloadHex": ""
+        }
+      }
+    },
+    {
+      "name": "same_name_upload_busy",
+      "wireHex": "015A3030314346535531018100007856341213000000000000000000040086B3F27D044137",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 129,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 19,
+          "offset": 0,
+          "status": 4,
+          "payloadHex": ""
+        }
+      }
+    },
+    {
+      "name": "delete_running_app_busy",
+      "wireHex": "015A30303143465355310181000078563412140000000000000000000400095A6A09044436",
+      "websiteDecoded": {
+        "type": "frame",
+        "frame": {
+          "kind": 129,
+          "flags": 0,
+          "sessionId": 305419896,
+          "seq": 20,
+          "offset": 0,
+          "status": 4,
+          "payloadHex": ""
+        }
+      }
+    }
+  ]
+}

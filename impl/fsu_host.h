@@ -15,6 +15,7 @@ void    fsu_host_init(const fsu_host_hooks_t *hooks);
 void    fsu_host_poll(uint32_t transport_claimed, uint32_t desktop_idle);
 void    fsu_host_set_busy(int busy);
 void    fsu_host_shutdown(void);
+uint32_t fsu_host_transfer_active(void);
 uint32_t fsu_host_bridge_busy(void);
 int     fsu_bridge_ready(const fsx_tx_host_ops_t *tops);
 int32_t fsu_bridge_recv(const fsx_tx_host_ops_t *tops, uint8_t *out, uint16_t *out_len);

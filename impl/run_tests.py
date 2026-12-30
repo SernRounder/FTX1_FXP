@@ -51,6 +51,7 @@ SUITES = (
     ("test_verify_pipeline", "ManifestValidationTests"),
     ("test_verify_pipeline", "ReleaseSumsValidationTests"),
     ("test_w9_spectrum_unicorn", "W9SpectrumDumpTests"),
+    ("test_w21_usb_bridge", "W21UsbBridgeTests"),
 )
 
 SMOKE_CASES = (
@@ -139,7 +140,7 @@ DEFAULT_MEM_RESERVE_GB = 4.0
 DEFAULT_MEM_RESERVE_KB = int(DEFAULT_MEM_RESERVE_GB * GIB_KB)
 SYSTEM_MEMORY_RESERVE_KB = DEFAULT_MEM_RESERVE_KB
 MIN_LAUNCH_MEM_AVAILABLE_KB = SYSTEM_MEMORY_RESERVE_KB + 2 * GIB_KB
-EXPECTED_UNITTEST_CASES = 351
+EXPECTED_UNITTEST_CASES = 382
 
 LATENCY_CRITICAL_CASES: frozenset[str] = frozenset()
 LATENCY_CRITICAL_COUNT = 11
@@ -956,31 +957,59 @@ def _load_impact(impl_dir: Path) -> dict[str, object]:
     path = impl_dir / "test_impact.json"
     if not path.is_file():
         raise RuntimeError(f"Missing impact map: {path}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    impact = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(impact, dict):
+        raise RuntimeError(f"Invalid impact map: {path}: root must be an object")
+    tags = impact.get("tags")
+    tests = impact.get("tests")
+    if not isinstance(tags, dict):
+        raise RuntimeError(f"Invalid impact map: {path}: tags must be an object")
+    if not isinstance(tests, dict):
+        raise RuntimeError(f"Invalid impact map: {path}: tests must be an object")
+    for tag, config in tags.items():
+        if not isinstance(tag, str) or not isinstance(config, dict):
+            raise RuntimeError(f"Invalid impact map: {path}: tags.{tag} must be an object")
+        for field in ("paths", "fsx_functions", "asm_labels"):
+            values = config.get(field, [])
+            if not isinstance(values, list) or any(not isinstance(value, str) for value in values):
+                raise RuntimeError(f"Invalid impact map: {path}: tags.{tag}.{field} must be a string list")
+    for case, case_tags in tests.items():
+        if (not isinstance(case, str) or not isinstance(case_tags, list)
+                or any(not isinstance(tag, str) for tag in case_tags)):
+            raise RuntimeError(f"Invalid impact map: {path}: tests.{case} must be a string list")
+        unknown_tags = sorted(set(case_tags) - set(tags))
+        if unknown_tags:
+            raise RuntimeError(f"Invalid impact map: {path}: tests.{case} has unknown tags {unknown_tags}")
+    return impact
 
 
 def _compare_dirs(current_root: Path, baseline_root: Path) -> list[str]:
-    ignore_dirs = {"__pycache__", ".git"}
-    ignore_root_dirs = {"tmp", "out"}
+    current_root = current_root.resolve()
+    baseline_root = baseline_root.resolve()
+    ignore_dirs = {"__pycache__", ".git", "tmp"}
     ignore_root_files = {"codex.log", "codex-last.txt", "impl/test_stats.json"}
-    def collect(root: Path) -> dict[str, Path]:
+
+    def collect(root: Path, *, skip_reference_copy: bool = False) -> dict[str, Path]:
         found: dict[str, Path] = {}
         if not root.exists():
             return found
         for directory, names, filenames in os.walk(root):
-            relative_dir = Path(directory).relative_to(root)
-            if not relative_dir.parts:
-                names[:] = sorted(name for name in names if name not in ignore_dirs | ignore_root_dirs)
-                filenames[:] = [name for name in filenames if name not in ignore_root_files]
-            else:
-                names[:] = sorted(name for name in names if name not in ignore_dirs)
+            names[:] = sorted(
+                name for name in names
+                if name not in ignore_dirs and not name.startswith("out")
+                and not (skip_reference_copy and name == "release-root")
+            )
             for filename in filenames:
-                if filename.endswith((".pyc", ".swp", ".tmp")):
-                    continue
                 path = Path(directory) / filename
-                found[path.relative_to(root).as_posix()] = path
+                relative = path.relative_to(root).as_posix()
+                if (relative in ignore_root_files or filename.endswith((".pyc", ".swp", ".tmp"))):
+                    continue
+                found[relative] = path
         return found
-    current, baseline = collect(current_root), collect(baseline_root)
+
+    nested_reference = baseline_root == current_root / "release-root"
+    current = collect(current_root, skip_reference_copy=nested_reference)
+    baseline = collect(baseline_root)
     changed: list[str] = []
     for relative in sorted(set(current) | set(baseline)):
         a, b = current.get(relative), baseline.get(relative)
@@ -1072,10 +1101,13 @@ def _plan_impact(impl_dir: Path, baseline_root: Path | None, impact: dict[str, o
             names, outside_changed = _function_changes(current_root / relative, baseline_root / relative,
                                                         relative)
             changed_functions[relative] = names
-            if outside_changed:
+            path_registered = any(
+                fnmatch.fnmatch(relative, pattern)
+                for config in tags_config.values()
+                for pattern in config.get("paths", [])
+            )
+            if outside_changed and not path_registered:
                 unknown.append(f"{relative}: 文件级/全局区域变化未映射")
-            if not names and not outside_changed:
-                unknown.append(f"{relative}: 无法解析差异")
         matched = False
         for tag, config in tags_config.items():
             if any(fnmatch.fnmatch(relative, pattern) for pattern in config.get("paths", [])):

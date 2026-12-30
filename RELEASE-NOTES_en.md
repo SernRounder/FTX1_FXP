@@ -1,4 +1,41 @@
-# Release Notes: FSX v3.1.6 (v3.1.6l, real-radio tested 2026-12-25)
+# Release Notes: FSX v3.1.9 (real-radio tested 2026-12-30)
+
+FSX v3.1.9 focuses on USB file channel speed and reliability. It passed PC benchmarks and web app installation on a real radio, with no pauses during transfers.
+
+## Main changes since v3.1.6l
+
+- **Faster transfers**: in a 64 KiB benchmark, serial frames rose from 3.14 KiB/s on v3.1.7 to 5.19 KiB/s, and two overlapping frames from 4.13 to 6.38 KiB/s. Older clients that send one frame at a time also benefit.
+- **Two-frame receive window**: the radio returns receive credit as soon as it takes a frame, so a client can keep 2 frames in flight.
+- **Less waiting**: DISPLAY waits out the stock inter-frame gap of about 3 ms and replies at once instead of deferring to the next desktop loop. During transfers the loop shortens from 20 to 10 ms and serves up to 2 frames per pass.
+- **More reliable transfers**: platform control packets no longer hold the stock wait-for-acknowledgement state; every credit restores the full window, so the next one repairs a lost credit; periodic heartbeats are spread out.
+- **More compact MAIN patch code**: behavior is unchanged, leaving room for future diagnostics.
+- `FSX.LOG` adds `I_BRIDGE_BUSY`, which records why the serial link was busy.
+- `tools/selftest/` adds the `--bench` speed test, `--window 2` overlapping uploads, and pause statistics. Benchmarks also work without an `APP/DATA` directory on the card.
+
+## For client developers
+
+When using the file channel over the HRI serial port:
+
+- MAIN requires exactly one frame per USB transfer. Space overlapping frames by at least 20 ms and keep at most 2 in flight.
+- A frame's total length must not be a multiple of 64 bytes, or MAIN never completes the transfer. Path requests may carry 1 trailing pad byte; data chunks can be 1 byte shorter.
+- With Web Serial, set `bufferSize` above the total bytes written in a session. Otherwise a frame that crosses the end of the buffer is split into two transfers.
+
+## Version, compatibility, and checksums
+
+The platform version field is `0x00030109`. Application and module ABI `0x0301` are unchanged, so existing apps do not need to be rebuilt. The first `0x2B40` bytes of DISPLAY are unchanged. Both MAIN and DISPLAY changed since v3.1.6l, so **both modules must be flashed**.
+
+Known issue: the credits line on the About page still reads "FSX v3.1.7". The page title and `BUILD.ID` show the correct version, v3.1.9. Operation is not affected.
+
+| File | SHA-256 |
+|---|---|
+| Chinese MAIN | `66ad159da22ad3309f177732b99393bfd2e36ecf61e6adc4a8946e4fce05da97` |
+| Chinese DISPLAY | `884e92276610bc9beda024b92077fd009e807c084a02d8fcfaa912afbdc78d5c` |
+| English MAIN | `a2c1a83221cd70adf350227329c0a3aacbf6912ba61a88379d599393fe27290e` |
+| English DISPLAY | `5fedbee8f76c7faf1a52f78f42f25a4da93b6f9ac9f76fb2859db3b238e5678d` |
+
+v3.1.7 and v3.1.8 were development test builds and were not released separately.
+
+# Historical Release Notes: FSX v3.1.6 (v3.1.6l, real-radio tested 2026-12-25)
 
 FSX v3.1.6l passed real-radio installation and operation testing. In-app frequency and meter updates worked normally.
 

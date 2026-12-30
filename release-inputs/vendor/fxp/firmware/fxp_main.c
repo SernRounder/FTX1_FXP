@@ -162,6 +162,7 @@ extern void stock_cat_dispatch(const u8 *frame, u8 token_idx, u16 cmd_len);
 /* Stock MAIN->DISPLAY single-slot frame enqueue; returns 0 when busy (retry later). */
 extern u8 stock_disp_enqueue(const u8 *buf, u16 len);
 static void set_ui_mode(u8 mode);
+static void cw_stop(void);
 static void tx_hb_fuse(void);
 static void cat_pump_resp(void);
 void fxp_bridge_service(void);
@@ -261,11 +262,12 @@ void fxp_custom_plugins_click(unsigned arg)
     stock_beep(1u);
 }
 
-C4FN static u8 cat_find_token(u8 c0, u8 c1)
+static inline __attribute__((always_inline)) u8 cat_find_token(u8 c0, u8 c1)
 {
-    const u8 *tbl = (const u8 *)CAT_TOKEN_TBL;
+    const u16 *tbl = (const u16 *)CAT_TOKEN_TBL;
+    const u16 token = (u16)c0 | ((u16)c1 << 8);
     for (u8 i = 0u; i < CAT_TOKEN_COUNT; ++i) {
-        if (tbl[2u * i] == c0 && tbl[2u * i + 1u] == c1)
+        if (tbl[i] == token)
             return i;
     }
     return 0xFFu;
@@ -280,7 +282,8 @@ C4FN static u8 cat_exec_frame(u8 *frame, u8 len)
     if (len < 3u || len > FXP_CAT_MAX_REQ || cmd[len - 1u] != ';')
         return 1u;
     for (u8 i = 0u; i < (u8)(len - 1u); ++i) {
-        if (cmd[i] < 0x20u || cmd[i] >= 0x7Fu || cmd[i] == ';')
+        const u8 ch = (u8)cmd[i];
+        if ((u8)(ch - 0x20u) > 0x5Eu || ch == ';')
             return 1u;
     }
     u8 c0 = cmd[0];
@@ -328,8 +331,6 @@ C4FN static u8 cat_exec_frame(u8 *frame, u8 len)
 C4FN static u8 cat_exec_lit(const char *cmd, u8 len)
 {
     u8 frame[16];
-    if (len > 7u)
-        return 1u;
     for (u8 i = 0; i < len; ++i)
         frame[8u + i] = (u8)cmd[i];
     return cat_exec_frame(frame, len);
@@ -342,7 +343,7 @@ C4FN static void cat_pump_resp(void)
         return;
     const u8 rem = (u8)(tx->cat_resp_len - tx->cat_resp_off);
     const u8 n = (rem > FXP_CAT_RESP_CHUNK_MAX) ? FXP_CAT_RESP_CHUNK_MAX : rem;
-    const u8 more = (rem > FXP_CAT_RESP_CHUNK_MAX) ? 1u : 0u;
+    const u8 more = (rem != n) ? 1u : 0u;
     u8 pkt[FXP_CAT_RESP_BYTES];
     pkt[0] = FXP_CAT_RESP_CMD;
     pkt[1] = FXP_CAT_RESP_MAGIC0;
@@ -350,11 +351,12 @@ C4FN static void cat_pump_resp(void)
     pkt[3] = tx->cat_resp_seq;
     pkt[4] = (u8)((tx->cat_resp_err ? FXP_CAT_RFLAG_ERR : 0u) |
                   (more ? FXP_CAT_RFLAG_MORE : 0u) | (n & FXP_CAT_RLEN_MASK));
-    for (u8 i = 0u; i < FXP_CAT_RESP_CHUNK_MAX; ++i)
-        pkt[5u + i] = (i < n) ? (u8)tx->cat_resp[tx->cat_resp_off + i] : 0u;
-    u8 sum = 0u;
-    for (u8 i = 0u; i < FXP_CAT_RESP_BYTES - 1u; ++i)
-        sum = (u8)(sum + pkt[i]);
+    u8 sum = (u8)(pkt[0] + pkt[1] + pkt[2] + pkt[3] + pkt[4]);
+    for (u8 i = 0u; i < FXP_CAT_RESP_CHUNK_MAX; ++i) {
+        const u8 value = (i < n) ? (u8)tx->cat_resp[tx->cat_resp_off + i] : 0u;
+        pkt[5u + i] = value;
+        sum = (u8)(sum + value);
+    }
     pkt[FXP_CAT_RESP_BYTES - 1u] = sum;
     if (stock_disp_enqueue(pkt, FXP_CAT_RESP_BYTES)) {
         tx->cat_resp_off = (u8)(tx->cat_resp_off + n);
@@ -370,14 +372,18 @@ C4FN static void cat_req(const u8 *packet, u8 flags)
     u8 err = 1u;
     const u8 is_abort_hdr = (u8)((flags & ~FXP_CAT_FLAG_WANT_RESP) ==
                                  (FXP_CAT_FLAG_FIRST | FXP_CAT_FLAG_EXEC | FXP_CAT_SEQ_ABORT));
-    const u8 is_ky00 = (u8)(is_abort_hdr && packet[4] == 'K' && packet[5] == 'Y' &&
-                            packet[6] == '0' && packet[7] == '0' && packet[8] == ';');
-    const u8 is_tx0 = (u8)(is_abort_hdr && packet[4] == 'T' && packet[5] == 'X' &&
-                           packet[6] == '0' && packet[7] == ';' && packet[8] == 0u);
     /* P0 CW abort bypasses SWR mutex and uses stack frame so in-progress queries stay intact. */
-    if (is_ky00 || is_tx0) {
-        err = cat_exec_lit(is_ky00 ? "KY00;" : "TX0;", is_ky00 ? 5u : 4u);
-        goto respond;
+    if (is_abort_hdr && packet[6] == '0') {
+        const u8 is_ky00 = (u8)(packet[4] == 'K' && packet[5] == 'Y' &&
+                                packet[7] == '0' && packet[8] == ';');
+        if (is_ky00) {
+            err = cat_exec_lit("KY00;", 5u);
+            goto respond;
+        }
+        if (packet[4] == 'T' && packet[5] == 'X' && packet[7] == ';' && packet[8] == 0u) {
+            err = cat_exec_lit("TX0;", 4u);
+            goto respond;
+        }
     }
     if (B8(SWR_SCAN_OPEN) || seq == FXP_CAT_SEQ_ABORT) {
         if (B8(SWR_SCAN_OPEN)) {
@@ -426,8 +432,8 @@ C4FN static void legacy_set_freq(u8 vfo, u32 freq_hz)
     frame[8] = 'F';
     frame[9] = vfo ? 'B' : 'A';
     u32 val = freq_hz;
-    for (int i = 18; i >= 10; --i) {
-        frame[i] = (u8)('0' + (val % 10u));
+    for (u8 i = 9u; i != 0u; --i) {
+        frame[9u + i] = (u8)('0' + (val % 10u));
         val /= 10u;
     }
     frame[19] = ';';
@@ -451,10 +457,7 @@ C4FN static void legacy_cat6(const u8 *packet)
 C4FN static void legacy_cw_ctrl(const u8 *packet, u8 arg3)
 {
     if (arg3 == FXP_CW_SUB_ABORT) {
-        cat_exec_lit("KY00;", 5u);
-        cat_exec_lit("TX0;", 4u);
-        tx->cw_active = 0u;
-        tx->cw_len = 0u;
+        cw_stop();
         return;
     }
     if (B8(SWR_SCAN_OPEN))
@@ -671,16 +674,11 @@ const struct custom_key_entry fxp_custom_key_plugins = {
     0x0596, 0, 0, FXP_CUSTOM_KEY_ID, fxp_custom_plugins_click,
 };
 
-C4FN static u8 br_hex_digit(u8 nib)
-{
-    nib &= 0x0Fu;
-    return (u8)(nib + (nib < 10u ? 0x30u : 0x37u));
-}
-
 C4FN static void br_put_hex(u8 *dst, u16 val, u8 digits)
 {
     while (digits--) {
-        dst[digits] = br_hex_digit((u8)val);
+        const u8 nib = (u8)val & 0x0Fu;
+        dst[digits] = (u8)(nib + (nib < 10u ? 0x30u : 0x37u));
         val >>= 4;
     }
 }
@@ -694,7 +692,7 @@ C4FN static void br_reset_queues(void)
     br->tx_inflight = 0u;
 }
 
-C4FN static u8 br_guard_byte(u8 tail, u8 index)
+static inline __attribute__((always_inline)) u8 br_guard_byte(u8 tail, u8 index)
 {
     return (u8)((tail ? 0x5Au : 0xA5u) ^ (u8)(index * (tail ? 17u : 13u)));
 }
@@ -713,22 +711,32 @@ C4FN static void br_initialize(void)
     br->pad = FXP_BRIDGE_GUARD_INIT;
 }
 
+C4FN static u16 br_format_hri(u8 *dst, const u8 *opaque, u16 len)
+{
+    dst[0] = 0x01u;
+    dst[1] = 0x5Au;
+    br_put_hex(dst + 2u, len, 4u);
+    u8 sum = (u8)(dst[0] + dst[1] + dst[2] + dst[3] + dst[4] + dst[5]);
+    for (u16 i = 0u; i < len; ++i) {
+        const u8 value = opaque[i];
+        dst[6u + i] = value;
+        sum = (u8)(sum + value);
+    }
+    dst[6u + len] = 0x04u;
+    sum = (u8)(sum + 0x04u);
+    br_put_hex(dst + 7u + len, sum, 2u);
+    return (u16)(9u + len);
+}
+
 C4FN static void br_send_ram_fault(void)
 {
     u8 frame[10];
-    frame[0] = 0x01u;
-    frame[1] = 0x5Au;
-    br_put_hex(frame + 2u, 1u, 4u);
-    frame[6] = FXP_BRIDGE_ERR_RAM_CORRUPT;
-    frame[7] = 0x04u;
-    u8 sum = 0u;
-    for (u8 i = 0u; i < 8u; ++i)
-        sum = (u8)(sum + frame[i]);
-    br_put_hex(frame + 8u, sum, 2u);
+    const u8 code = FXP_BRIDGE_ERR_RAM_CORRUPT;
+    (void)br_format_hri(frame, &code, 1u);
     (void)stock_hri_usb_send(frame, sizeof(frame));
 }
 
-C4FN static void br_latch_ram_fault(void)
+static inline __attribute__((always_inline)) void br_latch_ram_fault(void)
 {
     if (tx->ui_state & FXP_LINK_BRIDGE_RAM_FAULT)
         return;
@@ -777,21 +785,10 @@ C4FN static __attribute__((used)) void br_check_timeout(void)
 
 C4FN static void br_enqueue_hri(const u8 *opaque, u16 len)
 {
-    if (len > FXP_BRIDGE_RAW_MAX || (u8)(br->tx_wr - br->tx_rd) >= 2u)
+    if ((u8)(br->tx_wr - br->tx_rd) >= 2u)
         return;
     struct fxp_bridge_tx_slot *slot = &br->tx_slots[br->tx_wr & 1u];
-    u8 *dst = slot->hri;
-    dst[0] = 0x01u;
-    dst[1] = 0x5Au; /* 'Z' */
-    br_put_hex(dst + 2u, len, 4u);
-    for (u16 i = 0u; i < len; ++i)
-        dst[6u + i] = opaque[i];
-    dst[6u + len] = 0x04u;
-    u8 sum = 0u;
-    for (u16 i = 0u; i < (u16)(7u + len); ++i)
-        sum = (u8)(sum + dst[i]);
-    br_put_hex(dst + 7u + len, sum, 2u);
-    slot->hri_len = (u16)(9u + len);
+    slot->hri_len = br_format_hri(slot->hri, opaque, len);
     br->tx_wr++;
 }
 
@@ -892,19 +889,23 @@ C4FN static void fxp_bridge_ctl(u8 action, u8 value)
 #else
     if (!br_check_integrity())
         return;
-    if (action == FXP_BRIDGE_CTL_ON) {
+    switch (action) {
+    case FXP_BRIDGE_CTL_ON:
         br_reset_queues();
         br->gate = 1u;
-        br->credit = (value >= 1u && value <= 2u) ? value : 2u;
+        br->credit = (value == 1u) ? 1u : 2u;
         br->last_hb_ticks = tx->ticks;
-    } else if (action == FXP_BRIDGE_CTL_OFF) {
+        break;
+    case FXP_BRIDGE_CTL_OFF:
         br->gate = 0u;
         br->credit = 0u;
         br_reset_queues();
-    } else if (action == FXP_BRIDGE_CTL_HEARTBEAT) {
+        break;
+    case FXP_BRIDGE_CTL_HEARTBEAT:
         if (br->gate)
             br->last_hb_ticks = tx->ticks;
-    } else if (action == FXP_BRIDGE_CTL_CREDIT) {
+        break;
+    case FXP_BRIDGE_CTL_CREDIT:
         if (br->gate) {
             if (value == 0u)
                 br->credit = 0u;
@@ -913,6 +914,9 @@ C4FN static void fxp_bridge_ctl(u8 action, u8 value)
                 br->credit = (c > 2u) ? 2u : c;
             }
         }
+        break;
+    default:
+        break;
     }
 #endif
 }

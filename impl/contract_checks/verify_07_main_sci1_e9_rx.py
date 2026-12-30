@@ -12,6 +12,6 @@ from test_main_sci1_e9_rx import run_regression  # noqa: E402
 
 release_dir = Path(os.environ.get(
     "FSX_MAIN_RX_RELEASE_DIR",
-    str(ROOT / "out" / "release-v316k"),
+    str(ROOT / "release"),
 )).resolve()
 run_regression(release_dir)

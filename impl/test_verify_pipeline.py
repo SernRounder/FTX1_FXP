@@ -226,6 +226,62 @@ class PipelineDefinitionTests(unittest.TestCase):
         finally:
             test_fsx_r9.R9Machine._ALLOW_DESKTOP_SNAPSHOT = old_mode
 
+    def test_impact_map_rejects_case_lists_in_tag_definitions(self):
+        import run_tests
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp:
+            impl_dir = Path(temp) / "impl"
+            impl_dir.mkdir()
+            impact_path = impl_dir / "test_impact.json"
+            impact_path.write_text(json.dumps({
+                "tags": {"desktop": {"paths": ["apps/**"]}},
+                "tests": {"case.one": ["desktop"]},
+            }), encoding="utf-8")
+            self.assertEqual(run_tests._load_impact(impl_dir)["tests"],
+                             {"case.one": ["desktop"]})
+            impact_path.write_text(json.dumps({
+                "tags": {"desktop": {"paths": ["apps/**"]}, "case.one": ["desktop"]},
+                "tests": {"case.one": ["desktop"]},
+            }), encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, r"tags\.case\.one must be an object"):
+                run_tests._load_impact(impl_dir)
+
+    def test_changed_since_ignores_nested_reference_snapshot(self):
+        import run_tests
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp:
+            root = Path(temp)
+            baseline = root / "release-root"
+            baseline.mkdir()
+            (baseline / "README.md").write_text("baseline", encoding="utf-8")
+            (root / "README.md").write_text("changed", encoding="utf-8")
+            self.assertEqual(run_tests._compare_dirs(root, baseline), ["README.md"])
+
+    def test_path_mapping_covers_c_changes_without_parsed_functions(self):
+        import run_tests
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp:
+            root = Path(temp)
+            current = root / "current"
+            baseline = root / "baseline"
+            (current / "impl").mkdir(parents=True)
+            (baseline / "impl").mkdir(parents=True)
+            contents = b"void registered(void) {}\n"
+            (current / "impl" / "fsx_shell.c").write_bytes(contents)
+            (baseline / "impl" / "fsx_shell.c").write_bytes(contents.replace(b"\n", b"\r\n"))
+            (current / "impl" / "fsx_tx.c").write_text(
+                "static int mode = 2;\nvoid registered(void) {}\n", encoding="utf-8")
+            (baseline / "impl" / "fsx_tx.c").write_text(
+                "static int mode = 1;\nvoid registered(void) {}\n", encoding="utf-8")
+            impact = {
+                "tags": {"fs-handles": {
+                    "paths": ["impl/fsx_shell.c", "impl/fsx_tx.c"]}},
+                "tests": {"case.one": ["fs-handles"]},
+            }
+            plan = run_tests._plan_impact(
+                current / "impl", baseline, impact, ["case.one"])
+            self.assertFalse(plan["fallback_full"])
+            self.assertEqual(plan["changed_functions"]["impl/fsx_shell.c"], [])
+            self.assertEqual(plan["changed_functions"]["impl/fsx_tx.c"], [])
+            self.assertEqual(plan["selected_cases"], ["case.one"])
+
     def test_affected_mapping_covers_cases_and_filters_pipeline_work(self):
         import run_tests
         impl_dir = Path(pipeline.__file__).resolve().parent
@@ -242,6 +298,17 @@ class PipelineDefinitionTests(unittest.TestCase):
             plan["affected_cases"],
         )
         self.assertLess(len(plan["selected_cases"]), len(full_cases))
+        for changed in (
+                "impl/contract_checks/verify_06_version_v20.py",
+                "impl/fsx_tx.c",
+                "impl/fsx_shell.c",
+                "tools/build_release.py",
+                "release/en/FTX-1/APP/UI/BUILD.ID",
+                "tools/selftest/fsx_selftest.py",
+                "tools/check_release_file_list.py"):
+            mapped = run_tests._plan_affected_files(impl_dir, [changed], impact, full_cases)
+            self.assertFalse(mapped["fallback_full"], changed)
+            self.assertTrue(mapped["selected_cases"], changed)
         unknown = run_tests._plan_affected_files(impl_dir, ["unmapped/new_file.c"],
                                                  impact, full_cases)
         self.assertTrue(unknown["fallback_full"])
@@ -629,6 +696,35 @@ class ReleaseSumsValidationTests(unittest.TestCase):
             (release / "unlisted.bin").write_bytes(b"not in the manifest")
             with self.assertRaisesRegex(ValueError, "file list mismatch"):
                 pipeline.validate_release_sha256sums(release)
+
+    def test_release_file_list_generation_and_validation(self):
+        tools_dir = str(Path(pipeline.__file__).resolve().parents[1] / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        from check_release_file_list import (
+            validate_release_file_list, write_release_file_list,
+        )
+
+        with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp:
+            root = Path(temp)
+            release_root = root / "release-root"
+            release_root.mkdir()
+            (release_root / "RELEASE-FILE-LIST.txt").write_text(
+                "FSX v3 release package files (paths relative to this directory):\\n",
+                encoding="utf-8",
+            )
+            (release_root / "README.md").write_text("fixture", encoding="utf-8")
+            result = write_release_file_list(root)
+            self.assertEqual(result["files"], 2)
+            self.assertEqual(validate_release_file_list(root)["files"], 2)
+
+            (release_root / "unlisted.txt").write_text("extra", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "present but unlisted"):
+                validate_release_file_list(root)
+            (release_root / "unlisted.txt").unlink()
+            (release_root / "README.md").unlink()
+            with self.assertRaisesRegex(ValueError, "listed but missing"):
+                validate_release_file_list(root)
 
     def test_build_release_hash_locks_reject_one_character_change(self):
         with tempfile.TemporaryDirectory(dir=os.environ.get("TMPDIR")) as temp:

@@ -1,8 +1,8 @@
 # FSX v3 for Yaesu FTX-1
 
-FSX v3.1.6l 是当前正式发布版本，2026-12-25 已通过实机验证：安装和运行正常，App 内频率与表头刷新正常。平台版本字段为 `0x00030106`，补丁字母不编码在该字段中；应用和模块 ABI 保持 `0x0301`，现有兼容 App 无需重新编译。
+FSX v3.1.9 是当前正式发布版本，2026-12-30 已通过实机验证：USB 文件通道测速与网页安装 App 均正常，传输没有停顿。平台版本字段为 `0x00030109`；应用和模块 ABI 保持 `0x0301`，现有兼容 App 无需重新编译。
 
-发布仓库的 `main` 将指向 FSX v3.1.6；旧分支 `v3.1.5`、`v3.1.4`、`v3.1.3`、`v3.1.2`、`v3.1.0`、`v3.0.1`、`feat/v3.0.2`、`v2` 均保留，标签 `v2.0` 和 `v3.0.0` 保留。USB 文件通道让电脑可通过电台 USB HRI 串口管理平台文件和 App；配套网页 APP 平台提供社区市场、电台 App 与文件管理。本仓库包含构建源码、SDK、可复现测试体系、双语固件包和开发资料。CW 译码与 FT8/FT4/JS8 源码位于 `apps/cw_skimmer/` 与 `apps/ft8/`；其他 FXP v2 插件迁移说明见 [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) 和 [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md)。
+发布仓库的 `main` 指向 FSX v3.1.9；旧分支 `v3.1.6`、`v3.1.5`、`v3.1.4`、`v3.1.3`、`v3.1.2`、`v3.1.0`、`v3.0.1`、`feat/v3.0.2`、`v2` 均保留，标签 `v2.0`、`v3.0.0` 和 `v3.1.6` 保留。USB 文件通道让电脑可通过电台 USB HRI 串口管理平台文件和 App；配套网页 APP 平台提供社区市场、电台 App 与文件管理。本仓库包含构建源码、SDK、可复现测试体系、双语固件包和开发资料。CW 译码与 FT8/FT4/JS8 源码位于 `apps/cw_skimmer/` 与 `apps/ft8/`；其他 FXP v2 插件迁移说明见 [`docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md`](docs/FXP-V2-TO-V3-PLUGIN-MIGRATION.md) 和 [`docs/BD8DIN-TODO.md`](docs/BD8DIN-TODO.md)。
 
 ## 发布内容
 
@@ -10,7 +10,8 @@ FSX v3.1.6l 是当前正式发布版本，2026-12-25 已通过实机验证：安
 - `sdk/`：API 头文件（ABI `0x0301`）、链接脚本、打包器、应用构建器、DEMO3/CUBE3D 示例和模板。
 - `release-inputs/`：可公开的构建输入、补丁、字体许可证和哈希清单。不含 Yaesu 官方 MAIN/DISPLAY 原始 SFL，也不含字体源文件。
 - `docs/`：API 与参考手册（[`API-V3.md`](docs/API-V3.md)、[`API-REFERENCE.md`](docs/API-REFERENCE.md)）、[`APP-DEVELOPMENT.md`](docs/APP-DEVELOPMENT.md) App 开发指南、[`DEVELOPER-GUIDE.md`](docs/DEVELOPER-GUIDE.md)、[`TESTING.md`](docs/TESTING.md)、[`MEMORY-MAP.md`](docs/MEMORY-MAP.md)、[`PITFALLS.md`](docs/PITFALLS.md)、[`DEPENDENCIES.md`](docs/DEPENDENCIES.md)、架构（[`ARCHITECTURE.md`](docs/ARCHITECTURE.md)）、数据来源（[`DATA-SOURCES.md`](docs/DATA-SOURCES.md)）、契约（[`CONTRACT-V3.md`](docs/CONTRACT-V3.md)）及 FXP v2 迁移说明。
-- `apps/cw_skimmer/`、`apps/ft8/`：已迁移至 FSX ABI `0x0301`（兼容 v3.0.1 与 v3.1.6）的 CW 译码器与 FT8/FT4/JS8 应用源码及构建脚本。
+- `apps/cw_skimmer/`、`apps/ft8/`：已迁移至 FSX ABI `0x0301`（兼容 v3.0.1 及更新版本）的 CW 译码器与 FT8/FT4/JS8 应用源码及构建脚本。
+- `tools/selftest/`：PC 端 USB 文件通道自测、测速工具与离线协议回放测试。
 
 ## 安装
 

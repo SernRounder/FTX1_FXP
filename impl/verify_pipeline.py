@@ -328,9 +328,15 @@ def _internal(action: str, copy_root: Path) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     if action == "release-sums-check":
+        tools_dir = str(ROOT / "tools")
+        if tools_dir not in sys.path:
+            sys.path.insert(0, tools_dir)
+        from check_release_file_list import validate_release_file_list
+
         result = {
             "merge_release": validate_release_sha256sums(ROOT / "release"),
             "release_root": validate_release_sha256sums(ROOT / "release-root" / "release"),
+            "release_file_list": validate_release_file_list(ROOT),
             "merge_release_build_locks": validate_build_release_sha256_locks(
                 ROOT / "release", ROOT / "tools" / "build_release.py"),
             "release_root_build_locks": validate_build_release_sha256_locks(
@@ -645,6 +651,8 @@ def run_pipeline(state_file: Path, jobs: int | None, retry_state: Path | None = 
     os.environ.setdefault("FSX_DESKTOP_SNAPSHOT_CACHE_DIR",
                           str(task_tmp / "desktop-snapshots"))
     os.environ["FSX_TEST_TIER"] = "full"
+    # Worker sandboxes do not carry release/; MAIN RX contracts read the published SFLs.
+    os.environ.setdefault("FSX_MAIN_RX_RELEASE_DIR", str((ROOT / "release").resolve()))
 
     scratch = ROOT / "tmp" / "pipeline" / f"{state_file.stem}-{os.getpid()}"
     copy_root = scratch / "english-copy-w8d"

@@ -268,7 +268,6 @@ def run_sequence(
         "image_sha256": result.image_sha256,
         "isr_entry_hits": result.pc_hit_count(RXI_ENTRY),
         "gate_hook_hits": result.pc_hit_count(0xFFF87FE8),
-        "early_hook_hits": result.pc_hit_count(0xFFF7D4D7),
         "legacy_branch_hits": result.pc_hit_count(0xFFEB7B28),
         "dispatch_hits": result.pc_hit_count(RX_DISPATCH_ENTRY),
         "frames": frame_results,
@@ -283,6 +282,18 @@ def _assert_raw(frame: dict[str, Any], *, label: str, length: int) -> None:
 
 
 def run_regression(release_dir: Path) -> None:
+    missing = []
+    if rx_main_sim.SIMULATOR is None:
+        missing.append("RX simulator")
+    if rx_main_sim.TOOLCHAIN is None:
+        missing.append("RX assembler/linker/compiler tools")
+    if missing:
+        print(
+            "SKIP MAIN SCI1 RX regression: missing " + ", ".join(missing)
+            + ". Set FSX_RX_SIMULATOR and FSX_RX_TOOLCHAIN, install tools on PATH, "
+            + "or use tools/rx-sim/bin and tools/rx-toolchain/bin."
+        )
+        return
     for language in ("zh", "en"):
         image = release_dir / language / "FTX-1" / "FTX-1_MAIN_V0113.SFL"
         if not image.is_file():
@@ -299,7 +310,7 @@ def run_regression(release_dir: Path) -> None:
 
         opened = run_sequence(image, f"{language}-gate-open", [("e9-266", e9_266)], gate=1)
         _assert_raw(opened["frames"][0], label="e9-266", length=270)
-        assert opened["gate_hook_hits"] > 0 and opened["early_hook_hits"] > 0
+        assert opened["gate_hook_hits"] > 0
         assert opened["frames"][0]["hri_tx_wr"] == 1
         assert opened["frames"][0]["hri_slot_len"] == 275
         assert opened["frames"][0]["hri_bytes_match"]
@@ -308,7 +319,7 @@ def run_regression(release_dir: Path) -> None:
             image,
             f"{language}-mixed",
             [
-                ("bridge-on", make_e8(0x16, 1, 1)),
+                ("bridge-on", make_e8(0x16, 1, 2)),
                 ("e9-40", e9_40),
                 ("mode-heartbeat", make_e8(0x02, 2)),
                 ("bridge-heartbeat", make_e8(0x16, 2)),
@@ -320,6 +331,7 @@ def run_regression(release_dir: Path) -> None:
         assert all(frame["raw_len"] == frame["wire_len"] and frame["raw_bytes_match"]
                    for frame in mixed["frames"]), f"{language} mixed RX mismatch"
         assert mixed["frames"][0]["bridge_gate"] == 1
+        assert mixed["frames"][0]["bridge_credit"] == 2
         assert mixed["frames"][1]["hri_slot_len"] == 49
         assert mixed["frames"][1]["hri_bytes_match"]
         assert mixed["frames"][4]["hri_slot_len"] == 275

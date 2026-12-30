@@ -360,6 +360,25 @@ fsx_enc_hook:
 fsx_proto_claim_hook:
     cmp r0, #0xE9
     ldreq pc, =0x60414720           /* E9 uses the existing raw checksum path */
+    cmp r0, #0xE8
+    bne .Lproto_normal_claim
+    ldrh r1, [r4, #6]               /* frame object total length */
+    cmp r1, #10
+    bne .Lproto_normal_claim
+    ldrb r1, [r4, #10]              /* wire byte 2 */
+    cmp r1, #0xF8
+    bne .Lproto_normal_claim
+    ldrb r1, [r4, #9]               /* wire byte 1: FXP opcode */
+    /* Only the periodic link-control frames skip the ACK transaction: MAIN never
+     * ACKs them, and every 400 ms heartbeat would otherwise pin the ACK-active latch.
+     * TX/CW/CAT/setter opcodes keep the stock claim so their retransmissions remain. */
+    cmp r1, #0x02                   /* MODE_CTRL (enter/exit/heartbeat/desktop idle) */
+    beq .Lproto_raw_checksum
+    cmp r1, #0x16                   /* BRIDGE_CTL (ON/OFF/HB/CREDIT) */
+    bne .Lproto_normal_claim
+.Lproto_raw_checksum:
+    ldr pc, =0x60414720
+.Lproto_normal_claim:
     mov r7, #1
     mrs r12, cpsr
     cpsid i

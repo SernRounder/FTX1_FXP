@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v3.1.6l USB-HRI <-> E9 bridge recovery, FSU1 service, and Web Serial tests."""
+"""v3.1.9 USB-HRI <-> E9 bridge recovery, FSU1 service, and Web Serial tests."""
 from __future__ import annotations
 
 import ctypes
@@ -15,17 +15,37 @@ import tempfile
 import unittest
 
 from capstone import Cs, CS_ARCH_ARM, CS_MODE_ARM
-from unicorn import UC_HOOK_CODE, UC_PROT_ALL
+from unicorn import UC_ARCH_ARM, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_ARM, UC_PROT_ALL, Uc
 from unicorn.arm_const import (
     UC_ARM_REG_CPSR, UC_ARM_REG_LR, UC_ARM_REG_PC,
     UC_ARM_REG_R0, UC_ARM_REG_R1, UC_ARM_REG_R2, UC_ARM_REG_R3,
     UC_ARM_REG_R4, UC_ARM_REG_R5, UC_ARM_REG_R6, UC_ARM_REG_SP,
+    UC_CPU_ARM_CORTEX_A9,
 )
 
 HERE = Path(__file__).resolve().parent
 WORK = HERE.parent
 TOOLS_WEBSERIAL = WORK / "tools" / "webserial"
 FXP_DIR = Path(os.environ.get("FSX_FXP_ROOT", WORK / "release-inputs" / "vendor" / "fxp"))
+
+
+def _fxp_python() -> Path | None:
+    for name in ("FSX_FXP_PYTHON", "FXP_PYTHON"):
+        configured = os.environ.get(name)
+        if configured and Path(configured).is_file():
+            return Path(configured).resolve()
+    for command in ("python3", "python"):
+        found = shutil.which(command)
+        if found:
+            return Path(found).resolve()
+    for candidate in (
+        WORK / "tools" / "fxp-venv" / "bin" / "python",
+        WORK / "tools" / "fxp-venv" / "Scripts" / "python.exe",
+    ):
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
 
 for p in (str(HERE), str(WORK / "apps"), str(WORK / "tools"), str(TOOLS_WEBSERIAL)):
     if p not in sys.path:
@@ -39,6 +59,7 @@ from test_fsx_r9 import (  # noqa: E402
 )
 from v3_test_support import build_inline_v3_pkg, run_r9_desktop_lifecycle  # noqa: E402
 from fsx_v3_pack import CAPS_STAGE1  # noqa: E402
+from sfl_tool import unpack_sfl  # noqa: E402
 
 R9Machine._ALLOW_DESKTOP_SNAPSHOT = True
 
@@ -53,6 +74,33 @@ CAP_USB_TRANSPORT = 1 << 20
 PKT_SCRATCH = 0x609F8400
 CTX_SCRATCH = 0x609F8800
 LOG_SCRATCH = 0x609FA900
+STOCK_PROTO_SEND = 0x60414A1C
+STOCK_RAW_CHECKSUM = 0x60414720
+STOCK_UART_POOL_ALLOC = 0x604C1934
+STOCK_ACK_TIMER = 0x6047A748
+STOCK_ACK_RETRY_TASK = 0x604154CC
+STOCK_ACK_CLAIM_TX = 0x60414770
+PROTO_TEST_STOP = 0x60FF0000
+PROTO_TEST_STACK = 0x60FFF000
+PROTO_TEST_INPUT = 0x60730000
+PROTO_TEST_OBJECT = 0x60740000
+RETRY_ACTIVE = 0x607C02BD
+RETRY_COUNT = 0x607C02BF
+STOCK_TX_TASK = 0x604C19AC
+STOCK_TX_INIT = 0x6041C910
+STOCK_QUEUE_RECEIVE = 0x6047B710
+STOCK_EVENT_SIGNAL = 0x604797C8
+STOCK_IRQ_SAVE = 0x604BFA8C
+STOCK_IRQ_RESTORE = 0x604BFAAC
+STOCK_TX_ISR = 0x6041CD58
+STOCK_SIO_STATE = 0x608C0AC4
+STOCK_TX_RING = 0x608C0B3C
+STOCK_TX_END = 0x608C1B3C
+STOCK_UART_BASE = 0xE8009800
+STOCK_UART_TDR = STOCK_UART_BASE + 0x0C
+STOCK_UART_SCR = STOCK_UART_BASE + 0x08
+STOCK_UART_FDR = STOCK_UART_BASE + 0x1C
+STOCK_TASK_CONTEXT = 0x60700000
 
 
 def _task_tmp() -> Path:
@@ -111,8 +159,9 @@ def _make_e8_pkt(op: int, b3: int = 0, w4_7: int = 0, b8: int = 0) -> bytes:
 
 
 def _bridge_credit_events(events: list[tuple[bytes, int]]) -> list[tuple[bytes, int]]:
-    packet = _make_e8_pkt(0x16, b3=3, w4_7=1)
-    return [event for event in events if event == (packet, len(packet))]
+    # FSU requests restore the whole window (2); drops and plugin transports return 1.
+    packets = [_make_e8_pkt(0x16, b3=3, w4_7=value) for value in (1, 2)]
+    return [event for event in events if event[0] in packets and event[1] == 9]
 
 
 class _FakeBridgePort:
@@ -160,7 +209,7 @@ class _HelloFlagPort:
     def write_from_host(self, data: bytes) -> None:
         for request in self.decoder.feed(data):
             if request.kind == fsu_proto.Kind.HELLO:
-                payload = struct.pack("<IHHHH", 0x00030106, 0x0301, 238, 2,
+                payload = struct.pack("<IHHHH", 0x00030109, 0x0301, 238, 2,
                                       self.confirmation_flags)
                 reply = fsu_proto.Frame(fsu_proto.Kind.ACK, seq=request.seq, payload=payload)
             elif request.kind == fsu_proto.Kind.OPEN:
@@ -488,8 +537,7 @@ void host_harness_init_service(void *svc_buf) {
         self.assertEqual(client.list_directory("FTX-1/APP"), ["DATA/", "DEMO3.ftx1app"])
         client.close()
 
-    def test_02_main_bridge_c_behavior_and_rx_elf_hooks(self) -> None:
-        """Test real fxp_main.c bridge gates/timeouts/BUSY/passthrough & RX ELF build/hooks."""
+    def _compile_main_sim_so(self) -> ctypes.CDLL:
         # 1) Compile real fxp_main.c on host with mapped MMIO/SRAM structs
         raw_main = (FXP_DIR / "firmware" / "fxp_main.c").read_text(encoding="utf-8")
         # Redirect fixed RX651 pointer/MMIO expressions cleanly onto simulated SRAM buffers
@@ -643,7 +691,12 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
                           str(sim_c), "-o", str(sim_so)],
             check=True,
         )
-        mlib = ctypes.CDLL(str(sim_so))
+        return ctypes.CDLL(str(sim_so))
+
+    def test_02_main_bridge_c_behavior_and_rx_elf_hooks(self) -> None:
+        """Test real fxp_main.c bridge gates/timeouts/BUSY/passthrough & RX ELF build/hooks."""
+        raw_main = (FXP_DIR / "firmware" / "fxp_main.c").read_text(encoding="utf-8")
+        mlib = self._compile_main_sim_so()
         mlib.sim_reset()
         out_buf = (ctypes.c_uint8 * 320)()
 
@@ -662,33 +715,33 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
         self.assertEqual(err_frame.status, fsu_proto.BridgeStatus.CLOSED,
                          "closed bridge must return CLOSED before queue-credit checks")
 
-        # A′ advertises one credit: a second request waits for the first response.
+        # BRIDGE_CTL_ON opens two slots; two PC requests forward and the third gets BUSY.
         mlib.sim_reset()
         mlib.sim_set_ticks(1000)
-        mlib.sim_call_ctl(1, 1)  # FXP_BRIDGE_CTL_ON, credit=1
-        self.assertEqual(mlib.sim_gate_state(), 1)
+        mlib.sim_call_ctl(1, 2)  # FXP_BRIDGE_CTL_ON, credit=2
+        self.assertEqual((mlib.sim_gate_state(), mlib.sim_bridge_credit()), (1, 2))
         mlib.fxp_bridge_hri_z((ctypes.c_uint8 * len(opaque)).from_buffer_copy(opaque), len(opaque))
         mlib.fxp_bridge_hri_z((ctypes.c_uint8 * len(opaque)).from_buffer_copy(opaque), len(opaque))
         mlib.fxp_bridge_hri_z((ctypes.c_uint8 * len(opaque)).from_buffer_copy(opaque), len(opaque))
         mlib.fxp_bridge_service()
         mlib.fxp_bridge_service()
-        self.assertEqual(mlib.sim_disp_count(), 1)
+        self.assertEqual(mlib.sim_disp_count(), 2)
         expected_e9 = _main_hri_z_to_e9(hri_wire)
-        dn = mlib.sim_disp_pop(0, out_buf)
-        self.assertEqual(dn, 270)
-        self.assertEqual(bytes(out_buf[:dn]), expected_e9)
-        self.assertEqual(mlib.sim_usb_count(), 2)
         for i in range(2):
-            n = mlib.sim_usb_pop(i, out_buf)
-            self.assertEqual(fsu_proto.decode_wire(bytes(out_buf[:n])).status,
-                             fsu_proto.BridgeStatus.BUSY)
+            dn = mlib.sim_disp_pop(i, out_buf)
+            self.assertEqual(dn, 270)
+            self.assertEqual(bytes(out_buf[:dn]), expected_e9)
+        self.assertEqual(mlib.sim_usb_count(), 1)
+        n = mlib.sim_usb_pop(0, out_buf)
+        self.assertEqual(fsu_proto.decode_wire(bytes(out_buf[:n])).status,
+                         fsu_proto.BridgeStatus.BUSY)
         self.assertEqual(mlib.sim_bridge_credit(), 0)
-        mlib.sim_call_ctl(3, 1)  # DISPLAY returns one credit after the response/drop.
+        mlib.sim_call_ctl(3, 1)  # DISPLAY returns one credit as soon as one RX slot is freed.
         self.assertEqual(mlib.sim_bridge_credit(), 1)
         mlib.fxp_bridge_hri_z((ctypes.c_uint8 * len(opaque)).from_buffer_copy(opaque), len(opaque))
         mlib.fxp_bridge_service()
-        self.assertEqual(mlib.sim_disp_count(), 2, "returned credit must recover MAIN from BUSY")
-        dn = mlib.sim_disp_pop(1, out_buf)
+        self.assertEqual(mlib.sim_disp_count(), 3, "returned credit must recover MAIN from BUSY")
+        dn = mlib.sim_disp_pop(2, out_buf)
         self.assertEqual(bytes(out_buf[:dn]), expected_e9)
         self.assertEqual(mlib.sim_bridge_credit(), 0)
 
@@ -701,15 +754,18 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
         n = mlib.sim_usb_pop(0, out_buf)
         self.assertEqual(fsu_proto.decode_wire(bytes(out_buf[:n])).status, fsu_proto.BridgeStatus.TOO_LARGE)
 
-        # Three seconds between bridge heartbeats is allowed; timeout closes after four seconds.
+        # Three seconds between bridge heartbeats is allowed; timeout clears both credits at four seconds.
+        mlib.sim_call_ctl(0, 0)
+        mlib.sim_call_ctl(1, 2)
+        self.assertEqual(mlib.sim_bridge_credit(), 2)
         mlib.sim_set_ticks(10000)
         mlib.sim_call_ctl(2, 0)  # HEARTBEAT
         mlib.sim_set_ticks(40000)
         mlib.fxp_bridge_service()
-        self.assertEqual(mlib.sim_gate_state(), 1)
+        self.assertEqual((mlib.sim_gate_state(), mlib.sim_bridge_credit()), (1, 2))
         mlib.sim_set_ticks(50001)
         mlib.fxp_bridge_service()
-        self.assertEqual(mlib.sim_gate_state(), 0)
+        self.assertEqual((mlib.sim_gate_state(), mlib.sim_bridge_credit()), (0, 0))
 
         # D2M 0xE9 -> HRI 'Z' framing
         mlib.sim_reset()
@@ -774,23 +830,31 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
         self.assertIn("stock_e9_checksum((u8 *)frame, FXP_BRIDGE_LINK_BYTES) != 1u", raw_main)
         rx_tc = os.environ.get("FXP_RX_TOOLCHAIN", "")
         if rx_tc and (Path(rx_tc) / "rx-elf-gcc").exists():
-            fxp_tmp = self.tmp / "fxp-build"
-            fxp_py = Path("/project/firmware/tmp/toolchains/fxp-venv/bin/python")
-            if not fxp_py.exists():
-                fxp_py = Path(sys.executable)
-            subprocess.run(
-                [str(fxp_py), "-c",
-                 f"import sys; from pathlib import Path; sys.path.insert(0, {str(FXP_DIR)!r}); "
-                 f"import build_fxp_main; build_fxp_main.compile_fxp_main(Path({rx_tc!r}), Path({str(fxp_tmp)!r}))"],
-                check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            fxp_py = _fxp_python()
+            if fxp_py is None:
+                print(
+                    "SKIP optional FXP build check: set FSX_FXP_PYTHON or FXP_PYTHON, "
+                    "install Python on PATH, or place it under tools/fxp-venv."
+                )
+            else:
+                fxp_tmp = self.tmp / "fxp-build"
+                subprocess.run(
+                    [str(fxp_py), "-c",
+                     f"import sys; from pathlib import Path; sys.path.insert(0, {str(FXP_DIR)!r}); "
+                     f"import build_fxp_main; build_fxp_main.compile_fxp_main(Path({rx_tc!r}), Path({str(fxp_tmp)!r}))"],
+                    check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                )
+                objdump = subprocess.run(
+                    [str(Path(rx_tc) / "rx-elf-objdump"), "-d", str(fxp_tmp / "fxp_main.elf")],
+                    check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                ).stdout
+                self.assertIn("fxp_bridge_hri_hook", objdump)
+                self.assertIn("fxp_sci1_rx_e9_hook", objdump)
+                self.assertIn("fxp_d2m_disp_e9_hook", objdump)
+        else:
+            print(
+                "SKIP optional FXP build check: set FXP_RX_TOOLCHAIN to a GNU-RX bin directory."
             )
-            objdump = subprocess.run(
-                [str(Path(rx_tc) / "rx-elf-objdump"), "-d", str(fxp_tmp / "fxp_main.elf")],
-                check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-            ).stdout
-            self.assertIn("fxp_bridge_hri_hook", objdump)
-            self.assertIn("fxp_sci1_rx_e9_hook", objdump)
-            self.assertIn("fxp_d2m_disp_e9_hook", objdump)
 
         # End-to-end: real fxp_main.c framing and modeled stock MAIN sender into the stock DISPLAY UART task.
         mlib.sim_reset()
@@ -819,13 +883,15 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
         self.assertEqual(struct.unpack_from("<H", display.mu.mem_read(slot, 2))[0], 266)
         self.assertEqual(bytes(display.mu.mem_read(slot + 2, 266)), max_payload)
 
-        # A′ serializes MAIN requests with one initial credit and returns it only after E9 tx_ok.
+        # Window 2 forwards two requests; freeing each DISPLAY RX slot returns credit before FSU work.
         mlib.sim_reset()
-        mlib.sim_call_ctl(1, 1)
+        mlib.sim_call_ctl(1, 2)
         display, e9_tx_pkts = self._boot_machine_with_e9_capture()
         display_tops = display.syms["g_fsx_tx_host_ops"]
         display_bridge = display.read_u32(display_tops + 104)
-        credit_event = _make_e8_pkt(0x16, b3=3, w4_7=1)
+        credit_event = _make_e8_pkt(0x16, b3=3, w4_7=2)
+        service_credits: list[int] = []
+        service_addr = display.mod_syms["fsu_service_handle"] & ~1
 
         def main_send_hello(seq: int, display_index: int) -> bytes:
             inner = fsu_proto.encode_inner(fsu_proto.Frame(fsu_proto.Kind.HELLO, seq=seq))
@@ -838,67 +904,82 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
             self.assertEqual(packet, _main_hri_z_to_e9(fsu_proto.encode_hri("Z", inner)))
             return packet
 
-        def process_one_request(expected_seq: int) -> None:
+        def process_requests(expected_seqs: tuple[int, ...], expected_credits: list[int]) -> None:
             before = len(e9_tx_pkts)
             event_start = len(display.sender_events)
+            service_start = len(service_credits)
             diag_addr = display.syms["g_bridge_diag"]
             tx_ok_before = struct.unpack_from("<I", display.mu.mem_read(diag_addr + 68, 4))[0]
-            display.call_thumb(display.mod_syms["fsu_host_poll"] | 1, 0, 1, count=50_000_000)
+            hook = display.mu.hook_add(
+                UC_HOOK_CODE,
+                lambda _uc, _address, _size, _user_data: service_credits.append(
+                    len(_bridge_credit_events(display.sender_events))),
+                begin=service_addr, end=service_addr,
+            )
+            try:
+                display.call_thumb(display.mod_syms["fsu_host_poll"] | 1, 0, 1,
+                                   count=50_000_000)
+            finally:
+                display.mu.hook_del(hook)
             tx_ok_after = struct.unpack_from("<I", display.mu.mem_read(diag_addr + 68, 4))[0]
-            self.assertEqual(tx_ok_after, tx_ok_before + 1,
-                             "a reply must reach tx_ok before its credit can be observed")
-            self.assertEqual(len(e9_tx_pkts), before + 1)
-            response = e9_tx_pkts[-1]
-            response_len = struct.unpack_from("<H", response, 1)[0]
-            decoded = fsu_proto.decode_inner(response[3:3 + response_len])
-            self.assertEqual((decoded.kind, decoded.status, decoded.seq),
-                             (fsu_proto.Kind.ACK, fsu_proto.FsuStatus.OK, expected_seq))
+            count = len(expected_seqs)
+            self.assertEqual(tx_ok_after, tx_ok_before + count)
+            self.assertEqual(len(e9_tx_pkts), before + count)
+            for response, expected_seq in zip(e9_tx_pkts[before:], expected_seqs):
+                response_len = struct.unpack_from("<H", response, 1)[0]
+                decoded = fsu_proto.decode_inner(response[3:3 + response_len])
+                self.assertEqual((decoded.kind, decoded.status, decoded.seq),
+                                 (fsu_proto.Kind.ACK, fsu_proto.FsuStatus.OK, expected_seq))
             returned = _bridge_credit_events(display.sender_events[event_start:])
-            self.assertEqual(len(returned), 1,
-                             "each tx_ok response must return exactly one MAIN credit")
-            packet, length = returned[0]
-            self.assertEqual((packet, length), (credit_event, 9))
+            self.assertEqual(len(returned), count,
+                             "one dequeued FSU request must return exactly one credit")
+            self.assertEqual(service_credits[service_start:], expected_credits,
+                             "credit must be emitted before fsu_service_handle starts")
+            self.assertTrue(all(event == (credit_event, 9) for event in returned))
             self.assertFalse(any(length == 5 and data == bytes((0x06, 0, 0, 0, 0))
                                  for data, length in display.sender_events[event_start:]),
                              "A′ must not emit the optional 0x06 ACK")
-            mlib.sim_call_ctl(packet[3], packet[4])
+            for data, _length in returned:
+                mlib.sim_call_ctl(data[3], data[4])
 
-        packet = main_send_hello(0x51, 0)
-        state = self._feed_stock_uart_rx(display, packet)
-        self._assert_rx_prefix_phase_pure(state)
-        self.assertEqual(state["dispatches"], 1)
-        self.assertEqual(state["packets"], [(270, packet)])
+        packet1 = main_send_hello(0x51, 0)
+        state1 = self._feed_stock_uart_rx(display, packet1)
+        self._assert_rx_prefix_phase_pure(state1)
+        self.assertEqual(state1["packets"], [(270, packet1)])
+        packet2 = main_send_hello(0x52, 1)
+        state2 = self._feed_stock_uart_rx(display, packet2, prime_host=False, map_sio=False)
+        self._assert_rx_prefix_phase_pure(state2)
+        self.assertEqual(state2["packets"], [(270, packet2)])
         self.assertEqual((mlib.sim_bridge_credit(), display.read_u32(display_bridge),
-                          display.read_u32(display_bridge + 4)), (0, 1, 0))
-        self.assertEqual(len(_bridge_credit_events(display.sender_events[state["event_start"]:])), 0,
-                         "dequeue and E9 RX must not return credit before tx_ok")
+                          display.read_u32(display_bridge + 4)), (0, 2, 0))
+        self.assertEqual(len(_bridge_credit_events(display.sender_events)), 0,
+                         "receiving two frames must not return credit before either slot is dequeued")
 
-        # With no credit, another HRI Z is BUSY and cannot enqueue a second E9.
-        busy_inner = fsu_proto.encode_inner(fsu_proto.Frame(fsu_proto.Kind.HELLO, seq=0x52))
+        busy_inner = fsu_proto.encode_inner(fsu_proto.Frame(fsu_proto.Kind.HELLO, seq=0x53))
         busy_payload = (ctypes.c_uint8 * len(busy_inner)).from_buffer_copy(busy_inner)
         mlib.fxp_bridge_hri_z(busy_payload, len(busy_inner))
         mlib.fxp_bridge_service()
-        self.assertEqual(mlib.sim_disp_count(), 1)
+        self.assertEqual(mlib.sim_disp_count(), 2)
         self.assertEqual(mlib.sim_usb_count(), 1)
         busy_len = mlib.sim_usb_pop(0, out_buf)
-        busy_reply = fsu_proto.decode_wire(bytes(out_buf[:busy_len]))
-        self.assertEqual(busy_reply.status, fsu_proto.BridgeStatus.BUSY)
+        self.assertEqual(fsu_proto.decode_wire(bytes(out_buf[:busy_len])).status,
+                         fsu_proto.BridgeStatus.BUSY)
 
-        process_one_request(0x51)
-        self.assertEqual(mlib.sim_bridge_credit(), 1)
-        packet = main_send_hello(0x52, 1)
-        state = self._feed_stock_uart_rx(display, packet, prime_host=False, map_sio=False)
-        self._assert_rx_prefix_phase_pure(state)
-        self.assertEqual(state["dispatches"], 1)
-        self.assertEqual(state["packets"], [(270, packet)])
+        process_requests((0x51, 0x52), [1, 2])
+        self.assertEqual(mlib.sim_bridge_credit(), 2)
+        packet3 = main_send_hello(0x54, 2)
+        state3 = self._feed_stock_uart_rx(display, packet3, prime_host=False, map_sio=False)
+        self._assert_rx_prefix_phase_pure(state3)
+        self.assertEqual(state3["packets"], [(270, packet3)])
         self.assertEqual((display.read_u32(display_bridge), display.read_u32(display_bridge + 4)),
-                         (2, 1), "A′ keeps only one bridge request outstanding")
-        self.assertEqual(mlib.sim_bridge_credit(), 0)
-        self.assertEqual(len(_bridge_credit_events(display.sender_events[state["event_start"]:])), 0)
-        process_one_request(0x52)
+                         (3, 2), "the returned credits must refill the freed ring entries")
         self.assertEqual(mlib.sim_bridge_credit(), 1)
+        process_requests((0x54,), [3])
+        self.assertEqual(mlib.sim_bridge_credit(), 2)
         self.assertEqual((display.read_u32(display_bridge), display.read_u32(display_bridge + 4)),
-                         (2, 2))
+                         (3, 3))
+        self.assertEqual(len(_bridge_credit_events(display.sender_events)), 3,
+                         "reply submission must not return a second credit")
 
         # Restore the previous hook and replay its excess credits through MAIN's real logic.
         mlib.sim_reset()
@@ -951,9 +1032,9 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
         mlib.sim_call_ctl(0, 0)  # FXP_BRIDGE_CTL_OFF
         self.assertEqual((mlib.sim_gate_state(), mlib.sim_bridge_credit(), mlib.sim_bridge_pending()),
                          (0, 0, 0), "OFF must clear credit, queue indices, and tx_inflight")
-        mlib.sim_call_ctl(1, 1)  # FXP_BRIDGE_CTL_ON, initial credit=1
+        mlib.sim_call_ctl(1, 2)  # FXP_BRIDGE_CTL_ON, initial credit=2
         self.assertEqual((mlib.sim_gate_state(), mlib.sim_bridge_credit(), mlib.sim_bridge_pending()),
-                         (1, 1, 0), "re-entry must reopen the gate with one credit and empty queues")
+                         (1, 2, 0), "re-entry must reopen the gate with two credits and empty queues")
 
         # A repeated ON also resets RX and TX queues when both directions are pending.
         recover_inner = fsu_proto.encode_inner(fsu_proto.Frame(fsu_proto.Kind.HELLO, seq=0x69))
@@ -1081,7 +1162,9 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
         self.assertEqual(main_reply_wire[269], sum(main_reply_wire[:269]) & 0xFF)
         accepted = _main_d2m_e9_gate(main_reply_wire)
         self.assertEqual(accepted, main_reply_wire)
-        wire_path = _task_tmp() / "display-e9-reply-wire.bin"
+        # HELLO carries the platform version, so evidence from another release must not be compared.
+        platform_version = struct.unpack_from("<I", main_reply_wire, 3 + 24)[0]
+        wire_path = _task_tmp() / f"display-e9-reply-wire-{platform_version:08x}.bin"
         if wire_path.exists():
             self.assertEqual(wire_path.read_bytes(), main_reply_wire)
         else:
@@ -1536,7 +1619,7 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
     def test_03_unicorn_display_enter_heartbeat_leave_and_e9_tx_path(self) -> None:
         """Verify BRIDGE_CTL_ON on entry, 400ms HEARTBEAT, E9 TX/RX hooks, and BRIDGE_CTL_OFF on exit."""
         m, e9_tx_pkts = self._boot_machine_with_e9_capture()
-        bridge_on = _make_e8_pkt(0x16, b3=1, w4_7=1)
+        bridge_on = _make_e8_pkt(0x16, b3=1, w4_7=2)
         self.assertIn((bridge_on, 9), m.sender_events, "fsx_tx_enter_mode must emit BRIDGE_CTL_ON")
 
         tops = m.syms["g_fsx_tx_host_ops"]
@@ -1597,7 +1680,7 @@ uint8_t sim_ui_state(void) { return g_sim_tx.ui_state; }
         # HELLO + OPEN + LIST over 0xE9
         hello = self._fsu_rpc(m, e9_tx_pkts, fsu_proto.Frame(fsu_proto.Kind.HELLO, seq=1))
         self.assertEqual(hello.kind, fsu_proto.Kind.ACK)
-        self.assertEqual(struct.unpack_from("<IHH", hello.payload, 0), (0x00030106, 0x0301, 238))
+        self.assertEqual(struct.unpack_from("<IHH", hello.payload, 0), (0x00030109, 0x0301, 238))
         self.assertEqual(hello.payload[8], 2)
 
         opened = self._fsu_rpc(m, e9_tx_pkts, fsu_proto.Frame(fsu_proto.Kind.OPEN, seq=2, payload=b"U"))
@@ -1750,7 +1833,7 @@ int app_main(const fsx_v3_ctx *k) {
         probe_state = {"step": 0, "busy_status": None, "tx_app_frame": None}
 
         def on_delay_extra(mach: R9Machine, _cnt: int) -> None:
-            if probe_state["step"] == 0 and mach.read_u32(LOG_SCRATCH) == 0x00030106:
+            if probe_state["step"] == 0 and mach.read_u32(LOG_SCRATCH) == 0x00030109:
                 def phase1(mm: R9Machine) -> None:
                     # While app runs and hasn't claimed USB transport, OPEN must get FSU_BUSY (4)!
                     before = len(e9_tx_pkts)
@@ -1786,7 +1869,7 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertTrue(state["started"], "Transport probe app did not start")
         # This probe verifies BUSY and transport ownership; its release marker is
         # checked below, while desktop root re-entry is exercised by other tests.
-        self.assertEqual(m.read_u32(LOG_SCRATCH), 0x00030106)
+        self.assertEqual(m.read_u32(LOG_SCRATCH), 0x00030109)
         self.assertTrue((m.read_u32(LOG_SCRATCH + 4) & CAP_USB_TRANSPORT) != 0)
         self.assertEqual(probe_state["busy_status"], fsu_proto.FsuStatus.BUSY,
                          "FSU must return BUSY while third-party App runs")
@@ -1824,10 +1907,16 @@ int app_main(const fsx_v3_ctx *k) {
         mutant = poll.replace("gate_status = host_gate_status(sh, 0u);", "", 1)
         self.assertFalse(gate_dominates_service(mutant), "Removing the DISPLAY gate must fail this check")
 
-        recv_start = source.index("int32_t fsu_bridge_recv")
-        recv_end = source.index("int32_t fsu_bridge_send", recv_start)
+        recv_start = source.index("static int32_t fsu_bridge_recv_internal")
+        recv_end = source.index("int32_t fsu_bridge_recv(", recv_start)
         recv = source[recv_start:recv_end]
         self.assertLess(recv.index("bridge_active_ptr"), recv.index("br->rx_rd"))
+        self.assertLess(recv.index("__atomic_store_n(&br->rx_rd"),
+                        recv.index("fsu_bridge_credit_return(tops)"))
+        service_start = source.index("static void fsu_host_poll_service")
+        service = source[service_start:]
+        self.assertLess(service.index("fsu_bridge_tx_has_room"),
+                        service.index("fsu_bridge_recv_for_fsu"))
 
         module = (HERE / "fsx_v3_module.c").read_text(encoding="utf-8")
         release_start = module.index("static int32_t api_fs_transport_release")
@@ -1842,7 +1931,7 @@ int app_main(const fsx_v3_ctx *k) {
         shell = (HERE / "fsx_shell.c").read_text(encoding="utf-8")
         for event in ("I_BRIDGE_ON", "I_BRIDGE_OFF", "I_BRIDGE_ACTIVITY", "W_BRIDGE_DROP"):
             self.assertIn(event, tx)
-        self.assertIn('"v=316j credit=1"', tx)
+        self.assertIn('"v=319 credit=2"', tx)
         self.assertIn("TX_BRIDGE_DIAG_INTERVAL_MS = 60000u", tx)
         for marker in ("drop_unsafe=", "drop_inactive=", "drop_short=", "drop_long=",
                        "drop_blen=", "drop_checksum=", "drop_queue="):
@@ -2002,6 +2091,21 @@ int app_main(const fsx_v3_ctx *k) {
         return events
 
     @staticmethod
+    def _capture_bridge_credit_calls(machine: R9Machine) -> tuple[list[tuple[int, int, int]], int]:
+        calls: list[tuple[int, int, int]] = []
+        addr = machine.syms["send_link_pkt"] & ~1
+
+        def on_send_link_packet(uc, _address, _size, _user_data) -> None:
+            op = uc.reg_read(UC_ARM_REG_R0)
+            action = uc.reg_read(UC_ARM_REG_R1)
+            value = uc.reg_read(UC_ARM_REG_R2)
+            if op == 0x16 and action == 3 and value in (1, 2):
+                calls.append((op, action, value))
+
+        hook = machine.mu.hook_add(UC_HOOK_CODE, on_send_link_packet, begin=addr, end=addr)
+        return calls, hook
+
+    @staticmethod
     def _stock_e9_events(machine: R9Machine) -> list[tuple[bytes, int]]:
         return [(data, length) for data, length in machine.sender_events
                 if length == 269 and data[:1] == b"\xE9"]
@@ -2015,17 +2119,25 @@ int app_main(const fsx_v3_ctx *k) {
     def test_15_unicorn_fsu_reply_retries_busy_and_logs_submission(self) -> None:
         machine, attempts = self._boot_retry_machine()
         events = self._capture_reply_events(machine)
+        credit_calls, credit_hook = self._capture_bridge_credit_calls(machine)
         self._inject_retry_hello(machine, 2)
         machine.mu.mem_write(0x607C02BD, b"\x01")
         for now_us in (10_000_000, 10_750_000, 11_500_000):
             self._poll_retry_host(machine, now_us)
         self.assertEqual(len(attempts), 3, "busy polls must retry the same queued reply")
         self.assertEqual(len(self._stock_e9_events(machine)), 0)
+        self.assertEqual(credit_calls, [(0x16, 3, 2)],
+                         "credit must be queued once even while E9 reply transport is busy")
+        self.assertEqual(len(_bridge_credit_events(machine.sender_events)), 0,
+                         "the busy UART cannot transmit the queued credit yet")
 
         machine.mu.mem_write(0x607C02BD, b"\x00")
         self._poll_retry_host(machine, 11_500_100)
         self.assertEqual(len(self._stock_e9_events(machine)), 1,
                          "clearing UART busy after 1.5 s must submit the queued reply")
+        self.assertEqual(credit_calls, [(0x16, 3, 2)],
+                         "reply submission must not queue a duplicate credit")
+        machine.mu.hook_del(credit_hook)
         self._poll_retry_host(machine, 11_501_000)
         replies = [event for event in events if event[1] == "I_FSU_E9_REPLY"]
         self.assertTrue(replies, f"missing per-reply submit log: {events}")
@@ -2092,16 +2204,22 @@ int app_main(const fsx_v3_ctx *k) {
     def test_17_unicorn_fsu_reply_timeout_has_distinct_drop_event(self) -> None:
         machine, attempts = self._boot_retry_machine()
         events = self._capture_reply_events(machine)
+        credit_calls, credit_hook = self._capture_bridge_credit_calls(machine)
         self._inject_retry_hello(machine, 3)
         machine.mu.mem_write(0x607C02BD, b"\x01")
         for now_us in (20_000_000, 21_000_000, 22_000_000):
             self._poll_retry_host(machine, now_us)
         self.assertEqual(len(attempts), 3)
         self.assertEqual(len(self._stock_e9_events(machine)), 0)
+        self.assertEqual(credit_calls, [(0x16, 3, 2)],
+                         "the request credit must be queued once before reply timeout expiry")
 
         machine.mu.mem_write(0x607C02BD, b"\x00")
         self._poll_retry_host(machine, 22_100_000)
         self.assertEqual(len(attempts), 3, "expired replies must not submit after UART clears")
+        self.assertEqual(credit_calls, [(0x16, 3, 2), (0x16, 3, 2)],
+                         "only the idle window refill may follow an expired reply")
+        machine.mu.hook_del(credit_hook)
         drops = [event for event in events if event[1] == "W_FSU_E9_DROP"]
         self.assertTrue(drops, f"missing distinct reply-drop event: {events}")
         self.assertIn("seq=3", drops[-1][2])
@@ -2133,6 +2251,462 @@ int app_main(const fsx_v3_ctx *k) {
         self.assertFalse(any(event[1] == "W_FSU_E9_DROP" and "seq=4" in event[2]
                              for event in events),
                          "a host-gate BUSY NAK must not be labeled as an E9 TX drop")
+
+    def test_19_unicorn_fsx_e8_opcodes_raw_and_stock_e8_ack(self) -> None:
+        out = Path(os.environ.get("FSX_TEST_OUT", str(WORK / "out"))).resolve()
+        payload, _info = unpack_sfl((out / "FTX-1_DISPLAY_V0110.SFL").read_bytes())
+        mu = Uc(UC_ARCH_ARM, UC_MODE_ARM)
+        mu.ctl_set_cpu_model(UC_CPU_ARM_CORTEX_A9)
+        mu.mem_map(0x60000000, 0x00A00000, UC_PROT_ALL)
+        mu.mem_map(0x60F00000, 0x00100000, UC_PROT_ALL)
+        mu.mem_map(0xE8201000, 0x1000, UC_PROT_ALL)
+        mu.mem_map(0xE8009000, 0x1000, UC_PROT_ALL)
+        mu.mem_write(0x60400000, payload[:0x2E0000])
+
+        queued: list[bytes] = []
+        raw_hits: list[tuple[int, int]] = []
+        timer_hits: list[int] = []
+        retry_task_hits: list[int] = []
+        ack_claim_hits: list[int] = []
+        track_ack_claim = [False]
+
+        def on_pool_alloc(uc, _address, _size, _user_data) -> None:
+            uc.reg_write(UC_ARM_REG_R0, PROTO_TEST_OBJECT)
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+        def on_queue_send(uc, _address, _size, _user_data) -> None:
+            obj = uc.reg_read(UC_ARM_REG_R1)
+            frame_len = struct.unpack("<H", uc.mem_read(obj + 6, 2))[0]
+            queued.append(bytes(uc.mem_read(obj, min(8 + frame_len, 0x408))))
+            uc.reg_write(UC_ARM_REG_R0, 0)
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+        def on_raw_checksum(uc, _address, _size, _user_data) -> None:
+            raw_hits.append((uc.reg_read(UC_ARM_REG_R4), uc.reg_read(UC_ARM_REG_R5)))
+
+        def on_ack_timer(uc, _address, _size, _user_data) -> None:
+            timer_hits.append(uc.reg_read(UC_ARM_REG_R0))
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+        def on_retry_task(uc, _address, _size, _user_data) -> None:
+            retry_task_hits.append(uc.reg_read(UC_ARM_REG_R0))
+            uc.emu_stop()
+
+        def on_ack_claim(uc, _address, _size, _user_data) -> None:
+            if track_ack_claim[0]:
+                ack_claim_hits.append(uc.reg_read(UC_ARM_REG_R0))
+                uc.emu_stop()
+
+        hooks = [
+            mu.hook_add(UC_HOOK_CODE, on_pool_alloc,
+                        begin=STOCK_UART_POOL_ALLOC, end=STOCK_UART_POOL_ALLOC),
+            mu.hook_add(UC_HOOK_CODE, on_queue_send,
+                        begin=STOCK_UART_TX_QUEUE, end=STOCK_UART_TX_QUEUE),
+            mu.hook_add(UC_HOOK_CODE, on_raw_checksum,
+                        begin=STOCK_RAW_CHECKSUM, end=STOCK_RAW_CHECKSUM),
+            mu.hook_add(UC_HOOK_CODE, on_ack_timer,
+                        begin=STOCK_ACK_TIMER, end=STOCK_ACK_TIMER),
+            mu.hook_add(UC_HOOK_CODE, on_retry_task,
+                        begin=STOCK_ACK_RETRY_TASK, end=STOCK_ACK_RETRY_TASK),
+            mu.hook_add(UC_HOOK_CODE, on_ack_claim,
+                        begin=STOCK_ACK_CLAIM_TX, end=STOCK_ACK_CLAIM_TX),
+        ]
+
+        def send(packet: bytes) -> bytes:
+            mu.mem_write(PROTO_TEST_INPUT, packet)
+            mu.mem_write(PROTO_TEST_OBJECT, b"\x00" * 0x408)
+            mu.mem_write(0x607C02B8, b"\x00" * 0x40)
+            mu.reg_write(UC_ARM_REG_CPSR, 0x1F)
+            mu.reg_write(UC_ARM_REG_SP, PROTO_TEST_STACK)
+            mu.reg_write(UC_ARM_REG_LR, PROTO_TEST_STOP)
+            mu.reg_write(UC_ARM_REG_R0, PROTO_TEST_INPUT)
+            mu.reg_write(UC_ARM_REG_R1, len(packet))
+            mu.emu_start(STOCK_PROTO_SEND, PROTO_TEST_STOP, count=1_000_000)
+            if track_ack_claim[0] and ack_claim_hits:
+                self.fail(f"FSX custom E8 opcode 0x{packet[1]:02x} must reach raw checksum")
+            self.assertEqual(mu.reg_read(UC_ARM_REG_PC), PROTO_TEST_STOP,
+                             f"stock sender stopped at {mu.reg_read(UC_ARM_REG_PC):#x}")
+            self.assertTrue(queued, "stock sender did not submit a frame")
+            return queued[-1]
+
+        try:
+            fsx_ops = (0x02, 0x16)
+            for op in fsx_ops:
+                packet = bytearray(_make_e8_pkt(op, b3=1, w4_7=0x11223344))
+                packet[8] = sum(packet[:8]) & 0xFF
+                raw_before = len(raw_hits)
+                timer_before = len(timer_hits)
+                retry_before = len(retry_task_hits)
+                queued_before = len(queued)
+                track_ack_claim[0] = True
+                try:
+                    frame_object = send(bytes(packet))
+                finally:
+                    track_ack_claim[0] = False
+                frame_len = struct.unpack_from("<H", frame_object, 6)[0]
+                frame = frame_object[8:8 + frame_len]
+                self.assertEqual(len(raw_hits), raw_before + 1,
+                                 f"FSX custom E8 opcode 0x{op:02x} must reach raw checksum")
+                self.assertEqual(len(queued), queued_before + 1)
+                self.assertEqual(frame_len, 10)
+                self.assertEqual(frame[:9], bytes(packet))
+                self.assertEqual(frame[9], sum(frame[:9]) & 0xFF)
+                self.assertEqual(mu.mem_read(RETRY_ACTIVE, 1)[0], 0,
+                                 f"FSX E8 opcode 0x{op:02x} set ACK-active")
+                self.assertEqual(mu.mem_read(RETRY_COUNT, 1)[0], 0)
+                self.assertEqual(len(timer_hits), timer_before,
+                                 f"FSX E8 opcode 0x{op:02x} armed ACK timeout")
+                self.assertEqual(len(retry_task_hits), retry_before,
+                                 f"FSX E8 opcode 0x{op:02x} entered retry task")
+
+            # TX/CW/CAT/setter FSX opcodes, unknown F8 opcodes and non-FSX E8 keep the
+            # stock ACK transaction (and its retransmissions).
+            for op, magic in ((0x00, 0xF8), (0x01, 0xF8), (0x07, 0xF8), (0x0B, 0xF8),
+                              (0x0C, 0xF8), (0x15, 0xF8), (0x04, 0xF8), (0x16, 0x00)):
+                packet = bytearray(_make_e8_pkt(op, b3=1, w4_7=0x11223344))
+                packet[2] = magic
+                packet[8] = sum(packet[:8]) & 0xFF
+                raw_before = len(raw_hits)
+                timer_before = len(timer_hits)
+                frame_object = send(bytes(packet))
+                frame_len = struct.unpack_from("<H", frame_object, 6)[0]
+                frame = frame_object[8:8 + frame_len]
+                self.assertEqual(len(raw_hits), raw_before)
+                self.assertEqual(frame_len, 10)
+                self.assertEqual(frame[9], sum(frame[:9]) & 0xFF)
+                self.assertEqual(mu.mem_read(RETRY_ACTIVE, 1)[0], 1)
+                self.assertEqual(len(timer_hits), timer_before + 1)
+
+            packet = bytearray((0xE9, 0x0A, 0x01))
+            packet.extend((index * 37 + 11) & 0xFF for index in range(266))
+            raw_before = len(raw_hits)
+            timer_before = len(timer_hits)
+            frame_object = send(bytes(packet))
+            frame_len = struct.unpack_from("<H", frame_object, 6)[0]
+            frame = frame_object[8:8 + frame_len]
+            self.assertEqual(len(raw_hits), raw_before + 1)
+            self.assertEqual(frame_len, 270)
+            self.assertEqual(frame[:269], bytes(packet))
+            self.assertEqual(frame[269], sum(frame[:269]) & 0xFF)
+            self.assertEqual(len(timer_hits), timer_before)
+            self.assertEqual(len(retry_task_hits), 0)
+
+            # Exercise the original TX task and ISR on the exact captured 270 B queue object.
+            mu.reg_write(UC_ARM_REG_CPSR, 0x1F)
+            mu.reg_write(UC_ARM_REG_SP, PROTO_TEST_STACK)
+            mu.reg_write(UC_ARM_REG_LR, PROTO_TEST_STOP)
+            mu.reg_write(UC_ARM_REG_R0, 0)
+            mu.emu_start(STOCK_TX_INIT, PROTO_TEST_STOP, count=1_000_000)
+            self.assertEqual(mu.reg_read(UC_ARM_REG_PC), PROTO_TEST_STOP)
+            self.assertEqual(struct.unpack("<I", mu.mem_read(STOCK_SIO_STATE + 0x2C, 4))[0],
+                             STOCK_TX_RING)
+            self.assertEqual(struct.unpack("<I", mu.mem_read(STOCK_SIO_STATE + 0x34, 4))[0],
+                             STOCK_TX_END)
+            mu.mem_write(STOCK_TASK_CONTEXT + 0x81A0, struct.pack("<I", 1))
+            receive_calls = 0
+
+            def on_kernel_call(uc, address, _size, _user_data) -> None:
+                nonlocal receive_calls
+                if address == STOCK_QUEUE_RECEIVE:
+                    receive_calls += 1
+                    if receive_calls == 1:
+                        out_ptr = uc.reg_read(UC_ARM_REG_R1)
+                        uc.mem_write(out_ptr, struct.pack("<I", PROTO_TEST_OBJECT))
+                        uc.reg_write(UC_ARM_REG_R0, 0)
+                        uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+                    else:
+                        uc.emu_stop()
+                elif address in (STOCK_EVENT_SIGNAL, STOCK_IRQ_SAVE):
+                    uc.reg_write(UC_ARM_REG_R0, 0)
+                    uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+                elif address == STOCK_IRQ_RESTORE:
+                    uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+            tx_task_hooks = [
+                mu.hook_add(UC_HOOK_CODE, on_kernel_call, begin=address, end=address)
+                for address in (STOCK_QUEUE_RECEIVE, STOCK_EVENT_SIGNAL,
+                                STOCK_IRQ_SAVE, STOCK_IRQ_RESTORE)
+            ]
+            try:
+                mu.reg_write(UC_ARM_REG_CPSR, 0x1F)
+                mu.reg_write(UC_ARM_REG_SP, PROTO_TEST_STACK)
+                mu.reg_write(UC_ARM_REG_LR, PROTO_TEST_STOP)
+                mu.reg_write(UC_ARM_REG_R0, STOCK_TASK_CONTEXT)
+                mu.reg_write(UC_ARM_REG_R1, 0)
+                mu.reg_write(UC_ARM_REG_R2, 0)
+                mu.reg_write(UC_ARM_REG_R3, 0)
+                mu.emu_start(STOCK_TX_TASK, PROTO_TEST_STOP, count=2_000_000)
+            finally:
+                for hook in tx_task_hooks:
+                    mu.hook_del(hook)
+            self.assertEqual(receive_calls, 2)
+            self.assertEqual(struct.unpack("<H", mu.mem_read(STOCK_SIO_STATE + 0x20, 2))[0], 270)
+            self.assertEqual(bytes(mu.mem_read(STOCK_TX_RING, 270)), frame)
+
+            line = bytearray()
+            fifo_count = 0
+
+            def on_tdr_write(uc, _access, address, size, value, _user_data) -> None:
+                nonlocal fifo_count
+                if address == STOCK_UART_TDR:
+                    self.assertEqual(size, 1)
+                    line.append(value & 0xFF)
+                    fifo_count += 1
+                    uc.mem_write(STOCK_UART_FDR, struct.pack("<H", fifo_count << 8))
+
+            tdr_hook = mu.hook_add(UC_HOOK_MEM_WRITE, on_tdr_write,
+                                   begin=STOCK_UART_TDR, end=STOCK_UART_TDR)
+            bursts = 0
+            try:
+                while struct.unpack("<H", mu.mem_read(STOCK_SIO_STATE + 0x20, 2))[0]:
+                    bursts += 1
+                    fifo_count = 0
+                    mu.mem_write(STOCK_UART_SCR, struct.pack("<H", 0xA0))
+                    mu.mem_write(STOCK_UART_FDR, b"\x00\x00")
+                    mu.mem_write(STOCK_UART_BASE + 0x10, struct.pack("<H", 0x60))
+                    mu.reg_write(UC_ARM_REG_CPSR, 0x1F)
+                    mu.reg_write(UC_ARM_REG_SP, PROTO_TEST_STACK)
+                    mu.reg_write(UC_ARM_REG_LR, PROTO_TEST_STOP)
+                    mu.emu_start(STOCK_TX_ISR, PROTO_TEST_STOP, count=100_000)
+                    self.assertEqual(mu.reg_read(UC_ARM_REG_PC), PROTO_TEST_STOP)
+                    self.assertLessEqual(bursts, 32, "stock TX ISR did not drain the bounded ring")
+            finally:
+                mu.hook_del(tdr_hook)
+            self.assertEqual(bytes(line), frame)
+            self.assertEqual(len(line), 270)
+            self.assertEqual(sum(line[:-1]) & 0xFF, line[-1])
+        finally:
+            for hook in hooks:
+                mu.hook_del(hook)
+
+    def test_20_unicorn_bridge_busy_source_counts_keep_log_cadence(self) -> None:
+        machine, _attempts = self._boot_retry_machine()
+        poll = machine.syms["fsx_tx_poll"] | 1
+        diag = machine.syms["g_bridge_diag"]
+        sources = (
+            (0x607C02BD, b"\x01", b"\x00"),
+            (0x608AE2A1, b"\x01", b"\x00"),
+            (0x607C02BE, b"\x01", b"\x00"),
+            (0x607C02D4, b"\x01\x00\x00\x00", b"\x00\x00\x00\x00"),
+        )
+        for index, (address, busy, clear) in enumerate(sources):
+            for other, _busy, zero in sources:
+                machine.mu.mem_write(other, zero)
+            machine.mu.mem_write(address, busy)
+            machine.time_us = 10_400_000 + index * 400_000
+            machine.call_thumb(poll, count=50_000_000)
+            machine.mu.mem_write(address, clear)
+
+        self.assertEqual(int.from_bytes(machine.mu.mem_read(diag + 88, 4), "little"), 4)
+        self.assertEqual(int.from_bytes(machine.mu.mem_read(diag + 96, 4), "little"), 4)
+        source_counts = tuple(
+            int.from_bytes(machine.mu.mem_read(diag + offset, 4), "little")
+            for offset in (112, 116, 120, 124)
+        )
+        self.assertEqual(source_counts, (1, 1, 1, 1))
+
+        flush = machine.syms["tx_bridge_diag_path_flush_internal"] | 1
+        machine.call_thumb(flush, 1, count=5_000_000)
+        self._flush_retry_bridge_logs(machine)
+        log = machine.vfs.get("FSX.LOG", b"").decode("utf-8", errors="replace")
+        self.assertNotIn("I_BRIDGE_PATH", log,
+                         "heartbeat-only counts must not open a new FSX.LOG window")
+        carried = tuple(
+            int.from_bytes(machine.mu.mem_read(diag + offset, 4), "little")
+            for offset in (112, 116, 120, 124)
+        )
+        self.assertEqual(carried, (1, 1, 1, 1))
+
+        machine.mu.mem_write(diag + 80, (1).to_bytes(4, "little"))
+        machine.call_thumb(flush, 1, count=5_000_000)
+        self._flush_retry_bridge_logs(machine)
+        log = machine.vfs.get("FSX.LOG", b"").decode("utf-8", errors="replace")
+        self.assertIn("I_BRIDGE_PATH", log)
+        self.assertIn("I_BRIDGE_BUSY", log)
+        self.assertIn("src=bd:1,a1:1,be:1,d4:1", log)
+        self.assertIn("mask=0xF", log)
+        path_lines = [line for line in log.splitlines() if "I_BRIDGE_PATH" in line]
+        self.assertTrue(path_lines and all("hb_gap_max_ms=" in line for line in path_lines),
+                        "I_BRIDGE_PATH must keep its last field (no detail truncation)")
+        self.assertTrue(all("src=" not in line for line in path_lines),
+                        "busy-source counters belong to I_BRIDGE_BUSY, not I_BRIDGE_PATH")
+
+
+    def test_21_unicorn_window_two_credit_and_reply_backpressure(self) -> None:
+        """Window 2 must hold two requests while the two-slot reply queue is blocked."""
+        machine, _attempts = self._boot_retry_machine()
+        send_raw_addr = machine.syms["tx_e9_send_raw"] & ~1
+
+        def hold_e9_reply(uc, _address, _size, _user_data) -> None:
+            uc.reg_write(UC_ARM_REG_R0, 1)
+            uc.reg_write(UC_ARM_REG_PC, uc.reg_read(UC_ARM_REG_LR))
+
+        busy_hook = machine.mu.hook_add(
+            UC_HOOK_CODE, hold_e9_reply, begin=send_raw_addr, end=send_raw_addr)
+        for index, seq in enumerate((0x71, 0x72)):
+            self._inject_retry_hello(machine, seq)
+            self._poll_retry_host(machine, 40_000_000 + index * 100)
+
+        tops = machine.syms["g_fsx_tx_host_ops"]
+        bridge = machine.read_u32(tops + 104)
+        self.assertEqual(tuple(machine.read_u32(bridge + offset) for offset in (0, 4, 8, 12)),
+                         (2, 2, 2, 0), "two replies may wait in the bounded TX ring")
+        credits = _bridge_credit_events(machine.sender_events)
+        self.assertEqual(len(credits), 2, "each released RX slot must return one credit")
+        self.assertTrue(all((packet, length) == (_make_e8_pkt(0x16, b3=3, w4_7=2), 9)
+                            for packet, length in credits))
+
+        self._inject_retry_hello(machine, 0x73)
+        self._inject_retry_hello(machine, 0x74)
+        self.assertEqual((machine.read_u32(bridge), machine.read_u32(bridge + 4)), (4, 2),
+                         "the two freed credits may refill, but not exceed, the RX ring")
+        self._poll_retry_host(machine, 40_000_300)
+        self.assertEqual((machine.read_u32(bridge), machine.read_u32(bridge + 4)), (4, 2),
+                         "a full reply queue must leave requests queued instead of dropping them")
+        self.assertEqual(tuple(machine.read_u32(bridge + offset) for offset in (8, 12)), (2, 0))
+        self.assertEqual(len(_bridge_credit_events(machine.sender_events)), 2,
+                         "a blocked reply queue must not duplicate or prematurely return credits")
+
+        machine.mu.hook_del(busy_hook)
+        self._poll_retry_host(machine, 40_000_500)
+        self._poll_retry_host(machine, 40_000_600)
+        sent = self._stock_e9_events(machine)
+        self.assertEqual(len(sent), 4, "both queued replies and both backpressured requests must finish")
+        reply_seqs = []
+        for data, _length in sent:
+            payload_len = struct.unpack_from("<H", data, 1)[0]
+            reply_seqs.append(fsu_proto.decode_inner(data[3:3 + payload_len]).seq)
+        self.assertEqual(reply_seqs, [0x71, 0x72, 0x73, 0x74],
+                         "reply order must match request order across queue backpressure")
+        self.assertEqual(len(_bridge_credit_events(machine.sender_events)), 4,
+                         "success after backpressure must not return a second credit")
+        self.assertEqual(tuple(machine.read_u32(bridge + offset) for offset in (0, 4, 8, 12)),
+                         (4, 4, 4, 4))
+
+    @staticmethod
+    def _model_stock_tx_gap(machine: R9Machine, clears: bool = True) -> None:
+        """Model stock [0x607C02D4]: set to 3 per enqueue, counted down once per millisecond."""
+        state = {"until": 0}
+
+        def on_send(uc, _address, _size, _user_data) -> None:
+            uc.mem_write(0x607C02D4, struct.pack("<I", 3))
+            state["until"] = machine.time_us + 3_000
+
+        def on_time(uc, _address, _size, _user_data) -> None:
+            machine.time_us += 50
+            if clears and machine.time_us >= state["until"]:
+                uc.mem_write(0x607C02D4, struct.pack("<I", 0))
+
+        machine.mu.hook_add(UC_HOOK_CODE, on_send, begin=0x60414A1C, end=0x60414A1C)
+        machine.mu.hook_add(UC_HOOK_CODE, on_time, begin=0x6041669C, end=0x6041669C)
+
+    def test_22_unicorn_reply_waits_out_stock_tx_gap_in_same_poll(self) -> None:
+        """Credit then reply must leave in one poll although each enqueue arms a ~3 ms gap."""
+        machine, _attempts = self._boot_retry_machine()
+        machine.time_us = 50_000_000
+        self._model_stock_tx_gap(machine)
+        sent_before = len(machine.sender_events)
+        for seq in (0x81, 0x82):
+            self._inject_retry_hello(machine, seq)
+        start = machine.time_us
+        machine.call_thumb(machine.mod_syms["fsu_host_poll"] | 1, 0, 1, count=80_000_000)
+        credit = _make_e8_pkt(0x16, b3=3, w4_7=2)
+        kinds = ["credit" if data == credit else "reply" if data[:1] == b"\xE9" else "other"
+                 for data, _length in machine.sender_events[sent_before:]]
+        self.assertEqual(kinds, ["credit", "reply", "credit", "reply"],
+                         "both window requests must finish in one poll, credit before reply")
+        self.assertLess(machine.time_us - start, 20_000,
+                        "gap waits must stay near 3 ms per frame")
+
+    def test_23_unicorn_stuck_tx_gap_is_bounded_and_keeps_reply(self) -> None:
+        machine, _attempts = self._boot_retry_machine()
+        machine.time_us = 60_000_000
+        self._inject_retry_hello(machine, 0x83)
+        self._model_stock_tx_gap(machine, clears=False)
+        sent_before = len(machine.sender_events)
+        machine.mu.mem_write(0x607C02D4, struct.pack("<I", 3))
+        machine.call_thumb(machine.mod_syms["fsu_host_poll"] | 1, 0, 1, count=80_000_000)
+        self.assertEqual(machine.sender_events[sent_before:], [], "a gap that never clears must not be bypassed")
+        self.assertLess(machine.time_us - 60_000_000, 40_000, "the gap wait must be bounded")
+        machine.mu.mem_write(0x607C02D4, struct.pack("<I", 0))
+        machine.call_thumb(machine.mod_syms["fsu_host_poll"] | 1, 0, 1, count=80_000_000)
+        machine.mu.mem_write(0x607C02D4, struct.pack("<I", 0))
+        machine.call_thumb(machine.mod_syms["fsu_host_poll"] | 1, 0, 1, count=80_000_000)
+        self.assertEqual(len(self._stock_e9_events(machine)), 1,
+                         "the queued reply must survive and be sent exactly once")
+
+    def test_24_unicorn_idle_refills_credit_once_and_tracks_transfer(self) -> None:
+        machine, _attempts = self._boot_retry_machine()
+        active = machine.mod_syms["fsu_host_transfer_active"] | 1
+        refill = _make_e8_pkt(0x16, b3=3, w4_7=2)
+        self.assertEqual(machine.call_thumb(active) & 0xFFFFFFFF, 0)
+        self._inject_retry_hello(machine, 0x84)
+        self._poll_retry_host(machine, 70_000_000)
+        self.assertEqual(machine.call_thumb(active) & 0xFFFFFFFF, 1)
+        self._poll_retry_host(machine, 70_040_000)
+        self.assertEqual(sum(data == refill for data, _ in machine.sender_events), 1,
+                         "only the dequeue credit may be sent while requests keep arriving")
+        for now_us in (70_070_000, 70_200_000, 70_600_000, 75_000_000):
+            self._poll_retry_host(machine, now_us)
+        self.assertEqual(machine.call_thumb(active) & 0xFFFFFFFF, 0)
+        self.assertEqual(sum(data == refill for data, _ in machine.sender_events), 2,
+                         "idle must refill MAIN credit exactly once per burst")
+        shell = (HERE / "fsx_shell.c").read_text(encoding="utf-8")
+        self.assertIn("fsu_host_transfer_active() != 0u ? 1 : 2", shell)
+
+    def test_25_lost_credit_heals_on_next_request(self) -> None:
+        """Dropping one CREDIT frame must not shrink the window past the next dequeue."""
+        machine, _attempts = self._boot_retry_machine()
+        mlib = self._compile_main_sim_so()
+        mlib.sim_reset()
+        mlib.sim_call_ctl(1, 2)
+        inner = fsu_proto.encode_inner(fsu_proto.Frame(fsu_proto.Kind.HELLO, seq=1))
+        payload = (ctypes.c_uint8 * len(inner)).from_buffer_copy(inner)
+        for index in range(12):
+            for _ in range(2):
+                mlib.fxp_bridge_hri_z(payload, len(inner))
+                mlib.fxp_bridge_service()
+            self.assertEqual(mlib.sim_bridge_credit(), 0)
+            start = len(machine.sender_events)
+            for offset in range(2):
+                self._inject_retry_hello(machine, 0x100 + index * 2 + offset)
+            self._poll_retry_host(machine, 80_000_000 + index * 20_000)
+            credits = _bridge_credit_events(machine.sender_events[start:])
+            self.assertEqual(len(credits), 2)
+            data, _length = credits[1]  # credits[0] is lost in MAIN's two-frame command ring
+            mlib.sim_call_ctl(data[3], data[4])
+            self.assertEqual(mlib.sim_bridge_credit(), 2,
+                             "one surviving credit must restore the full window")
+
+    def test_26_unicorn_heartbeats_are_spread_and_keep_their_period(self) -> None:
+        machine, _attempts = self._boot_retry_machine()
+        poll = machine.syms["fsx_tx_poll"] | 1
+        kinds = {_make_e8_pkt(0x02, b3=2): "mode", _make_e8_pkt(0x02, b3=3, w4_7=1): "idle",
+                 _make_e8_pkt(0x02, b3=3): "idle", _make_e8_pkt(0x16, b3=2): "bridge"}
+
+        def run(start_us: int, step_us: int, steps: int) -> list[tuple[int, list[str]]]:
+            sent = []
+            for index in range(steps):
+                machine.time_us = start_us + index * step_us
+                before = len(machine.sender_events)
+                machine.call_thumb(poll, count=5_000_000)
+                names = [kinds[data] for data, _ in machine.sender_events[before:] if data in kinds]
+                if names:
+                    sent.append((machine.time_us, names))
+            return sent
+
+        run(90_000_000, 20_000, 30)
+        spread = run(90_600_000, 20_000, 150)
+        self.assertTrue(all(len(names) == 1 for _at, names in spread),
+                        "periodic control packets must not leave in one burst")
+        for kind in ("mode", "idle", "bridge"):
+            times = [at for at, names in spread if kind in names]
+            self.assertGreaterEqual(len(times), 6)
+            self.assertLessEqual(max(b - a for a, b in zip(times, times[1:])), 500_000,
+                                 f"{kind} heartbeat period must stay near 400 ms")
+        slow = run(94_000_000, 450_000, 4)
+        self.assertTrue(all(sorted(names) == ["bridge", "idle", "mode"] for _at, names in slow),
+                        "rare polls must still refresh every MAIN timeout")
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import hashlib
 import os
 import re
 import resource
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,19 +23,57 @@ MAIN_LIMIT = 0xFFF88000
 MAIN_SIZE = MAIN_LIMIT - MAIN_BASE
 ABI_PROBE_ADDR = 0x00010100
 ABI_BSR_ADDR = 0x00010200
-SIMULATOR = Path(os.environ.get(
-    "FSX_RX_SIMULATOR",
-    "/project/firmware/tmp/toolchains/rx-sim/bin/rx-elf-run-main-adapted-ext",
-))
-ORIGINAL_SIMULATOR = Path("/project/firmware/tmp/toolchains/rx-sim/bin/rx-elf-run")
-TOOLCHAIN = Path(os.environ.get(
-    "FSX_RX_TOOLCHAIN",
-    "/project/firmware/tmp/toolchains/gcc-rx-elf-13.2.0/gcc-13.2.0-rx-elf/bin",
-))
-SFL_TOOLS = Path(__file__).resolve().parents[1] / "release-inputs" / "vendor" / "fxp" / "tools"
+WORK = Path(__file__).resolve().parents[1]
+RX_TOOLS = ("rx-elf-as", "rx-elf-ld", "rx-elf-objcopy", "rx-elf-gcc")
+
+
+def _resolve_executable(env_name: str, command: str, relative_path: str) -> Path | None:
+    configured = os.environ.get(env_name)
+    if configured:
+        candidate = Path(configured).expanduser()
+        if candidate.is_file():
+            return candidate.resolve()
+    found = shutil.which(command)
+    if found:
+        return Path(found).resolve()
+    candidate = WORK / relative_path
+    return candidate.resolve() if candidate.is_file() else None
+
+
+def _resolve_toolchain() -> Path | None:
+    candidates = [Path(value).expanduser()
+                  for value in (os.environ.get("FSX_RX_TOOLCHAIN"), os.environ.get("FXP_RX_TOOLCHAIN"))
+                  if value]
+    path_tools = [shutil.which(name) for name in RX_TOOLS]
+    if all(path_tools):
+        parents = {Path(tool).resolve().parent for tool in path_tools if tool}
+        if len(parents) == 1:
+            candidates.append(parents.pop())
+    candidates.append(WORK / "tools" / "rx-toolchain" / "bin")
+    for candidate in candidates:
+        if all((candidate / name).is_file() for name in RX_TOOLS):
+            return candidate.resolve()
+    return None
+
+
+SIMULATOR = _resolve_executable(
+    "FSX_RX_SIMULATOR", "rx-elf-run-main-adapted-ext",
+    "tools/rx-sim/bin/rx-elf-run-main-adapted-ext",
+)
+ORIGINAL_SIMULATOR = _resolve_executable(
+    "FSX_RX_ORIGINAL_SIMULATOR", "rx-elf-run", "tools/rx-sim/bin/rx-elf-run",
+)
+TOOLCHAIN = _resolve_toolchain()
+# Full verification runs set FSX_REQUIRE_RX_SIM=1 so a missing simulator fails loudly
+# instead of letting MAIN RX regressions skip silently.
+if os.environ.get("FSX_REQUIRE_RX_SIM") == "1" and (SIMULATOR is None or TOOLCHAIN is None):
+    raise RuntimeError(
+        "FSX_REQUIRE_RX_SIM=1 but the RX simulator or RX toolchain was not found; "
+        "set FSX_RX_SIMULATOR and FSX_RX_TOOLCHAIN (or FXP_RX_TOOLCHAIN)"
+    )
+SFL_TOOLS = WORK / "release-inputs" / "vendor" / "fxp" / "tools"
 DEFAULT_TMPDIR = Path(os.environ.get(
-    "FSX_SCI1_RX_TMPDIR",
-    str(Path(__file__).resolve().parents[1] / "tmp" / "sci1-e9-rx"),
+    "FSX_SCI1_RX_TMPDIR", str(WORK / "tmp" / "sci1-e9-rx"),
 ))
 
 
@@ -99,8 +138,8 @@ class RXMainSim:
         stubs: Sequence[Stub] = (),
         image_format: str = "auto",
         tmpdir: str | Path = DEFAULT_TMPDIR,
-        simulator: str | Path = SIMULATOR,
-        toolchain: str | Path = TOOLCHAIN,
+        simulator: str | Path | None = SIMULATOR,
+        toolchain: str | Path | None = TOOLCHAIN,
         trace: bool = True,
         timeout: float = 60.0,
     ) -> None:
@@ -110,8 +149,6 @@ class RXMainSim:
         if len({stub.address for stub in self.stubs}) != len(self.stubs):
             raise ValueError("stub 地址不能重复")
         self.tmpdir = Path(tmpdir).resolve()
-        self.simulator = Path(simulator).resolve()
-        self.toolchain = Path(toolchain).resolve()
         self.trace = trace
         self.timeout = timeout
         self._ops: list[tuple[str, object]] = []
@@ -120,6 +157,18 @@ class RXMainSim:
         self.result: RunResult | None = None
         if not self.image_path.is_file():
             raise FileNotFoundError(self.image_path)
+        if simulator is None:
+            raise FileNotFoundError(
+                "RX simulator not found; set FSX_RX_SIMULATOR, install it on PATH, "
+                "or place it under tools/rx-sim/bin"
+            )
+        if toolchain is None:
+            raise FileNotFoundError(
+                "RX toolchain not found; set FSX_RX_TOOLCHAIN, put all RX tools on PATH, "
+                "or place them under tools/rx-toolchain/bin"
+            )
+        self.simulator = Path(simulator).resolve()
+        self.toolchain = Path(toolchain).resolve()
         if not self.simulator.is_file():
             raise FileNotFoundError(self.simulator)
         for tool in ("rx-elf-as", "rx-elf-ld", "rx-elf-objcopy", "rx-elf-gcc"):

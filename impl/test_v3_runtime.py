@@ -20,13 +20,14 @@ from unicorn.arm_const import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+OUT = Path(os.environ.get("FSX_TEST_OUT", str(ROOT / "out"))).resolve()
 sys.path.insert(0, str(ROOT / "apps"))
 import fsx_v3_pack as pack  # noqa: E402
 sys.path.insert(0, str(ROOT / "impl"))
 from test_fsx_r9 import R9Machine  # noqa: E402
 from v3_test_support import install_v3_rom_stubs  # noqa: E402
 
-SFL_MODULE = ROOT / "out" / "SD" / "FTX-1" / "APP" / "UI" / "FSX.ftx1sys"
+SFL_MODULE = OUT / "SD" / "FTX-1" / "APP" / "UI" / "FSX.ftx1sys"
 APP_ADDR = pack.APP_LOAD_ADDR
 MODULE_ADDR = int(os.environ.get("FSX_V3_TEST_MODULE_ADDR",
                                   hex(pack.MODULE_LOAD_ADDR)), 0)
@@ -436,8 +437,8 @@ class V3RuntimeTests(unittest.TestCase):
             machine.syms["verify_v3_module_file"], out_header, count=1_000_000,
         ), 0)
 
-    def test_min_platform_v301_package_accepted_on_v316_platform(self) -> None:
-        """Packages built with older min_platform values run on the 0x00030106 platform."""
+    def test_min_platform_v301_package_accepted_on_v319_platform(self) -> None:
+        """Packages built with older min_platform values run on the 0x00030109 platform."""
         tmp = ROOT / "tmp" / "v3-runtime"
         tmp.mkdir(parents=True, exist_ok=True)
         source = tmp / "compat_v301.c"
@@ -448,8 +449,8 @@ class V3RuntimeTests(unittest.TestCase):
             '#include "fsx_v3_api.h"\n'
             'int app_main(const fsx_v3_ctx *k) {\n'
             '  if (k->abi_version != 0x0301u) return -1;\n'
-            '  if (k->platform_version != 0x00030106u) return -2;\n'
-            '  if (k->sys.platform_version() != 0x00030106u) return -3;\n'
+            '  if (k->platform_version != 0x00030109u) return -2;\n'
+            '  if (k->sys.platform_version() != 0x00030109u) return -3;\n'
             '  return 31;\n'
             '}\n', encoding="ascii")
         subprocess.run([
@@ -476,8 +477,8 @@ class V3RuntimeTests(unittest.TestCase):
         for min_ver, expected_rc in ((0x00030000, 31), (0x00030001, 31),
                                      (0x00030100, 31), (0x00030101, 31),
                                      (0x00030103, 31), (0x00030104, 31),
-                                     (0x00030105, 31), (0x00030106, 31),
-                                     (0x00030107, 0xFFFFFFFF)):
+                                     (0x00030105, 31), (0x00030106, 31), (0x00030107, 31),
+                                     (0x00030108, 31), (0x00030109, 31), (0x0003010A, 0xFFFFFFFF)):
             mu, _state = self._machine(code, bss, entry | int(thumb), with_rom=True)
             hdr = bytearray(mu.mem_read(HEADER_ADDR, pack.APP_HEADER_BYTES))
             struct.pack_into("<I", hdr, 24, min_ver)
