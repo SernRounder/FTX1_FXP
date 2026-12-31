@@ -288,13 +288,12 @@ void vfp_fill_circle_aa(uint32_t fb, int32_t cx_q8, int32_t cy_q8, int32_t r_q8,
     }
 }
 
-#define ICON2X_W (FXA_ICON_W * 2u)
-#define ICON2X_H (FXA_ICON_H * 2u)
+#define ICON_FAST_MAX 128u
 
 /* Same superellipse edge as the general path, evaluated for a left-half column. */
-static uint32_t icon2x_corner_q8(uint32_t lx, float ny4)
+static uint32_t icon_corner_q8(uint32_t lx, float step, float ny4)
 {
-    float nx = 1.0f - ((float)lx + 0.5f) * (2.0f / (float)ICON2X_W);
+    float nx = 1.0f - ((float)lx + 0.5f) * step;
     float nx2 = nx * nx;
     float cov = (1.08f - (nx2 * nx2 + ny4)) * 5.0f;
     if (cov <= 0.0f) return 0u;
@@ -302,40 +301,67 @@ static uint32_t icon2x_corner_q8(uint32_t lx, float ny4)
     return (uint32_t)(cov * 256.0f);
 }
 
-/* Exact 2x bilinear icon with integer 9:3:3:1 weights; only edge pixels need coverage. */
-static void icon_blit_2x(uint32_t fb, int32_t dst_x, int32_t dst_y,
-                         const uint16_t *rgb, const uint8_t *a8, uint32_t round_corners)
+/* Source index and 5-bit weight of the next sample for each output pixel. */
+static void icon_axis(uint8_t *index, uint8_t *weight, uint32_t size)
 {
-    const uint32_t mask = 0x07E0F81Fu;
-    for (uint32_t ly = 0u; ly < ICON2X_H; ++ly) {
-        uint32_t y0 = ly >> 1;
-        uint32_t y1 = (ly & 1u) ? (y0 + 1u < FXA_ICON_H ? y0 + 1u : y0) : (y0 ? y0 - 1u : 0u);
+    const uint32_t den = 2u * size;
+    int32_t at = (int32_t)FXA_ICON_W - (int32_t)size;
+    uint32_t pos = 0u;
+    for (uint32_t i = 0u; i < size; ++i, at += (int32_t)(2u * FXA_ICON_W)) {
+        while (at >= (int32_t)den) {
+            at -= (int32_t)den;
+            ++pos;
+        }
+        index[i] = (uint8_t)pos;
+        weight[i] = (at <= 0 || pos + 1u >= FXA_ICON_W) ? 0u : (uint8_t)((uint32_t)at * 32u / den);
+    }
+}
+
+static inline uint32_t lerp_wide(uint32_t a, uint32_t b, uint32_t w)
+{
+    return ((a * (32u - w) + b * w + 0x02008010u) >> 5) & 0x07E0F81Fu;
+}
+
+/* Square bilinear icon in fixed point; only edge pixels evaluate the corner curve. */
+static void icon_blit_fast(uint32_t fb, int32_t dst_x, int32_t dst_y, uint32_t size,
+                           const uint16_t *rgb, const uint8_t *a8, uint32_t round_corners)
+{
+    uint8_t index[ICON_FAST_MAX], weight[ICON_FAST_MAX];
+    uint32_t row_rgb[FXA_ICON_W + 1u];
+    uint16_t row_a[FXA_ICON_W + 1u];
+    const float step = 2.0f / (float)size;
+    icon_axis(index, weight, size);
+    for (uint32_t ly = 0u; ly < size; ++ly) {
+        const uint32_t y0 = index[ly], wy = weight[ly];
+        const uint32_t y1 = (y0 + 1u < FXA_ICON_H) ? y0 + 1u : y0;
         const uint16_t *c0 = rgb + y0 * FXA_ICON_W, *c1 = rgb + y1 * FXA_ICON_W;
         const uint8_t *a0 = a8 + y0 * FXA_ICON_W, *a1 = a8 + y1 * FXA_ICON_W;
+        for (uint32_t i = 0u; i < FXA_ICON_W; ++i) {
+            uint32_t top = (c0[i] | ((uint32_t)c0[i] << 16)) & 0x07E0F81Fu;
+            uint32_t bottom = (c1[i] | ((uint32_t)c1[i] << 16)) & 0x07E0F81Fu;
+            row_rgb[i] = lerp_wide(top, bottom, wy);
+            row_a[i] = (uint16_t)(a0[i] * (32u - wy) + a1[i] * wy);
+        }
+        row_rgb[FXA_ICON_W] = row_rgb[FXA_ICON_W - 1u];
+        row_a[FXA_ICON_W] = row_a[FXA_ICON_W - 1u];
         uint16_t *dst = (uint16_t *)(uintptr_t)fb + (dst_y + (int32_t)ly) * DISPLAY_W + dst_x;
-        float ny = ((float)ly + 0.5f) * (2.0f / (float)ICON2X_H) - 1.0f;
+        float ny = ((float)ly + 0.5f) * step - 1.0f;
         float ny2 = ny * ny, ny4 = ny2 * ny2;
         uint32_t first = 0u, solid = 0u;
         if (round_corners != 0u) {
-            while (first < FXA_ICON_W && icon2x_corner_q8(first, ny4) == 0u) ++first;
+            while (first < size / 2u && icon_corner_q8(first, step, ny4) == 0u) ++first;
             solid = first;
-            while (solid < FXA_ICON_W && icon2x_corner_q8(solid, ny4) < 256u) ++solid;
+            while (solid < size / 2u && icon_corner_q8(solid, step, ny4) < 256u) ++solid;
         }
-        for (uint32_t lx = first; lx < ICON2X_W - first; ++lx) {
-            uint32_t x0 = lx >> 1;
-            uint32_t x1 = (lx & 1u) ? (x0 + 1u < FXA_ICON_W ? x0 + 1u : x0) : (x0 ? x0 - 1u : 0u);
-            uint32_t a = ((uint32_t)a0[x0] * 9u + ((uint32_t)a0[x1] + a1[x0]) * 3u + a1[x1] + 8u) >> 4;
-            uint32_t mirrored = lx < FXA_ICON_W ? lx : ICON2X_W - 1u - lx;
+        for (uint32_t lx = first; lx < size - first; ++lx) {
+            const uint32_t x0 = index[lx], wx = weight[lx];
+            uint32_t a = (row_a[x0] * (32u - wx) + row_a[x0 + 1u] * wx + 512u) >> 10;
+            uint32_t mirrored = (lx < size / 2u) ? lx : size - 1u - lx;
             if (mirrored < solid)
-                a = (a * icon2x_corner_q8(mirrored, ny4)) >> 8;
+                a = (a * icon_corner_q8(mirrored, step, ny4)) >> 8;
             if (a == 0u) continue;
-            uint32_t p00 = (c0[x0] | ((uint32_t)c0[x0] << 16)) & mask;
-            uint32_t p10 = (c0[x1] | ((uint32_t)c0[x1] << 16)) & mask;
-            uint32_t p01 = (c1[x0] | ((uint32_t)c1[x0] << 16)) & mask;
-            uint32_t p11 = (c1[x1] | ((uint32_t)c1[x1] << 16)) & mask;
-            uint32_t sum = p00 * 9u + (p10 + p01) * 3u + p11 + 0x01004008u;
-            sum = (sum >> 4) & mask;
-            uint16_t color = safe_565((uint16_t)(sum | (sum >> 16)));
+            uint32_t wide = lerp_wide(row_rgb[x0], row_rgb[x0 + 1u], wx);
+            uint16_t color = safe_565((uint16_t)(wide | (wide >> 16)));
             dst[lx] = (a >= 255u) ? color : blend_565(dst[lx], color, (uint8_t)a);
         }
     }
@@ -350,10 +376,10 @@ void vfp_blit_icon_scaled(uint32_t fb, int32_t dst_x, int32_t dst_y,
     if (fb == 0u || dst_w <= 0 || dst_h <= 0 || global_alpha == 0u || !src_rgb565 || !src_a8)
         return;
 
-    if (dst_w == (int32_t)ICON2X_W && dst_h == (int32_t)ICON2X_H && global_alpha == 255u &&
+    if (dst_w == dst_h && dst_w <= (int32_t)ICON_FAST_MAX && global_alpha == 255u &&
         brightness_q8 == 256u && dst_x >= 0 && dst_y >= 0 &&
         dst_x + dst_w <= DISPLAY_W && dst_y + dst_h <= DISPLAY_H) {
-        icon_blit_2x(fb, dst_x, dst_y, src_rgb565, src_a8, corner_r > 1 ? 1u : 0u);
+        icon_blit_fast(fb, dst_x, dst_y, (uint32_t)dst_w, src_rgb565, src_a8, corner_r > 1 ? 1u : 0u);
         return;
     }
 

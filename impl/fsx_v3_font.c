@@ -788,6 +788,24 @@ uint16_t blend_565(uint16_t dst, uint16_t src, uint8_t alpha)
     return (uint16_t)((r << 11) | (g << 5) | b);
 }
 
+static uint32_t clamp_scale(uint32_t scale)
+{
+    if (scale == FSX_FONT_SCALE_5_3) return scale;
+    return (scale == 0u) ? 1u : (scale > 8u) ? 8u : scale;
+}
+
+static int32_t scale_length(int32_t value, uint32_t scale)
+{
+    if (scale != FSX_FONT_SCALE_5_3) return value * (int32_t)scale;
+    return (value * 5 + ((value < 0) ? -1 : 1)) / 3;
+}
+
+/* Built-in ASCII and missing-glyph boxes only support whole scales. */
+static uint32_t whole_scale(uint32_t scale)
+{
+    return (scale == FSX_FONT_SCALE_5_3) ? 2u : scale;
+}
+
 static void draw_box(uint32_t fb, int32_t x, int32_t y, uint32_t cp,
                      uint16_t color, uint32_t scale)
 {
@@ -850,19 +868,25 @@ static void unpack_glyph_row(uint8_t *out, const uint8_t *bits, uint32_t row_byt
 /* Enlarged glyphs: bilinear coverage with a steeper edge, so 2x text has no pixel steps. */
 static void draw_glyph_enlarged(uint16_t *dst, int32_t gx, int32_t gy, const uint8_t *bits,
                                 uint32_t row_bytes, int32_t w, int32_t h,
-                                uint16_t color, int32_t scale)
+                                uint16_t color, uint32_t scale)
 {
-    /* Positions step by 2 in units of 1/(2*scale) source pixel, so no per-pixel division. */
-    const int32_t unit = 2 * scale;
-    const int32_t pad = scale / 2;
+    /* Output pixels step by 2*den in units of 1/(2*num) source pixel: no per-pixel division. */
+    const int32_t num = (scale == FSX_FONT_SCALE_5_3) ? 5 : (int32_t)scale;
+    const int32_t den = (scale == FSX_FONT_SCALE_5_3) ? 3 : 1;
+    const int32_t unit = 2 * num;
+    const int32_t step = 2 * den;
+    const int32_t pad = num / (2 * den);
+    const int32_t start = den + num - step * pad;
+    const int32_t out_w = (w * num + den - 1) / den + pad;
+    const int32_t out_h = (h * num + den - 1) / den + pad;
     const uint32_t gain = (34u << 16) / (uint32_t)(unit * unit);
     uint8_t rows[2][ENLARGE_CELLS];
     uint32_t upper = 0u;
     int32_t row = -1;
-    int32_t wy = 1 + scale - 2 * pad;
+    int32_t wy = start;
     unpack_glyph_row(rows[0], bits, row_bytes, (uint32_t)w, h, -1);
     unpack_glyph_row(rows[1], bits, row_bytes, (uint32_t)w, h, 0);
-    for (int32_t oy = -pad; oy < h * scale + pad; ++oy, wy += 2) {
+    for (int32_t oy = -pad; oy < out_h; ++oy, wy += step) {
         if (wy >= unit) {
             wy -= unit;
             ++row;
@@ -875,17 +899,18 @@ static void draw_glyph_enlarged(uint16_t *dst, int32_t gx, int32_t gy, const uin
         const uint8_t *top = rows[upper], *bottom = rows[upper ^ 1u];
         uint32_t right = 0u; /* cell 0 is always empty */
         int32_t ox = -pad;
-        int32_t wx = 1 + scale - 2 * pad;
+        int32_t wx = start;
         for (int32_t cell = 0; cell <= w; ++cell, wx -= unit) {
             uint32_t left = right;
             right = top[cell + 1] * (uint32_t)(unit - wy) + bottom[cell + 1] * (uint32_t)wy;
             if ((left | right) == 0u) {
-                uint32_t steps = (uint32_t)(unit - wx + 1) >> 1;
+                uint32_t steps = 0u;
+                for (int32_t at = wx; at < unit; at += step) ++steps;
                 ox += (int32_t)steps;
-                wx += 2 * (int32_t)steps;
+                wx += step * (int32_t)steps;
                 continue;
             }
-            for (; wx < unit && ox < w * scale + pad; wx += 2, ++ox) {
+            for (; wx < unit && ox < out_w; wx += step, ++ox) {
                 int32_t px = gx + ox;
                 if (px < 0 || px >= FTX_DISPLAY_W) continue;
                 uint32_t sum = left * (uint32_t)(unit - wx) + right * (uint32_t)wx;
@@ -907,8 +932,7 @@ static uint32_t font_draw_glyph_status(uint32_t fb, int32_t x, int32_t y, uint32
     if (advance) *advance = 0u;
     if (fb == 0u)
         return FTX_GLYPH_UNAVAILABLE;
-    if (scale == 0u) scale = 1u;
-    if (scale > 8u) scale = 8u;
+    scale = clamp_scale(scale);
     if (fsx_v3_font_lock() != 0)
         return FTX_GLYPH_UNAVAILABLE;
     uint32_t found = find_glyph_locked(cp, size_id, &glyph, &bits);
@@ -916,18 +940,18 @@ static uint32_t font_draw_glyph_status(uint32_t fb, int32_t x, int32_t y, uint32
         fsx_v3_font_unlock();
         return found;
     }
-    if (advance) *advance = (uint32_t)glyph.advance * scale;
+    if (advance) *advance = (uint32_t)scale_length(glyph.advance, scale);
     if (glyph.width == 0u || glyph.height == 0u) {
         fsx_v3_font_unlock();
         return FTX_GLYPH_READY;
     }
     dst = (uint16_t *)(uintptr_t)fb;
     uint32_t row_bytes = ((uint32_t)glyph.width + 1u) >> 1;
-    int32_t gx = x + (int32_t)glyph.xoff * (int32_t)scale;
-    int32_t gy = y + (int32_t)glyph.yoff * (int32_t)scale;
+    int32_t gx = x + scale_length(glyph.xoff, scale);
+    int32_t gy = y + scale_length(glyph.yoff, scale);
     if (scale > 1u) {
         draw_glyph_enlarged(dst, gx, gy, bits, row_bytes, glyph.width, glyph.height,
-                            color, (int32_t)scale);
+                            color, scale);
         fsx_v3_font_unlock();
         return FTX_GLYPH_READY;
     }
@@ -1003,8 +1027,7 @@ static void font_draw_text(uint32_t fb, int32_t x, int32_t y, const char *text,
 {
     const uint8_t *p = (const uint8_t *)text;
     if (fb == 0u || !text) return;
-    if (scale == 0u) scale = 1u;
-    if (scale > 8u) scale = 8u;
+    scale = clamp_scale(scale);
     while (*p != 0u && x < FTX_DISPLAY_W) {
         uint32_t cp = decode_utf8(&p);
         uint32_t advance = 0u;
@@ -1013,12 +1036,12 @@ static void font_draw_text(uint32_t fb, int32_t x, int32_t y, const char *text,
         if (status == FTX_GLYPH_READY) {
             x += (int32_t)advance;
         } else if (cp < 0x80u && g_font.draw_ascii) {
-            g_font.draw_ascii(fb, x, y, (uint8_t)cp, color, scale);
-            x += (int32_t)(8u * scale);
+            g_font.draw_ascii(fb, x, y, (uint8_t)cp, color, whole_scale(scale));
+            x += (int32_t)(8u * whole_scale(scale));
         } else {
             if (status == FTX_GLYPH_MISSING)
-                draw_box(fb, x, y, cp, color, scale);
-            x += (int32_t)fallback_advance(cp, scale);
+                draw_box(fb, x, y, cp, color, whole_scale(scale));
+            x += (int32_t)fallback_advance(cp, whole_scale(scale));
         }
     }
 }
@@ -1028,16 +1051,16 @@ static uint32_t font_measure_text(const char *text, uint32_t size_id, uint32_t s
     const uint8_t *p = (const uint8_t *)text;
     uint32_t width = 0u;
     if (!text) return 0u;
-    if (scale == 0u) scale = 1u;
+    scale = clamp_scale(scale);
     if (fsx_v3_font_lock() != 0)
         return 0u;
     while (*p != 0u) {
         uint32_t cp = decode_utf8(&p);
         ftx_glyph_t glyph;
         if (find_glyph_locked(cp, size_id, &glyph, 0) == FTX_GLYPH_READY)
-            width += (uint32_t)glyph.advance * scale;
+            width += (uint32_t)scale_length(glyph.advance, scale);
         else
-            width += fallback_advance(cp, scale);
+            width += fallback_advance(cp, whole_scale(scale));
     }
     fsx_v3_font_unlock();
     return width;

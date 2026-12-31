@@ -262,7 +262,7 @@ class AboutPageTests(unittest.TestCase):
         app_source = shell[app_start:app_end]
         self.assertIn("FSX_BUILD_DATE", draw_source)
         self.assertIn("about_sfl_hash[i]", draw_source)
-        self.assertIn('"FSX v3"', draw_source)
+        self.assertIn("ui_text(FSX_UI_ABOUT_LABEL)", draw_source)
         self.assertIn('"按 BACK 返回"', draw_source)
         self.assertIn('"Press BACK to return"', draw_source)
         self.assertNotIn("draw_pill_btn", draw_source)

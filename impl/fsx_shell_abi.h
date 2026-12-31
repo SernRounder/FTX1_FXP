@@ -18,7 +18,7 @@
 #define COLOR_BG_TOP      0x0842u
 #define COLOR_BG_BOT      0x10A4u
 #define COLOR_BAR         0x18E4u
-#define COLOR_CARD        0x1925u
+#define COLOR_CARD        0x1948u
 #define COLOR_CARD_HI     0x2988u
 #define COLOR_WHITE       0xFFFFu
 #define COLOR_MUTED       0x9CF3u
@@ -29,9 +29,13 @@
 #define COLOR_CYAN        0x07FFu
 #define COLOR_TEAL        0x055Au
 /* Dark button fills: white labels stay readable on the radio panel. */
+#define COLOR_ACCENT      0x4D1Fu /* selection, active page dot */
+#define COLOR_SURFACE     0x21ABu /* selected card, page panels */
+#define COLOR_SOFT_TEXT   0xC67Bu
 #define COLOR_BTN_GREEN   0x0200u
-#define COLOR_BTN_BLUE    0x000Fu
-#define COLOR_BTN_RED     0x6000u
+#define COLOR_BTN_PRIMARY 0x1A77u
+#define COLOR_BTN_NEUTRAL 0x320Bu
+#define COLOR_BTN_RED     0x78E5u
 /* Shell text size: the 14 px font drawn at twice its size (28 px). */
 #define SH_TEXT_UI        3u
 

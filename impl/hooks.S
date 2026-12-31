@@ -857,3 +857,58 @@ __aeabi_idivmod:
     pop {r4, r5, pc}
 .size __aeabi_idiv, .-__aeabi_idiv
 .size __aeabi_idivmod, .-__aeabi_idivmod
+
+#ifdef FSX_BOOT_CAPTION
+/*
+ * English boot screen: replaces the single `bl 0x60462818` at 0x60442F48 (stock logo,
+ * r0=framebuffer, r1=y, r2=x, r3=sprite). Draw the logo first, then a white 1-bit caption.
+ * Runs once per boot, outside the stock wait loop, and uses no platform state.
+ */
+.include "boot_caption.inc"
+.section .text.fsx_boot_caption_hook,"ax",%progbits
+.align 2
+.arm
+.global fsx_boot_caption_hook
+.type fsx_boot_caption_hook,%function
+fsx_boot_caption_hook:
+    push {r0-r2, r4-r8, r12, lr}
+    ldr r12, =0x60462818
+    blx r12
+    ldm sp, {r0-r2}
+    ldr r3, =(480 - CAPTION_DY - CAPTION_H)
+    cmp r1, r3
+    ldrls r3, =(800 - CAPTION_DX - CAPTION_W)
+    cmpls r2, r3
+    bhi 4f
+    add r1, r1, #CAPTION_DY
+    ldr r3, =CAPTION_DX
+    add r2, r2, r3
+    mov r3, #800
+    mla r2, r1, r3, r2
+    add r0, r0, r2, lsl #1
+    adr r4, 5f
+    mov r5, #CAPTION_H
+    mvn r8, #0
+1:  mov r6, r0
+    mov r7, #CAPTION_ROW_BYTES
+2:  ldrb r1, [r4], #1
+    lsl r1, r1, #24
+    mov r2, r6
+3:  cmp r1, #0
+    strhmi r8, [r2]
+    add r2, r2, #2
+    lsls r1, r1, #1
+    bne 3b
+    add r6, r6, #16
+    subs r7, r7, #1
+    bne 2b
+    add r0, r0, #1600
+    subs r5, r5, #1
+    bne 1b
+4:  pop {r0-r2, r4-r8, r12, pc}
+    .align 2
+5:  CAPTION_BITS
+    .align 2
+.ltorg
+.size fsx_boot_caption_hook, .-fsx_boot_caption_hook
+#endif

@@ -13,6 +13,7 @@ This is the platform's own text. It is the smaller job, so it is a good place to
 | Desktop, notices, and errors | `impl/fsx_strings.h`, one set of strings per language |
 | About pages | `apps/about/about_zh.txt` and `about_en.txt`, packed by `gen_about.py` |
 | Font | `impl/gen_fxf.py` builds `FONT.FXF`; see the [font format](FONT-FORMAT_en.md) |
+| Version line on the boot screen | `impl/startup_caption.py`; the version comes from the About page |
 | Build language | `--lang` in `impl/build_r9.py` |
 
 The platform and the app package format currently know only Chinese and English. A third language needs new language numbers and app metadata, so discuss it in an issue first to keep existing apps working.

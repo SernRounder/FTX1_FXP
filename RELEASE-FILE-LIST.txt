@@ -209,6 +209,7 @@ impl/rx_main_sim.py
 impl/signature_policy_scan.py
 impl/splash.c
 impl/splash_alt.c
+impl/startup_caption.py
 impl/sysinfo_fxa.c
 impl/test_3d_apps.py
 impl/test_audiocap.py

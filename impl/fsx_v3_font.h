@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include "fsx_api.h"
 
+/* Text scale: 1..8, or this value for 5/3 (the 14 px font drawn at about 23 px). */
+#define FSX_FONT_SCALE_5_3 0x53u
 #define FSX_FONT_WORKSPACE_BYTES 0x00010000u
 #define FSX_FONT_INDEX_BYTES     0x0000A000u
 #define FSX_FONT_GLYPH_CACHE_ENTRIES 160u

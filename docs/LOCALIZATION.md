@@ -13,6 +13,7 @@
 | 桌面、提示和错误信息 | `impl/fsx_strings.h`，每种语言一组字符串 |
 | 关于页 | `apps/about/about_zh.txt`、`about_en.txt`，由 `gen_about.py` 打包 |
 | 字库 | `impl/gen_fxf.py` 生成 `FONT.FXF`，格式见[字库格式](FONT-FORMAT.md) |
+| 开屏版本说明 | `impl/startup_caption.py`，版本号自动取自关于页 |
 | 构建语言 | `impl/build_r9.py` 的 `--lang` |
 
 目前平台和 App 包格式只区分中文和英文。增加第三种语言需要扩展语言编号和 App 元数据，请先开 issue 讨论，避免与现有 App 不兼容。

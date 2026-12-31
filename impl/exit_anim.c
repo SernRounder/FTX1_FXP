@@ -6,7 +6,7 @@
 #define PI_F     3.14159265f
 #define TWO_PI_F 6.28318530f
 
-#define SH_TEXT_UI 3u /* shell size: 14 px font at 2x, see fsx_shell_abi.h */
+#define SH_TEXT_UI 3u /* shell text size, see fsx_shell_abi.h */
 
 static float s_sinf(float x)
 {
@@ -81,8 +81,8 @@ static void render_exit_frame_int(const fsx_api_t *api, uint32_t fb, uint32_t fr
 {
     api->fill_rect(fb, 0u, 0u, W, H, 0x0843u);
     api->fill_rrect_aa(fb, 344, 114, 112, 112, 22, 0x1948u, 255u);
-    api->draw_text_aa(fb, 344, 236, "返回电台", 0xFFFFu, SH_TEXT_UI);
-    api->draw_text_aa(fb, 226, 276, "RESTORING RADIO STATE", 0x07FFu, SH_TEXT_UI);
+    api->draw_text_aa(fb, 353, 236, "返回电台", 0xFFFFu, SH_TEXT_UI);
+    api->draw_text_aa(fb, 255, 276, "RESTORING RADIO STATE", 0x07FFu, SH_TEXT_UI);
     for (uint32_t d = 0u; d < 5u; ++d) {
         uint32_t x = 440u - ((frame * 6u + d * 18u) % 88u);
         api->fill_rect(fb, x, 354u, 8u, 8u, 0x7FFFu);

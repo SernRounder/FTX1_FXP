@@ -40,6 +40,7 @@ sys.path.insert(0, str(WORK / "tools"))
 sys.path.insert(0, str(REPO / "tools"))
 
 from elf32 import Elf32  # noqa: E402
+import startup_caption  # noqa: E402
 import fsx_v3_pack  # noqa: E402
 import gen_dmr_samples  # noqa: E402
 import make_ftx1font  # noqa: E402
@@ -116,6 +117,8 @@ FAT_REMOVE_DIR_SITE = 0x6046BF0C
 UART_RX_E9_SITE = 0x604C98F4
 UART_RX_E9_STOCK = bytes.fromhex("0500a0e1")
 FIXED_PATCH_SITE_COUNT = 23
+BOOT_LOGO_SITE = 0x60442F48
+BOOT_LOGO_STOCK = bytes.fromhex("32 7e 00 eb")
 FAT_REMOVE_DIR_STOCK = bytes.fromhex("100010e3")
 
 os.environ["TMPDIR"] = str(TMP_BUILD)
@@ -229,7 +232,7 @@ def resolve_build_date() -> str:
     raw = os.environ.get("SOURCE_DATE_EPOCH")
     if raw is not None and raw.strip():
         return datetime.fromtimestamp(int(raw.strip()), tz=timezone.utc).strftime("%Y-%m-%d")
-    return "2026-12-30"
+    return "2026-12-31"
 
 
 def run(*args: object, env: dict[str, str] | None = None) -> None:
@@ -600,8 +603,15 @@ def compile_fsx_r9(v3_module_crc: int, font_service_offset: int,
     tx_o = TMP / "fsx_tx.o"
     elf_path = TMP / "fsx-r9.elf"
 
+    caption_flags: list[object] = []
+    if BUILD_LANG == "en":
+        font_payload, font_info = unpack_sfl(ZH_BASELINE_SFL.read_bytes())
+        assert font_info["crc_matches"]
+        (TMP / "boot_caption.inc").write_text(startup_caption.english_include(
+            font_payload, startup_caption.firmware_version(HERE / "fsx_shell.c")), encoding="ascii")
+        caption_flags = ["-DFSX_BOOT_CAPTION", "-I", TMP]
     run("clang", "--target=armv7a-none-eabi", "-mcpu=cortex-a9", "-marm",
-        "-mfloat-abi=soft", "-c", HERE / "hooks.S", "-o", hooks)
+        "-mfloat-abi=soft", *caption_flags, "-c", HERE / "hooks.S", "-o", hooks)
     run("clang", "--target=armv7a-none-eabi", "-mcpu=cortex-a9", "-marm",
         "-mfloat-abi=soft", "-c", HERE / "vfp.S", "-o", vfp)
     lang_value = 1 if BUILD_LANG == "zh" else 2
@@ -626,6 +636,7 @@ def compile_fsx_r9(v3_module_crc: int, font_service_offset: int,
     verify_soft_float_elf(fsx_o)
     run("ld.lld", "-T", HERE / "linker.ld", "--gc-sections", "--icf=all",
         "-u", "verify_v3_module_file",
+        *(("-u", "fsx_boot_caption_hook") if BUILD_LANG == "en" else ()),
         "--no-undefined", f"-Map={TMP / 'fsx-r9.map'}",
         hooks, vfp, fsx_o, tx_o, "-o", elf_path)
     elf = Elf32(elf_path)
@@ -1100,6 +1111,15 @@ def main() -> None:
     label_tramp = bytes.fromhex("dff800f0") + struct.pack("<I", symbols["fsx_app_label_hook"])
     put(LABEL_HOOK_SITE, label_tramp, "Thumb label hook", expected[LABEL_HOOK_SITE])
     put(THUMB_GATE_SITE, THUMB_GATE_PATCH, "BUTTON SETUP gate", expected[THUMB_GATE_SITE])
+    version = startup_caption.firmware_version(HERE / "fsx_shell.c")
+    caption = b""
+    caption_addr = IMAGE_BASE + startup_caption.CAPTION_OFFSET
+    if BUILD_LANG == "zh":
+        caption = startup_caption.build_caption(baseline_payload, version)
+        put(caption_addr, caption, "Boot-screen version caption (data only)")
+    else:
+        put(BOOT_LOGO_SITE, branch_a32(BOOT_LOGO_SITE, symbols["fsx_boot_caption_hook"], link=True),
+            "A32 boot logo caption hook", BOOT_LOGO_STOCK)
 
     diff_ranges = []
     i = 0
@@ -1119,6 +1139,8 @@ def main() -> None:
 
     allowed = [(TAIL[0], TAIL[1])]
     allowed.extend((site, site + len(data)) for site, data in expected.items())
+    allowed.append((caption_addr, caption_addr + len(caption)) if BUILD_LANG == "zh"
+                   else (BOOT_LOGO_SITE, BOOT_LOGO_SITE + 4))
     for dr in diff_ranges:
         s, e = int(dr["start"], 16), int(dr["end_exclusive"], 16)
         assert any(as_ <= s and e <= ae for as_, ae in allowed), f"Unexpected diff vs {BUILD_LANG}: {dr}"
@@ -1133,7 +1155,7 @@ def main() -> None:
     out_sfl.write_bytes(result_sfl)
     sfl_hash = sha256(result_sfl)
     build_date = resolve_build_date()
-    variant = f"FSX-v3.1.10-{BUILD_LANG.upper()}"
+    variant = f"FSX-{version}-{BUILD_LANG.upper()}"
     build_id_path = SD_UI / "BUILD.ID"
     build_id = f"{sfl_hash}\n{variant} {build_date}\n".encode("ascii")
     build_id_path.write_bytes(build_id)

@@ -2,6 +2,7 @@
 """Verify V3.1 platform version while retaining the v3.0 ABI floor."""
 from __future__ import annotations
 
+import gc
 import json
 import re
 import os
@@ -15,7 +16,7 @@ OUT = Path(os.environ.get("FSX_TEST_OUT", str(ROOT / "out"))).resolve()
 sys.path.insert(0, str(ROOT / "impl"))
 sys.path.insert(0, str(ROOT / "apps"))
 
-from test_fsx_r9 import R9Machine  # noqa: E402
+from test_fsx_r9 import R9Machine, unpack_sfl  # noqa: E402
 from test_v3_runtime import HEADER_ADDR, V3RuntimeTests  # noqa: E402
 
 
@@ -36,24 +37,39 @@ def main() -> None:
         assert not re.search(r"v3\.\d", txt), f"{lang_file} must not hard-code a platform version"
 
     manifest = json.loads((OUT / "FSX-R9-manifest.json").read_text(encoding="utf-8"))
-    assert manifest["variant"] == "FSX-v3.1.10-ZH", f"Unexpected variant: {manifest['variant']}"
+    assert manifest["variant"] == "FSX-v3.1.10a-ZH", f"Unexpected variant: {manifest['variant']}"
     assert "v2.0" not in manifest["variant"] and "R13c" not in manifest["variant"]
     build_id = (OUT / "SD" / "FTX-1" / "APP" / "UI" / "BUILD.ID").read_text(encoding="ascii")
     assert build_id.splitlines()[0] == manifest["output"]["sfl_sha256"]
-    assert "FSX-v3.1.10-ZH" in build_id and "v2.0" not in build_id
+    assert "FSX-v3.1.10a-ZH" in build_id and "v2.0" not in build_id
 
     en_manifest_path = OUT / "en" / "FSX-R9-manifest.json"
     assert en_manifest_path.is_file(), f"Missing EN manifest: {en_manifest_path}"
     en_manifest = json.loads(en_manifest_path.read_text(encoding="utf-8"))
-    assert en_manifest["variant"] == "FSX-v3.1.10-EN", f"Unexpected EN variant: {en_manifest['variant']}"
+    assert en_manifest["variant"] == "FSX-v3.1.10a-EN", f"Unexpected EN variant: {en_manifest['variant']}"
     en_build_id = (OUT / "en" / "SD" / "FTX-1" / "APP" / "UI" / "BUILD.ID").read_text(encoding="ascii")
     assert en_build_id.splitlines()[0] == en_manifest["output"]["sfl_sha256"]
-    assert "FSX-v3.1.10-EN" in en_build_id and "v2.0" not in en_build_id
+    assert "FSX-v3.1.10a-EN" in en_build_id and "v2.0" not in en_build_id
+
+    # The Chinese boot screen draws its version from a bitmap, so compare pixels, not text.
+    import startup_caption
+    version = startup_caption.firmware_version(ROOT / "impl" / "fsx_shell.c")
+    assert manifest["variant"] == f"FSX-{version}-ZH", "About and BUILD.ID versions differ"
+    payload, info = unpack_sfl((OUT / "FTX-1_DISPLAY_V0110.SFL").read_bytes())
+    assert info["crc_matches"]
+    shown = startup_caption.decode_caption(payload)
+    assert shown == startup_caption.render_runs(payload, version), "Boot screen shows another version"
+    assert shown != startup_caption.render_runs(payload, "v2.0-dev"), "Caption comparison is not selective"
+    en_payload, en_info = unpack_sfl((OUT / "en" / "FTX-1_DISPLAY_V0110.SFL").read_bytes())
+    assert en_info["crc_matches"]
+    english = startup_caption.english_bitmap(payload, version)[2]
+    assert en_payload.count(english) == 1 and english not in payload, "English boot caption is missing"
+    assert startup_caption.english_bitmap(payload, "v2.0-dev")[2] not in en_payload
 
     # Check compiled About screen & ELF/module strings
     elf_bytes = (OUT / "fsx-r9.elf").read_bytes()
     mod_bytes = (OUT / "SD" / "FTX-1" / "APP" / "UI" / "FSX.ftx1sys").read_bytes()
-    assert b"FSX v3.1.10" in mod_bytes
+    assert b"FSX v3.1.10a" in mod_bytes
     for stale in (b"FSX v2.0", b"v2.0\x00", b"FSX R13c", b"R13c\x00"):
         assert stale not in elf_bytes and stale not in mod_bytes, f"Stale version bytes {stale!r} present"
 
@@ -106,8 +122,11 @@ def main() -> None:
         mu_v.mem_write(HEADER_ADDR, bytes(hdr))
         rc_v = t._run_module(mu_v)
         assert rc_v == expected_rc, f"min_platform_version={min_ver:#x} returned {rc_v:#x}, expected {expected_rc:#x}"
+        # Each emulator reserves about 1 GiB of address space, and its hooks form cycles.
+        del mu_v
+        gc.collect()
 
-    print("PASS verify_06_version_v20: FSX v3.1.10 / 0x0003010A verified; v3.0 through v3.1.9 minimums remain accepted")
+    print("PASS verify_06_version_v20: FSX v3.1.10a / 0x0003010A verified; v3.0 through v3.1.9 minimums remain accepted")
 
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
 
 FSX adds a desktop with installable apps to the Yaesu FTX-1, along with customizable keys, an SWR sweep, several bug fixes, and an optional Simplified Chinese interface. Apps live on the SD card and can also be installed over USB from a web browser. Developers can write their own apps in C with the included SDK.
 
-**Current version: v3.1.10** (released 2026-12-31, tested on a real radio) · [Download](https://github.com/SernRounder/FTX1_FXP/releases/latest) · [Release notes](RELEASE-NOTES_en.md) · [Web platform](https://s.dunklive.cn/) · [App market repository](https://github.com/iCassius/FTX1_FXP-apps)
+**Current version: v3.1.10a** (released 2026-12-31, tested on a real radio) · [Download](https://github.com/SernRounder/FTX1_FXP/releases/latest) · [Release notes](RELEASE-NOTES_en.md) · [Web platform](https://s.dunklive.cn/) · [App market repository](https://github.com/iCassius/FTX1_FXP-apps)
 
 ![FSX desktop](docs/images/desktop-en.png)
 
@@ -75,9 +75,9 @@ These screenshots come from an emulator running the release firmware and apps, a
    | Coming from | Flash |
    |---|---|
    | Official firmware, or v3.1.6 and earlier | MAIN and DISPLAY |
-   | v3.1.9 | DISPLAY only |
+   | v3.1.9 or v3.1.10 | DISPLAY only |
 
-5. Restart the radio with the SD card inserted. Press `APP` on the bottom bar (or hold `FUNC`) to open the platform, then check that the About page shows v3.1.10.
+5. Restart the radio with the SD card inserted. Press `APP` on the bottom bar (or hold `FUNC`) to open the platform, then check that the About page shows v3.1.10a.
 
 MAIN and DISPLAY must come from the same language package. Do not mix them.
 

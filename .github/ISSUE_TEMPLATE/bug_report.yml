@@ -12,7 +12,7 @@ body:
     attributes:
       label: 固件版本 / Firmware version
       description: 见“关于”页 / Shown on the About page
-      placeholder: v3.1.10
+      placeholder: v3.1.10a
     validations:
       required: true
   - type: dropdown

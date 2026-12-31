@@ -4,7 +4,7 @@
 
 FSX 在 Yaesu FTX-1 上增加了一个可以安装 App 的桌面，并提供简体中文界面、按键自定义、驻波扫描和多项缺陷修复。App 放在 SD 卡上，也可以用浏览器通过 USB 直接安装。开发者可以用 C 语言和随附的 SDK 编写自己的 App。
 
-**当前版本：v3.1.10**（2026-12-31 发布，已通过实机验证）· [下载](https://github.com/SernRounder/FTX1_FXP/releases/latest) · [发布说明](RELEASE-NOTES.md) · [网页平台](https://s.dunklive.cn/) · [App 市场仓库](https://github.com/iCassius/FTX1_FXP-apps)
+**当前版本：v3.1.10a**（2026-12-31 发布，已通过实机验证）· [下载](https://github.com/SernRounder/FTX1_FXP/releases/latest) · [发布说明](RELEASE-NOTES.md) · [网页平台](https://s.dunklive.cn/) · [App 市场仓库](https://github.com/iCassius/FTX1_FXP-apps)
 
 ![FSX 桌面](docs/images/desktop-zh.png)
 
@@ -75,9 +75,9 @@ FSX 在 Yaesu FTX-1 上增加了一个可以安装 App 的桌面，并提供简�
    | 原来的版本 | 需要刷写 |
    |---|---|
    | 官方固件，或 v3.1.6 及更早版本 | MAIN 和 DISPLAY |
-   | v3.1.9 | 只刷 DISPLAY |
+   | v3.1.9 或 v3.1.10 | 只刷 DISPLAY |
 
-5. 重新开机，SD 卡保持插入。按底栏的 `APP` 键（或长按 `FUNC`）进入平台，在“关于”页确认版本为 v3.1.10。
+5. 重新开机，SD 卡保持插入。按底栏的 `APP` 键（或长按 `FUNC`）进入平台，在“关于”页确认版本为 v3.1.10a。
 
 MAIN 和 DISPLAY 必须来自同一个语言包，不要混用。
 

@@ -1,6 +1,28 @@
 [简体中文](RELEASE-NOTES.md) | **English**
 
-# Release Notes: FSX v3.1.10 (2026-12-31, tested on a real radio)
+# Release Notes: FSX v3.1.10a (2026-12-31, tested on a real radio)
+
+This version adjusts the size and style of the interface and corrects the old version number on the boot screen.
+
+## Main changes since v3.1.10
+
+- **Boot screen version**: the Chinese version now shows the current version instead of "v2.0-dev", and the English version gains an English line. Both follow the version on the About page from now on.
+- **Moderate sizes**: icons go from 128 px to 104 px, and text from 28 px to about 23 px.
+- **New style**: flat rounded buttons, a card behind the selected app, page dots, and a USB status light. Apps without an icon show a colored tile with the first character of their name.
+- **Faster redraws**: a full redraw takes about 45% less computation than v3.1.10 in emulation.
+
+## Upgrading
+
+From v3.1.9 or v3.1.10, flash DISPLAY only. From v3.1.6 or earlier, flash both MAIN and DISPLAY. Update the `FTX-1` folder on the SD card in either case. The platform version field stays `0x0003010A` and the app ABI `0x0301` is unchanged, so existing apps keep working.
+
+| File | SHA-256 |
+|---|---|
+| Chinese MAIN | `66ad159da22ad3309f177732b99393bfd2e36ecf61e6adc4a8946e4fce05da97` |
+| Chinese DISPLAY | `5bb80f365a36047174c2c8b31427b9dc8aa320d5dc4f318e3009cd23b254b6c8` |
+| English MAIN | `a2c1a83221cd70adf350227329c0a3aacbf6912ba61a88379d599393fe27290e` |
+| English DISPLAY | `e14cced231ca1bcd74211aea361769e6bd5d877c29565d515fea2d34b64b2853` |
+
+# Earlier release: FSX v3.1.10 (2026-12-31, tested on a real radio)
 
 This version reworks the platform interface so that text and buttons are easy to read on the radio's screen. Display, speed, and web app installation were confirmed on a real radio.
 
