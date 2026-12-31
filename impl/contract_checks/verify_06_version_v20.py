@@ -26,6 +26,12 @@ def main() -> None:
     assert "0x0003010Au" in fmt and "0x00140000u" not in fmt and "0x000E0001u" not in fmt
     assert "0x0003010Au" in api and "0x00140000u" not in api and "0x000E0001u" not in api
 
+    # App developers build with the SDK copies; a stale one rejects the current platform.
+    for path, needle in (("sdk/include/fsx_v3_api.h", "0x0003010Au"),
+                         ("sdk/impl/fsx_v3_format.h", "0x0003010Au"),
+                         ("sdk/tools/fsx_v3_pack.py", "PLATFORM_VERSION = 0x0003010A")):
+        assert needle in (ROOT / path).read_text(encoding="utf-8"), f"{path} has a stale platform version"
+
     import fsx_v3_pack as pack
     assert pack.PLATFORM_VERSION == 0x0003010A, f"Unexpected pack.PLATFORM_VERSION: {pack.PLATFORM_VERSION:#x}"
 

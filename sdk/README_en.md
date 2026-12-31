@@ -11,6 +11,8 @@ This SDK is for applications running on the Yaesu FTX-1 DISPLAY side under FSX v
 - `tools/fsx_v3_pack.py`, `tools/elf32.py`: validate the ELF layout and write the v3 header, metadata, and CRCs.
 - `template/main.c`: minimal bilingual app.
 - `examples/DEMO3.c`: canvas, touch screenshot, language selection, and managed RTOS task example.
+- `examples/RADIOPAD.c`: complete example of keys, dials, tuning, receive audio, and clean exit; see the [app guide](../AGENT-APP-GUIDE_en.md).
+- `include/fsx_app_rt.h`: optional integer division and memory copy functions.
 - `examples/CUBE3D.c`: integer fixed-point wireframe cube animation.
 
 ## Build

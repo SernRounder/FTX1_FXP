@@ -134,7 +134,7 @@ MAIN 和 DISPLAY 必须来自同一个语言包，不要混用。
 
 ## 参与贡献
 
-- **写 App**：从 [SDK](sdk/README_zh.md) 和 [App 开发指南](docs/APP-DEVELOPMENT.md)开始，完成后提交到 [App 市场仓库](https://github.com/iCassius/FTX1_FXP-apps)。
+- **写 App**：先读 [App 开发指南（供 agent 与开发者）](AGENT-APP-GUIDE.md)，它说明按键、旋钮、调频、音频、PTT 和内存，也可以直接交给 AI agent 使用；完成后提交到 [App 市场仓库](https://github.com/iCassius/FTX1_FXP-apps)。
 - **需要新的平台能力**：App 用到的数据或控制平台还没有提供时，[提交功能建议](https://github.com/SernRounder/FTX1_FXP/issues/new/choose)，写明用途、需要的数据、速率和延迟。
 - **做其他语言的固件**：参考中文版的实现，见[多语言固件指南](docs/LOCALIZATION.md)。
 - **改平台**：先看[贡献指南](CONTRIBUTING.md)，再看[从源码构建](docs/BUILD.md)和[测试说明](docs/TESTING.md)。
@@ -155,7 +155,7 @@ TMPDIR="$PWD/tmp" python3 sdk/tools/build_app.py sdk/template/main.c \
 
 | 主题 | 文档 |
 |---|---|
-| App 开发 | [开发指南](docs/APP-DEVELOPMENT.md) · [API 手册](docs/API-V3.md) · [API 参考](docs/API-REFERENCE.md) · [发射接口](docs/TX-API.md) · [常见陷阱](docs/PITFALLS.md) |
+| App 开发 | [**agent 与开发者指南**](AGENT-APP-GUIDE.md) · [SDK](sdk/README_zh.md) · [详细规则](docs/APP-DEVELOPMENT.md) · [API 手册](docs/API-V3.md) · [API 参考](docs/API-REFERENCE.md) · [发射接口](docs/TX-API.md) · [常见陷阱](docs/PITFALLS.md) |
 | 平台开发 | [架构](docs/ARCHITECTURE.md) · [平台契约](docs/CONTRACT-V3.md) · [内存布局](docs/MEMORY-MAP.md) · [构建](docs/BUILD.md) · [多语言固件](docs/LOCALIZATION.md) · [测试](docs/TESTING.md) |
 | 固件来源 | [固件组合](COMPOSITION.md) · [数据来源](docs/DATA-SOURCES.md) · [第三方声明](THIRD_PARTY_NOTICES.md) |
 

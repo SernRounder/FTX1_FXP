@@ -11,6 +11,8 @@
 - `tools/fsx_v3_pack.py`、`tools/elf32.py`：检查 ELF 布局并写入 v3 应用头、元数据和 CRC。
 - `template/main.c`：最小双语应用。
 - `examples/DEMO3.c`：画布、触摸截图、语言选择和受管 RTOS 任务示例。
+- `examples/RADIOPAD.c`：按键、旋钮、调频、接收音频和安全退出的完整示例，说明见 [App 开发指南](../AGENT-APP-GUIDE.md)。
+- `include/fsx_app_rt.h`：可选，提供整数除法和内存复制函数。
 - `examples/CUBE3D.c`：纯整数定点线框立方体动画示例。
 
 ## 构建

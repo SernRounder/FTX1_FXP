@@ -134,7 +134,7 @@ Have an idea? Open a [feature request](https://github.com/SernRounder/FTX1_FXP/i
 
 ## Contributing
 
-- **Write an app**: start with the [SDK](sdk/README_en.md) and the [app development guide](docs/APP-DEVELOPMENT_en.md), then submit it to the [app market repository](https://github.com/iCassius/FTX1_FXP-apps).
+- **Write an app**: read the [app guide for agents and developers](AGENT-APP-GUIDE_en.md) first. It covers keys, dials, tuning, audio, PTT, and memory, and you can hand it straight to an AI agent. Then submit it to the [app market repository](https://github.com/iCassius/FTX1_FXP-apps).
 - **Need a new platform capability?** If your app needs data or control the platform does not offer, open a [feature request](https://github.com/SernRounder/FTX1_FXP/issues/new/choose) with the use case, the data, and the rate and latency you need.
 - **Build firmware in another language**: use the Chinese version as a reference; see the [localization guide](docs/LOCALIZATION_en.md).
 - **Work on the platform**: read the [contributing guide](CONTRIBUTING_en.md), then [building from source](docs/BUILD_en.md) and [testing](docs/TESTING_en.md).
@@ -155,7 +155,7 @@ TMPDIR="$PWD/tmp" python3 sdk/tools/build_app.py sdk/template/main.c \
 
 | Topic | Documents |
 |---|---|
-| App development | [Guide](docs/APP-DEVELOPMENT_en.md) · [API manual](docs/API-V3_en.md) · [API reference](docs/API-REFERENCE_en.md) · [Transmit API](docs/TX-API_en.md) · [Pitfalls](docs/PITFALLS_en.md) |
+| App development | [**Guide for agents and developers**](AGENT-APP-GUIDE_en.md) · [SDK](sdk/README_en.md) · [Detailed rules](docs/APP-DEVELOPMENT_en.md) · [API manual](docs/API-V3_en.md) · [API reference](docs/API-REFERENCE_en.md) · [Transmit API](docs/TX-API_en.md) · [Pitfalls](docs/PITFALLS_en.md) |
 | Platform development | [Architecture](docs/ARCHITECTURE_en.md) · [Platform contract](docs/CONTRACT-V3_en.md) · [Memory map](docs/MEMORY-MAP_en.md) · [Building](docs/BUILD_en.md) · [Localization](docs/LOCALIZATION_en.md) · [Testing](docs/TESTING_en.md) |
 | Firmware sources | [Composition](COMPOSITION_en.md) · [Data sources](docs/DATA-SOURCES_en.md) · [Third-party notices](THIRD_PARTY_NOTICES_en.md) |
 

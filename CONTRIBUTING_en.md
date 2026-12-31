@@ -22,7 +22,7 @@ Include the firmware version (shown on the About page), the language, the steps,
 
 ## Submitting an app
 
-1. Follow the [app development guide](docs/APP-DEVELOPMENT_en.md) and request only the capabilities the app uses.
+1. Follow the [app development guide](AGENT-APP-GUIDE_en.md) and request only the capabilities the app uses.
 2. Provide names and summaries in Chinese and English, the source code, a license, and build instructions.
 3. State which platform version you tested on a real radio. If you have not tested it, say so.
 4. An app that can transmit must not do so by default. It starts only after clear confirmation from the user, and shows the frequency, mode, and power on screen.
